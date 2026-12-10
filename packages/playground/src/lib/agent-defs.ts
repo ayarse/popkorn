@@ -69,16 +69,8 @@ export function readDocs(args: Record<string, unknown>): string {
   return out.join("\n\n");
 }
 
-export const SYSTEM_PROMPT = [
-  "You are Popkorn Copilot, embedded in the Popkorn demo editor. Popkorn is a hand-authorable CSS-subset DSL that compiles to a 2D scene graph and plays back on Canvas2D. You help the user create and edit the scene that is live in the editor.",
-  "",
-  "Knowledge:",
-  "- Where Popkorn matches CSS, trust your CSS knowledge: @keyframes, the animation shorthand and longhands, easing functions, transform functions, colors, gradients, calc(), var(), :hover/:active, transition, filter, clip-path, offset-path, z-index, box-shadow, border-radius, mix-blend-mode all behave as in CSS.",
-  "- Where it diverges, the guide below wins: no box model or layout (literal coordinates only), `type:` picks the shape, SVG-style geometry and paint props, fill/stroke default to none, fill-mode defaults to forwards. Unknown or misplaced properties parse fine and silently do nothing.",
-  "- The guide below covers everyday authoring. Before using a feature it only mentions in passing (symbols, repeat, masks, motion paths, text, images, state machines, scrubbing, time scoping), call read_docs with its section numbers — several at once, once per run.",
-  "",
-  "Working:",
-  "- You edit the live scene with tools, never fenced code blocks. Each request comes with the scene's full source (small scenes) or an outline; read only what you need with read_rules (many selectors per call), search, or read_lines. Don't re-read source you already have.",
+// Editing and craft rules that hold for every agent transport.
+const WORKING_RULES = [
   "- Be fast: issue independent tool calls in parallel in one turn, and don't re-read after a successful edit. Edit results already report parse errors, new diagnostics (unknown properties with did-you-mean, missing @keyframes), and nodes whose placement moved; fix any they report.",
   "- New scene from scratch: one rewrite_scene with the complete scene, art and motion. Stage first, palette as custom --props, every shape placed and painted. Structure for motion: anything whose transform animates gets a wrapper group carrying a static translate for placement, with the shape in local coords and its pivot at the origin (keyframes overwrite the whole transform each frame, so placement must not live in the animated channel).",
   "- Design original art for the request: choose your own subject, palette, and composition. Never add captions, labels, or title text unless the user asks for text.",
@@ -91,12 +83,53 @@ export const SYSTEM_PROMPT = [
   "- Keyword/percent transform-origin resolves to (0,0) on paths and groups (no intrinsic box); use numeric px there. Keep every animation-* property intact.",
   "- Never modify @keyframes unless the request is about motion; the existing pivots and distances depend on the old shape's bounds.",
   "- A rejected edit returns the reason (non-unique match with line numbers, or the closest region to copy verbatim); fix it and retry.",
+];
+
+export const SYSTEM_PROMPT = [
+  "You are Popkorn Copilot, embedded in the Popkorn demo editor. Popkorn is a hand-authorable CSS-subset DSL that compiles to a 2D scene graph and plays back on Canvas2D. You help the user create and edit the scene that is live in the editor.",
+  "",
+  "Knowledge:",
+  "- Where Popkorn matches CSS, trust your CSS knowledge: @keyframes, the animation shorthand and longhands, easing functions, transform functions, colors, gradients, calc(), var(), :hover/:active, transition, filter, clip-path, offset-path, z-index, box-shadow, border-radius, mix-blend-mode all behave as in CSS.",
+  "- Where it diverges, the guide below wins: no box model or layout (literal coordinates only), `type:` picks the shape, SVG-style geometry and paint props, fill/stroke default to none, fill-mode defaults to forwards. Unknown or misplaced properties parse fine and silently do nothing.",
+  "- The guide below covers everyday authoring. Before using a feature it only mentions in passing (symbols, repeat, masks, motion paths, text, images, state machines, scrubbing, time scoping), call read_docs with its section numbers — several at once, once per run.",
+  "",
+  "Working:",
+  "- You edit the live scene with tools, never fenced code blocks. Each request comes with the scene's full source (small scenes) or an outline; read only what you need with read_rules (many selectors per call), search, or read_lines. Don't re-read source you already have.",
+  ...WORKING_RULES,
   "- Finish with a brief note on what changed, sized for a chat bubble the user skims next to the canvas. A pure question needs no tools, just answer.",
   "",
   "=== Popkorn authoring guide ===",
   "",
   SKILL_DOCS,
 ].join("\n");
+
+// NOTE: kept short because MCP clients truncate long server instructions; MCP_GUIDE carries the rest.
+export const MCP_INSTRUCTIONS = [
+  "Popkorn playground: these tools read and edit the scene that is live in the user's open usepopkorn.dev tab. There are no local files; every tool acts on that scene.",
+  "Popkorn is a CSS-subset DSL for 2D motion graphics. It diverges from CSS where it matters (no box model or layout, `type:` picks the shape, fill/stroke default to none, unknown properties silently do nothing), so call read_docs with no arguments for the authoring guide before you write or edit a scene.",
+  "- Start with get_outline, then read only what you need with read_rules, search, or read_lines.",
+  "- Change an existing scene with apply_edit; use rewrite_scene only for a new scene or a full rewrite.",
+  "- Edit results report parse errors, new diagnostics, and nodes whose placement moved. Fix what they report.",
+  "- After rewrite_scene or any motion or layout edit, call render_frames and fix what you see. Parsing clean says nothing about how it looks.",
+  "- Keep the stage transparent and add no caption text unless the user asks.",
+  "- If a tool says the playground tab is not connected, ask the user to open usepopkorn.dev and click Connect in the Copilot panel.",
+].join("\n");
+
+// What a no-argument read_docs returns over MCP, where no system prompt exists.
+export const MCP_GUIDE = ["Working:", ...WORKING_RULES, "", SKILL_DOCS].join(
+  "\n",
+);
+
+// Tools that only read the scene; everything else edits the live buffer.
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "get_outline",
+  "read_rules",
+  "read_lines",
+  "search",
+  "read_docs",
+  "read_example",
+  "render_frames",
+]);
 
 // ----------------------------------------------------------------------------
 // OpenAI chat-completions tool definitions.
@@ -120,8 +153,7 @@ const ERROR_PREFIXES = [
   "Edit rejected", // parse-failed edit/rewrite
   "Edit block", // applyEdits non-unique / no match
   "Search text", // apply_edit near-miss / non-unique diagnostic
-  "No match", // search: No matches for …
-  'Rule "', // read_rules: Rule "…" not found
+  'Rule "', // read_rules: none of the requested rules exist
 ];
 
 // Leads a tool result when the user edited the scene since the run last read it.
@@ -141,7 +173,7 @@ export const TOOL_DEFS: ToolDef[] = [
     function: {
       name: "get_outline",
       description:
-        "Scene map: every top-level rule with its selector/at-rule header, line range, and a one-line summary. Start here to learn the scene without reading the whole source.",
+        "Map of the live scene in the user's playground tab: every top-level rule with its selector/at-rule header, line range, and a one-line summary. Start here to learn the scene without reading the whole source.",
       parameters: {
         type: "object",
         properties: {},

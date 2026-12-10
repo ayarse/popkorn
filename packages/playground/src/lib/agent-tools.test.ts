@@ -398,6 +398,18 @@ test("read_rules reports near-misses on a miss", () => {
   expect(out).toContain("#ball");
 });
 
+test("read_rules with one bad selector still succeeds, found rules first", () => {
+  const ctx = ctxOf(SCENE);
+  const out = executeTool("read_rules", { selectors: ["#bal", "#ball"] }, ctx);
+  expect(out).toContain('Rule "#bal" not found');
+  expect(isToolError(out)).toBe(false);
+});
+
+test("an empty search is not a tool error", () => {
+  const out = executeTool("search", { query: "zzz-nope" }, ctxOf(SCENE));
+  expect(isToolError(out)).toBe(false);
+});
+
 test("read_rules returns the numbered rule body on a hit", () => {
   const ctx = ctxOf(SCENE);
   const out = executeTool("read_rules", { selectors: ["#ball"] }, ctx);

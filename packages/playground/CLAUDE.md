@@ -154,6 +154,9 @@ live editor buffer via the same `executeTool` path as the BYOK Copilot.
 The session id lives in localStorage and, when signed in, on the Clerk
 account (`unsafeMetadata.mcpSession`, account wins), so one MCP URL serves
 every browser and device. `read_docs` is answered in the DO without a relay.
+The server `instructions` are the short `MCP_INSTRUCTIONS`, not
+`SYSTEM_PROMPT`: clients truncate long instructions, so the guide travels
+through a no-argument `read_docs`. `entry.ts` rejects cross-origin requests.
 `render_frames` is the one async, image-returning tool: the tab draws a
 labelled JPEG contact sheet (`lib/frame-sheet.ts`, off the export loop) and
 the reply's `images` become MCP image content. It's MCP-only

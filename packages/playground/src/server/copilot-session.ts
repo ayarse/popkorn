@@ -1,7 +1,10 @@
 import {
   isToolError,
+  MCP_GUIDE,
+  MCP_INSTRUCTIONS,
+  READ_ONLY_TOOLS,
   readDocs,
-  SYSTEM_PROMPT,
+  SKILL_DOCS,
   TOOL_DEFS,
   type ToolImage,
 } from "../lib/agent-defs";
@@ -14,7 +17,8 @@ export function localToolResult(
   args: Record<string, unknown> = {},
 ): ToolCallResult | null {
   if (name !== "read_docs") return null;
-  const text = readDocs(args);
+  const docs = readDocs(args);
+  const text = docs === SKILL_DOCS ? MCP_GUIDE : docs;
   return { text, isError: isToolError(text) };
 }
 
@@ -46,7 +50,7 @@ const NOT_CONNECTED =
 
 const CALL_TIMEOUT_MS = 30_000;
 
-const MCP_TOOLS = toMcpTools(TOOL_DEFS);
+const MCP_TOOLS = toMcpTools(TOOL_DEFS, READ_ONLY_TOOLS);
 
 /** Correlates relayed tool calls with their tab replies. In-memory only: an
  * in-flight MCP request keeps the DO active, and anything older than the
@@ -137,7 +141,7 @@ export class CopilotSession {
 
     const res = await handleMcpMessage(msg, {
       tools: MCP_TOOLS,
-      instructions: SYSTEM_PROMPT,
+      instructions: MCP_INSTRUCTIONS,
       callTool: (name, args) => {
         const local = localToolResult(name, args);
         return local ? Promise.resolve(local) : this.relay(name, args);

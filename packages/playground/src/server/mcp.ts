@@ -12,6 +12,7 @@ export type McpTool = {
   name: string;
   description: string;
   inputSchema: object;
+  annotations: { readOnlyHint: boolean; openWorldHint: false };
 };
 
 export type ToolCallResult = {
@@ -32,11 +33,25 @@ export type McpDeps = {
 // Newest first; initialize echoes the client's version when we know it.
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-export function toMcpTools(defs: ToolDef[]): McpTool[] {
+/** MCP transports must reject cross-origin browser requests; non-browser
+ * clients send no Origin. */
+export const originAllowed = (request: Request): boolean => {
+  const origin = request.headers.get("Origin");
+  return !origin || origin === new URL(request.url).origin;
+};
+
+export function toMcpTools(
+  defs: ToolDef[],
+  readOnly: ReadonlySet<string>,
+): McpTool[] {
   return defs.map((d) => ({
     name: d.function.name,
     description: d.function.description,
     inputSchema: d.function.parameters,
+    annotations: {
+      readOnlyHint: readOnly.has(d.function.name),
+      openWorldHint: false,
+    },
   }));
 }
 
@@ -93,6 +108,9 @@ export async function handleMcpMessage(
       const name = msg.params?.name;
       if (typeof name !== "string") {
         return err(msg.id, -32602, "tools/call requires params.name");
+      }
+      if (!deps.tools.some((t) => t.name === name)) {
+        return err(msg.id, -32602, `Unknown tool: ${name}`);
       }
       let result: ToolCallResult;
       try {

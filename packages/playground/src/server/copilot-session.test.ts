@@ -8,6 +8,7 @@ describe("localToolResult", () => {
     expect(result?.isError).toBe(false);
     expect(result?.text.length).toBeGreaterThan(1000);
     expect(result?.text).toContain("## Quick reference");
+    expect(result?.text).toContain("wrapper group");
   });
 
   test("read_docs serves requested reference sections", () => {

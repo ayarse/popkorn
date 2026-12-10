@@ -1,16 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { handleMcpMessage, type McpDeps, toMcpTools } from "./mcp";
+import {
+  handleMcpMessage,
+  type McpDeps,
+  originAllowed,
+  toMcpTools,
+} from "./mcp";
 
-const TOOLS = toMcpTools([
-  {
-    type: "function",
-    function: {
-      name: "get_outline",
-      description: "Outline the scene",
-      parameters: { type: "object", properties: {} },
+const TOOLS = toMcpTools(
+  [
+    {
+      type: "function",
+      function: {
+        name: "get_outline",
+        description: "Outline the scene",
+        parameters: { type: "object", properties: {} },
+      },
     },
-  },
-]);
+  ],
+  new Set(["get_outline"]),
+);
 
 function deps(overrides: Partial<McpDeps> = {}): McpDeps {
   return {
@@ -28,6 +36,7 @@ describe("toMcpTools", () => {
         name: "get_outline",
         description: "Outline the scene",
         inputSchema: { type: "object", properties: {} },
+        annotations: { readOnlyHint: true, openWorldHint: false },
       },
     ]);
   });
@@ -121,7 +130,7 @@ describe("handleMcpMessage", () => {
         jsonrpc: "2.0",
         id: 4,
         method: "tools/call",
-        params: { name: "render_frames", arguments: {} },
+        params: { name: "get_outline", arguments: {} },
       },
       deps({
         callTool: async () => ({
@@ -190,6 +199,14 @@ describe("handleMcpMessage", () => {
     expect(res.result.content[0].text).toContain("boom");
   });
 
+  test("tools/call with an unknown tool is a -32602 protocol error", async () => {
+    const res: any = await handleMcpMessage(
+      { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "nope" } },
+      deps(),
+    );
+    expect(res.error.code).toBe(-32602);
+  });
+
   test("unknown method returns -32601", async () => {
     const res: any = await handleMcpMessage(
       { jsonrpc: "2.0", id: 6, method: "resources/list" },
@@ -202,4 +219,15 @@ describe("handleMcpMessage", () => {
     const res: any = await handleMcpMessage({ hello: "world" }, deps());
     expect(res.error.code).toBe(-32600);
   });
+});
+
+const req = (origin?: string) =>
+  new Request("https://usepopkorn.dev/mcp/x", {
+    headers: origin ? { Origin: origin } : {},
+  });
+
+test("originAllowed: same-origin and absent pass, foreign is rejected", () => {
+  expect(originAllowed(req())).toBe(true);
+  expect(originAllowed(req("https://usepopkorn.dev"))).toBe(true);
+  expect(originAllowed(req("https://evil.example"))).toBe(false);
 });

@@ -480,6 +480,7 @@ function toolReadRules(
   const srcLines = source.split("\n");
   const codeLines = codeLineFlags(source);
   const out: string[] = [];
+  const missing: string[] = [];
   for (const raw of selectors as string[]) {
     const want = normalizeWs(raw);
     const block = blocks.find((b) => b.header === want);
@@ -495,7 +496,7 @@ function toolReadRules(
       const hint = near.length
         ? `did you mean: ${near.join(", ")}`
         : `known rules: ${blocks.map((b) => b.header).join(", ")}`;
-      out.push(`Rule "${raw}" not found — ${hint}`);
+      missing.push(`Rule "${raw}" not found — ${hint}`);
       continue;
     }
     // Attach the doc comment: walk upward through the contiguous run of
@@ -514,7 +515,7 @@ function toolReadRules(
     const body = srcLines.slice(start - 1, block.endLine);
     out.push(numberLines(body, start));
   }
-  return out.join("\n\n");
+  return [...out, ...missing].join("\n\n");
 }
 
 function toolReadLines(

@@ -1,18 +1,7 @@
 import { useEffect, useRef } from "react";
-import { TOOL_DEFS } from "@/lib/agent-defs";
+import { READ_ONLY_TOOLS, TOOL_DEFS } from "@/lib/agent-defs";
 import { executeToolAsync } from "@/lib/agent-tools";
 import { liveToolContext } from "./use-own-agent";
-
-// Tools that only read the scene; everything else edits the live buffer.
-const READ_ONLY = new Set([
-  "get_outline",
-  "read_rules",
-  "read_lines",
-  "search",
-  "read_docs",
-  "read_example",
-  "render_frames",
-]);
 
 type ModelContext = {
   registerTool(tool: object, options?: { signal?: AbortSignal }): unknown;
@@ -44,7 +33,7 @@ export function useWebMcp(
           name: fn.name,
           description: fn.description,
           inputSchema: fn.parameters,
-          annotations: { readOnlyHint: READ_ONLY.has(fn.name) },
+          annotations: { readOnlyHint: READ_ONLY_TOOLS.has(fn.name) },
           execute: async (args: Record<string, unknown>) => {
             const ctx = await liveToolContext(sourceRef, applyRef);
             const out = await executeToolAsync(fn.name, args ?? {}, ctx);

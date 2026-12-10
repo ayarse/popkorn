@@ -21,6 +21,8 @@ const ROBOTS = `User-agent: *\nDisallow: /mcp/\nDisallow: /pk/\nSitemap: ${SITE}
 
 export { CopilotSession } from "./copilot-session";
 
+import { originAllowed } from "./mcp";
+
 // /mcp/<uuid> (agent, http) and /mcp/<uuid>/tab (playground tab, WebSocket).
 const MCP_ROUTE = /^\/mcp\/([0-9a-fA-F-]{36})(\/tab)?$/;
 
@@ -68,6 +70,9 @@ export default {
     }
     const match = pathname.match(MCP_ROUTE);
     if (match) {
+      if (!originAllowed(request)) {
+        return Promise.resolve(new Response("Forbidden", { status: 403 }));
+      }
       const ns = env.COPILOT_SESSION;
       return ns.get(ns.idFromName(match[1])).fetch(request);
     }
