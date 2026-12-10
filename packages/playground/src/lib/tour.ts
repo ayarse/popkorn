@@ -76,7 +76,7 @@ export async function startTour() {
           popover: {
             title: "Copilot",
             description:
-              "Describe a scene in plain English and let it write one.",
+              "Connect your own AI agent and have it write or edit the scene.",
             side: "bottom",
             align: "end",
           },

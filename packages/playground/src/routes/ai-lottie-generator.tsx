@@ -64,7 +64,8 @@ function AiLottieGenerator() {
         </h2>
         <ol className="list-decimal space-y-1 pl-5">
           <li>
-            Open the playground and the Copilot panel (bring your own API key).
+            Open the playground and connect your own agent from the Copilot
+            panel (Claude Code, Codex, or any MCP client).
           </li>
           <li>
             Describe the animation, or import an SVG or Lottie to start from.

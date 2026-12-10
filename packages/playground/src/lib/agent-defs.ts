@@ -3,9 +3,7 @@ import skillMd from "../../../../.claude/skills/creating-popkorn-animations/SKIL
 
 // The skill docs double as the repo's Claude skill, so they carry repo-only
 // asides (source-file pointers, `examples/` paths) fenced in HTML comments.
-// Strip those before they reach the copilot — it can't open repo files, and the
-// strip runs once at module scope so the prompt stays byte-stable per session
-// (preserving the Anthropic prompt-cache breakpoint).
+// Strip those before they reach an agent, which can't open repo files.
 const stripRepoOnly = (s: string): string =>
   s.replace(/<!-- repo-only -->[\s\S]*?<!-- \/repo-only -->/g, "");
 
@@ -32,9 +30,8 @@ const DOCS_INDEX = REFERENCE_SECTIONS.map((s) => {
 }).join("\n");
 
 // The core authoring guide: quick reference, the CSS-divergence gotchas, and
-// the reference index. Inlined in SYSTEM_PROMPT; also what a no-argument
-// read_docs returns, for MCP clients that ignore the server `instructions`.
-export const SKILL_DOCS = [
+// the reference index.
+const SKILL_DOCS = [
   stripRepoOnly(skillMd)
     .replace(/^---[\s\S]*?---\n/, "")
     .trim(),
@@ -45,13 +42,13 @@ export const SKILL_DOCS = [
   DOCS_INDEX,
 ].join("\n");
 
-/** read_docs executor: the named reference sections verbatim, or the core
- * guide when none are given. Accepts "12", "§12", or a title fragment. */
+/** read_docs executor: the named reference sections verbatim, or the full
+ * agent guide when none are given. Accepts "12", "§12", or a title fragment. */
 export function readDocs(args: Record<string, unknown>): string {
   const wanted = Array.isArray(args.sections)
     ? args.sections.map((s) => String(s).trim()).filter(Boolean)
     : [];
-  if (wanted.length === 0) return SKILL_DOCS;
+  if (wanted.length === 0) return AGENT_GUIDE;
   const out: string[] = [];
   const missing: string[] = [];
   for (const w of wanted) {
@@ -69,8 +66,14 @@ export function readDocs(args: Record<string, unknown>): string {
   return out.join("\n\n");
 }
 
-// Editing and craft rules that hold for every agent transport.
-const WORKING_RULES = [
+// What a no-argument read_docs returns: working rules, then the authoring guide.
+const AGENT_GUIDE = [
+  "Knowledge:",
+  "- Where Popkorn matches CSS, trust your CSS knowledge: @keyframes, the animation shorthand and longhands, easing functions, transform functions, colors, gradients, calc(), var(), :hover/:active, transition, filter, clip-path, offset-path, z-index, box-shadow, border-radius, mix-blend-mode all behave as in CSS.",
+  "- Where it diverges, the guide below wins: no box model or layout (literal coordinates only), `type:` picks the shape, SVG-style geometry and paint props, fill/stroke default to none, fill-mode defaults to forwards. Unknown or misplaced properties parse fine and silently do nothing.",
+  "- The guide below covers everyday authoring. Before using a feature it only mentions in passing (symbols, repeat, masks, motion paths, text, images, state machines, scrubbing, time scoping), call read_docs with its section numbers — several at once, once per run.",
+  "",
+  "Working:",
   "- Be fast: issue independent tool calls in parallel in one turn, and don't re-read after a successful edit. Edit results already report parse errors, new diagnostics (unknown properties with did-you-mean, missing @keyframes), and nodes whose placement moved; fix any they report.",
   "- New scene from scratch: one rewrite_scene with the complete scene, art and motion. Stage first, palette as custom --props, every shape placed and painted. Structure for motion: anything whose transform animates gets a wrapper group carrying a static translate for placement, with the shape in local coords and its pivot at the origin (keyframes overwrite the whole transform each frame, so placement must not live in the animated channel).",
   "- Design original art for the request: choose your own subject, palette, and composition. Never add captions, labels, or title text unless the user asks for text.",
@@ -83,27 +86,13 @@ const WORKING_RULES = [
   "- Keyword/percent transform-origin resolves to (0,0) on paths and groups (no intrinsic box); use numeric px there. Keep every animation-* property intact.",
   "- Never modify @keyframes unless the request is about motion; the existing pivots and distances depend on the old shape's bounds.",
   "- A rejected edit returns the reason (non-unique match with line numbers, or the closest region to copy verbatim); fix it and retry.",
-];
-
-export const SYSTEM_PROMPT = [
-  "You are Popkorn Copilot, embedded in the Popkorn demo editor. Popkorn is a hand-authorable CSS-subset DSL that compiles to a 2D scene graph and plays back on Canvas2D. You help the user create and edit the scene that is live in the editor.",
-  "",
-  "Knowledge:",
-  "- Where Popkorn matches CSS, trust your CSS knowledge: @keyframes, the animation shorthand and longhands, easing functions, transform functions, colors, gradients, calc(), var(), :hover/:active, transition, filter, clip-path, offset-path, z-index, box-shadow, border-radius, mix-blend-mode all behave as in CSS.",
-  "- Where it diverges, the guide below wins: no box model or layout (literal coordinates only), `type:` picks the shape, SVG-style geometry and paint props, fill/stroke default to none, fill-mode defaults to forwards. Unknown or misplaced properties parse fine and silently do nothing.",
-  "- The guide below covers everyday authoring. Before using a feature it only mentions in passing (symbols, repeat, masks, motion paths, text, images, state machines, scrubbing, time scoping), call read_docs with its section numbers — several at once, once per run.",
-  "",
-  "Working:",
-  "- You edit the live scene with tools, never fenced code blocks. Each request comes with the scene's full source (small scenes) or an outline; read only what you need with read_rules (many selectors per call), search, or read_lines. Don't re-read source you already have.",
-  ...WORKING_RULES,
-  "- Finish with a brief note on what changed, sized for a chat bubble the user skims next to the canvas. A pure question needs no tools, just answer.",
   "",
   "=== Popkorn authoring guide ===",
   "",
   SKILL_DOCS,
 ].join("\n");
 
-// NOTE: kept short because MCP clients truncate long server instructions; MCP_GUIDE carries the rest.
+// NOTE: kept short because MCP clients truncate long server instructions; a no-argument read_docs carries the rest.
 export const MCP_INSTRUCTIONS = [
   "Popkorn playground: these tools read and edit the scene that is live in the user's open usepopkorn.dev tab. There are no local files; every tool acts on that scene.",
   "Popkorn is a CSS-subset DSL for 2D motion graphics. It diverges from CSS where it matters (no box model or layout, `type:` picks the shape, fill/stroke default to none, unknown properties silently do nothing), so call read_docs with no arguments for the authoring guide before you write or edit a scene.",
@@ -114,11 +103,6 @@ export const MCP_INSTRUCTIONS = [
   "- Keep the stage transparent and add no caption text unless the user asks.",
   "- If a tool says the playground tab is not connected, ask the user to open usepopkorn.dev and click Connect in the Copilot panel.",
 ].join("\n");
-
-// What a no-argument read_docs returns over MCP, where no system prompt exists.
-export const MCP_GUIDE = ["Working:", ...WORKING_RULES, "", SKILL_DOCS].join(
-  "\n",
-);
 
 // Tools that only read the scene; everything else edits the live buffer.
 export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
@@ -132,7 +116,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 // ----------------------------------------------------------------------------
-// OpenAI chat-completions tool definitions.
+// Tool definitions, in the OpenAI function shape.
 // ----------------------------------------------------------------------------
 
 export type ToolDef = {
@@ -149,22 +133,14 @@ export type ToolOutput = { text: string; images?: ToolImage[] };
 // error/rejection prefixes rather than a structured status.
 const ERROR_PREFIXES = [
   "Error", // Error: …, Error running …
-  "Invalid", // malformed tool arguments (from runAgent)
   "Edit rejected", // parse-failed edit/rewrite
   "Edit block", // applyEdits non-unique / no match
   "Search text", // apply_edit near-miss / non-unique diagnostic
   'Rule "', // read_rules: none of the requested rules exist
 ];
 
-// Leads a tool result when the user edited the scene since the run last read it.
-export const USER_EDIT_NOTE =
-  "Note: the user edited the scene since your last read; re-read the affected rules before further edits.";
-
 export function isToolError(result: string): boolean {
-  const body = result.startsWith(USER_EDIT_NOTE)
-    ? result.slice(USER_EDIT_NOTE.length + 1)
-    : result;
-  return ERROR_PREFIXES.some((p) => body.startsWith(p));
+  return ERROR_PREFIXES.some((p) => result.startsWith(p));
 }
 
 export const TOOL_DEFS: ToolDef[] = [
@@ -342,8 +318,3 @@ export const TOOL_DEFS: ToolDef[] = [
     },
   },
 ];
-
-// NOTE: in-app tool results are text-only (not every model takes images); an image user turn is the upgrade path.
-export const IN_APP_TOOL_DEFS = TOOL_DEFS.filter(
-  (d) => d.function.name !== "render_frames",
-);

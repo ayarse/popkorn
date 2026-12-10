@@ -6,10 +6,10 @@ deal of CSS. So a model can write and edit Popkorn from a short guide, with no
 fine-tuning. Most of the playground gallery was written this way, prompt by
 prompt; the rest are converted Lottie files.
 
-The playground includes **Popkorn Copilot**, a chat panel that writes a scene
-from a description or edits the one that's open. You bring your own API key.
-A scene is plain text, so any other assistant works too: paste it in and ask
-for changes.
+The playground's **Copilot** panel connects your own agent (Claude Code, Codex,
+or any MCP client) to the scene that's open, so it can write one from a
+description or edit it in place. No account or API key is needed. A scene is
+plain text, so any other assistant works too: paste it in and ask for changes.
 
 ## Creating a scene from scratch
 
@@ -50,11 +50,11 @@ imported stays editable from then on, without the original authoring tool.
 
 ## Try it, and what's next
 
-Open the [playground](https://usepopkorn.dev), reveal the **Copilot**
-panel, and add a key for your model. Any capable model works. At the time of
-writing, `openai/gpt-5.5` has given the best results in our use, and among open
-models `z-ai/glm-5.2` has performed well. Setting reasoning to low or off keeps
-responses fast, and most edits don't need more.
+Open the [playground](https://usepopkorn.dev), reveal the **Copilot** panel,
+and click **Connect your agent**. It gives you a link and a one-line command
+for Claude Code or Codex; any MCP client that speaks streamable HTTP works.
+Keep the tab open and prompt from your agent. Its edits land in the editor as
+it makes them.
 
 Popkorn is in very early proof-of-concept stages and the surface is still
 growing. The idea it's testing, that a CSS-shaped animation file can be read and

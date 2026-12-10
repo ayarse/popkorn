@@ -1,7 +1,7 @@
 import type { PopkornPlayer } from "@popkorn/player";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import AgentChat from "@/components/agent/agent-chat";
+import AgentPanel from "@/components/agent/agent-panel";
 import { AppHeader } from "@/components/app-header";
 import { ImportModal } from "@/components/import-modal";
 import { PlayerPanel } from "@/components/player-panel";
@@ -131,8 +131,8 @@ function App() {
             />
           </div>
 
-          {/* Agent chat — sidebar on desktop, fullscreen drawer on mobile */}
-          <AgentChat
+          {/* Agent panel — sidebar on desktop, fullscreen drawer on mobile */}
+          <AgentPanel
             open={chatOpen}
             onClose={() => setChatOpen(false)}
             source={scene.source}

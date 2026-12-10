@@ -1,10 +1,8 @@
 import {
   isToolError,
-  MCP_GUIDE,
   MCP_INSTRUCTIONS,
   READ_ONLY_TOOLS,
   readDocs,
-  SKILL_DOCS,
   TOOL_DEFS,
   type ToolImage,
 } from "../lib/agent-defs";
@@ -17,8 +15,7 @@ export function localToolResult(
   args: Record<string, unknown> = {},
 ): ToolCallResult | null {
   if (name !== "read_docs") return null;
-  const docs = readDocs(args);
-  const text = docs === SKILL_DOCS ? MCP_GUIDE : docs;
+  const text = readDocs(args);
   return { text, isError: isToolError(text) };
 }
 

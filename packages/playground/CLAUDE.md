@@ -150,20 +150,19 @@ Locally: `bun run db:migrate:local` once, then `bun run dev`.
 (`src/server/mcp.ts`, protocol core; `src/server/copilot-session.ts`,
 Durable Object relay). The playground tab holds `/mcp/<uuid>/tab` as a
 WebSocket (`use-own-agent.ts`) and executes relayed tool calls against the
-live editor buffer via the same `executeTool` path as the BYOK Copilot.
+live editor buffer through `executeTool`. This is the only Copilot: the
+in-app bring-your-own-key chat was removed, and guests use it without signing in.
 The session id lives in localStorage and, when signed in, on the Clerk
 account (`unsafeMetadata.mcpSession`, account wins), so one MCP URL serves
 every browser and device. `read_docs` is answered in the DO without a relay.
 The server `instructions` are the short `MCP_INSTRUCTIONS`, not
-`SYSTEM_PROMPT`: clients truncate long instructions, so the guide travels
+the full guide: clients truncate long instructions, so the guide travels
 through a no-argument `read_docs`. `entry.ts` rejects cross-origin requests.
 `render_frames` is the one async, image-returning tool: the tab draws a
 labelled JPEG contact sheet (`lib/frame-sheet.ts`, off the export loop) and
-the reply's `images` become MCP image content. It's MCP-only
-(`IN_APP_TOOL_DEFS` drops it) because the BYOK loop sends text-only tool
-results to models that may not take images.
+the reply's `images` become MCP image content.
 The worker entry is custom (`src/server/entry.ts`) because DO classes must
-be exported from `main`. Tool defs + system prompt live import-light in
+be exported from `main`. Tool defs + the agent guide live import-light in
 `lib/agent-defs.ts` so the DO bundle never pulls in parser/player.
 **WebMCP** (`hooks/use-webmcp.ts`) registers the same `TOOL_DEFS` on
 `document.modelContext` for in-browser agents, falling back to Chrome's

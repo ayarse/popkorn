@@ -12,7 +12,7 @@ import {
   type SceneNode,
   transformPoint,
 } from "@popkorn/player";
-import { readDocs, type ToolOutput, USER_EDIT_NOTE } from "./agent-defs";
+import { readDocs, type ToolOutput } from "./agent-defs";
 import { applyEdits } from "./edits";
 
 export type ToolContext = {
@@ -925,38 +925,6 @@ export async function executeToolAsync(
     return { text: "Error: render_frames isn't available in this session." };
   }
   return ctx.renderFrames(ctx.getSource(), args);
-}
-
-// One run's tool executor over the live editor buffer. `live` mirrors the
-// editor; when it drifts from what the run last read or wrote, the user edited
-// mid-run, so the next call works on their text and leads with a note.
-export function runTools(
-  live: { current: string },
-  apply: (css: string) => void,
-  examples?: ToolContext["examples"],
-) {
-  let current = live.current;
-  let lastCommitted = current;
-  let changed = false;
-  const ctx: ToolContext = {
-    getSource: () => current,
-    commit: (next) => {
-      current = lastCommitted = live.current = next;
-      changed = true;
-      apply(next);
-    },
-    examples,
-  };
-  return {
-    execute(name: string, args: Record<string, unknown>): string {
-      if (live.current === lastCommitted) return executeTool(name, args, ctx);
-      current = lastCommitted = live.current;
-      return `${USER_EDIT_NOTE}\n${executeTool(name, args, ctx)}`;
-    },
-    get changed() {
-      return changed;
-    },
-  };
 }
 
 export { TOOL_DEFS } from "./agent-defs";

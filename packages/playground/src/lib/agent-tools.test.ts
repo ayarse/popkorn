@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { parse } from "@popkorn/parser";
-import { IN_APP_TOOL_DEFS, isToolError } from "@/lib/agent-defs";
+import { isToolError } from "@/lib/agent-defs";
 import {
   buildOutline,
   executeTool,
   executeToolAsync,
   placementWarning,
-  runTools,
   TOOL_DEFS,
   type ToolContext,
 } from "@/lib/agent-tools";
@@ -175,14 +174,6 @@ test("TOOL_DEFS has one definition per tool", () => {
       "rewrite_scene",
       "search",
     ].sort(),
-  );
-});
-
-test("the in-app Copilot gets every tool but render_frames", () => {
-  expect(IN_APP_TOOL_DEFS.map((d) => d.function.name).sort()).toEqual(
-    TOOL_DEFS.map((d) => d.function.name)
-      .filter((n) => n !== "render_frames")
-      .sort(),
   );
 });
 
@@ -622,27 +613,4 @@ test("rewrite_scene reports every diagnostic, with did-you-mean hints", () => {
   );
   expect(out).toContain("Scene rewritten");
   expect(out).toContain("Did you mean 'fill'?");
-});
-
-test("runTools builds on a user edit made mid-run and notes it", () => {
-  const live = { current: "#a { fill: red; }\n#b { fill: blue; }" };
-  const applied: string[] = [];
-  const tools = runTools(live, (css) => applied.push(css));
-  const first = tools.execute("apply_edit", {
-    search: "fill: red;",
-    replace: "fill: green;",
-  });
-  expect(first).toStartWith("Edit applied");
-  expect(tools.execute("get_outline", {})).not.toContain("Note:");
-
-  live.current = live.current.replace("fill: blue;", "fill: gold;");
-  const second = tools.execute("apply_edit", {
-    search: "#a { fill: green; }",
-    replace: "#a { fill: pink; }",
-  });
-  expect(second).toStartWith("Note: the user edited the scene");
-  expect(second).toContain("Edit applied");
-  expect(live.current).toBe("#a { fill: pink; }\n#b { fill: gold; }");
-  expect(applied.at(-1)).toBe(live.current);
-  expect(tools.changed).toBe(true);
 });
