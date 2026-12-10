@@ -11,7 +11,8 @@ Lottie renderer), side by side with the equivalent converted `.css` scene in
 compare pixels directly. popkorn is always the subject under test; lottie-web
 and thorvg are the two reference renderers.
 
-**Neither reference is the ceiling.** When popkorn disagrees with a
+**Roles: thorvg is the parity target, lottie-web canvas is the floor — but
+neither is the ceiling.** When popkorn disagrees with a
 reference, don't assume the reference is right — judge the mismatch against
 AE semantics (what a real Lottie/AE file is supposed to look like). Shipping
 Lottie players themselves skip some rare shape modifiers; matching a

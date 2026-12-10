@@ -1,7 +1,7 @@
 // Metro can't glob or import raw .css (see turkey.ts), so we inline the gallery
 // as a TS module. Run `bun scripts/gen-examples.ts` after touching
 // examples/popkorn/*.css to regenerate examples.gen.ts.
-// ponytail: commit the generated file; a metro raw-text transformer would be
+// NOTE: commit the generated file; a metro raw-text transformer would be
 // more machinery than this one script warrants.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

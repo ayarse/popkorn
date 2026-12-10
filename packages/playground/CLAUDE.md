@@ -104,19 +104,12 @@ agent *can't* infer from the code.
 - **Tailwind v4, no config file**; theme tokens are in `globals.css`
   `@theme inline`. UI is hand-built Radix + CVA in `components/ui/*` (no shadcn
   CLI) — copy `button.tsx`/`tooltip.tsx`.
-- **Export pipeline** — GIF (`lib/gif.ts` + `lib/gif-plan.ts`) and MP4
-  (`lib/mp4.ts` + `lib/mp4-plan.ts`) each split into a plan (pure, testable
-  frame/timing math) and an encoder; `lib/export-common.ts` holds the shared
-  loop, worker runner (abortable via `signal`) and `downloadBytes`, and one
-  `lib/export.worker.ts` runs either format. The UI side is
-  `components/player/use-export.ts`. `gifenc.d.ts` shims `gifenc`.
-- **Player panel** — `components/player-panel.tsx` composes
-  `components/player/*` (view controls, export menu + `use-export`, event
-  badge, scene byline); background swatches live in `bg-context-menu.tsx`.
-- **Timeline** — `components/timeline-panel.tsx` composes `components/timeline/*`
-  (`scale.ts` time↔pixel, `geometry.ts` pure span math, `use-player-timeline`,
-  `use-timeline-zoom`, memoized rows) + `lib/timeline-edits.ts`; edits write
-  back into the source text. Playhead time is a ref-backed clock, not React
+- **Export** — GIF and MP4 each split into a pure, testable plan
+  (`lib/*-plan.ts`, frame/timing math) and an encoder; one
+  `lib/export.worker.ts` runs either format, abortable via `signal`. Lottie
+  export is `convertPopkorn` from `@popkorn/converters`.
+- **Timeline** — edits write back into the source text
+  (`lib/timeline-edits.ts`). Playhead time is a ref-backed clock, not React
   state: only `playhead.tsx` subscribes per frame. An edit restores the play
   position on the player's next `ready`.
 
@@ -149,8 +142,7 @@ Non-obvious operational facts:
   `usepopkorn.dev` makes the deploy fail with a DNS conflict rather than
   overwrite it.
 
-Locally: `bunx wrangler d1 migrations apply popkorn --local` once, then
-`bun run dev`.
+Locally: `bun run db:migrate:local` once, then `bun run dev`.
 
 ## Bring-your-own-agent (MCP)
 

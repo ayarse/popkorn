@@ -101,8 +101,9 @@ Always in this order; each step is cheap and eliminates guesswork.
    JSON at specific values (a keyframe, a gradient stop, a matte target) —
    most converter bugs are visible as a wrong/missing declaration.
 4. **Frame-accurate visual truth:** the comparison harness at
-   `tools/harness/` (read its README) renders popkorn vs lottie-web
-   side-by-side; sample pixels at specific (x, y, t) to compare numerically.
+   `tools/harness/` (read its README) renders popkorn vs lottie-web and
+   thorvg side-by-side; sample pixels at specific (x, y, t) to compare
+   numerically.
    If another agent is editing shared files, snapshot the converter into the
    scratchpad and work from the snapshot.
 5. **Motion issues (jerky/unsmooth/wrong timing):** don't stare at pixels —
@@ -147,18 +148,14 @@ Every one of these shipped at least once. Cheap to check, likely culprits:
   each merged time emit one keyframe carrying the source keyframe's `i/o/h`
   easing; the channel's sample function evaluates BOTH properties at t and
   combines them (e.g. `lottieColor(color.at(t), opacity.at(t))`).
-- Mapping facts that are easy to get wrong: both easing tangents live on the
-  *departing* keyframe; anchor bakes into position (`translate = p − a`,
-  origin = `a`); parenting is transform-only; sibling contours sharing a
-  group fill are ONE nonzero compound path; layer `ip/op` →
-  `visible-from/until`; CSS blur radius = AE Gaussian blurriness × 0.3
-  (lottie-web/thorvg; drop-shadow softness is ÷ 4); verify AE polar conventions (e.g. drop-shadow
-  direction) against lottie-web source, not intuition.
+- Mapping facts that are easy to get wrong (easing tangents, anchor baking,
+  parenting, compound paths, blur scale) are listed once, in
+  `packages/popkorn-converters/CLAUDE.md`; read it before changing a mapping.
 - Regression test in the converter suite; end-to-end grep of the real file's
   output (e.g. `rgba(` count 0 → 222 is better evidence than a unit test).
 
 **Player fix** (`packages/popkorn-player/`):
-- Respect the six CLAUDE.md invariants; the ones that bite in practice:
+- Respect the CLAUDE.md invariants; the ones that bite in practice:
   transform math only in `scene/transform.ts`; the per-frame resolution
   order in `RenderLoop.resolveNode` is fixed (reset→bindings→state→
   animation→hover); `animation/registry.ts` is the ONLY path to
@@ -186,7 +183,7 @@ shipped bug; the serializer was forgotten once and broke round-trip):
    *after* someone authors a scene using the feature.
 7. Docs: `docs/reference.md` section, terse and code-first.
 8. Example: `examples/popkorn/NN-name.css` — the demo gallery **auto-globs**
-   this directory (any "sync to examples.ts" note is stale). Author the
+   this directory; then run `bun --filter @popkorn/expo-demo gen`. Author the
    example in the SAME change — it's what makes the round-trip glob
    exercise your serializer step proactively instead of failing later.
 
@@ -194,11 +191,11 @@ shipped bug; the serializer was forgotten once and broke round-trip):
 
 - `bun run test` fully green; `bun run build` green.
 - Bun is DOM-free: no `document`/`Path2D`/`OffscreenCanvas`. Headless
-  fallbacks are marked `ponytail:`; renderer tests mock resources by index
+  fallbacks are marked `NOTE:`; renderer tests mock resources by index
   (see `canvas2d-*.test.ts`); a few Path2D tests skip under bun — expected.
 - Corpus gate: `--batch <corpus>/data` against a clone of
-  `LottieFiles/test-files` (160 .json upstream as of 2026-07-17), baseline
-  142/11/7/0 clean/warn/blocked/failed as of 2026-07-17. Assume it
+  `LottieFiles/test-files`; the current clean/warn/blocked/failed baseline
+  is in CLAUDE.md (the only copy, so it can't go stale here). Assume it
   is absent until found (`find ~ -maxdepth 4 -name test-files -type d`); when
   absent, skip it but SAY SO in your report; never imply it ran.
 - Browser eyeball of an affected scene (several real bugs were only visible

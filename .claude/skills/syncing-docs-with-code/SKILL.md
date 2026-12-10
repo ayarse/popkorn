@@ -21,17 +21,18 @@ The doc set gets restructured (files renamed, split, deleted) — **map a code
 change to a doc by topic, not filename.** Current set:
 
 - **Root:** `CLAUDE.md` (agent/architecture notes), `README.md`,
-  `packages/playground/CLAUDE.md`
+  `packages/*/CLAUDE.md` (playground, player, converters)
 - **Package READMEs:** `packages/popkorn-player/README.md`,
-  `packages/popkorn-react-native/README.md`, `packages/expo-demo/README.md`,
+  `packages/popkorn-react-native/README.md`,
+  `packages/popkorn-figma-plugin/README.md`, `packages/expo-demo/README.md`,
   `tools/harness/README.md`
 - **`docs/*.md`** — user-facing guides: `introduction`, `getting-started`,
   `architecture`, `reference` (format/DSL syntax), `player-api`, `importing`
-  (Lottie + SVG converters), `state-machines`, `css-art-in-popkorn`, and
+  (Lottie + SVG converters), `state-machines`, `css-art-in-popkorn`,
+  `limitations`, `coming-from-lottie-and-rive`, `prompting`, and
   `README.md` (the docs index/nav — check its links when a doc is renamed or
   added).
-- **Skills & agents:** `.claude/skills/*/SKILL.md`,
-  `.claude/skills/*/reference.md`, `.claude/agents/*.md`
+- **Skills:** `.claude/skills/*/SKILL.md`, `.claude/skills/*/reference.md`
 
 ## Process
 
@@ -39,8 +40,8 @@ change to a doc by topic, not filename.** Current set:
    mtime is checkout time, not edit time. Git last-commit is authoritative:
    ```bash
    for f in CLAUDE.md README.md docs/*.md packages/*/README.md \
-            packages/playground/CLAUDE.md tools/harness/README.md \
-            .claude/skills/*/*.md .claude/agents/*.md; do
+            packages/*/CLAUDE.md tools/harness/README.md \
+            .claude/skills/*/*.md; do
      printf '%-50s %s\n' "$f" "$(git log -1 --format='%cd' \
        --date=format:'%Y-%m-%d %H:%M:%S' -- "$f")"
    done | sort -k2
