@@ -1,14 +1,9 @@
-// Pure pixel-diff math shared by harness.html (as a <script type="module">) and
-// diffmath.test.ts (imported directly under bun). No DOM — operates on plain
-// { data: Uint8ClampedArray, width, height } image objects, RGBA layout.
-//
-// TRANSPARENT_ALPHA_THRESHOLD mirrors the original __diff(): pixels fully
-// transparent on both sides are excluded from comparison (they're "both
-// nothing", not a mismatch).
+// Pure pixel math over { data: Uint8ClampedArray, width, height } RGBA images; no DOM.
+
+// Pixels below this alpha on both sides are skipped, not compared.
 const TRANSPARENT_ALPHA_THRESHOLD = 8;
 
-/** Tile a width×height image into cols×rows rects, row-major, exact coverage
- *  (edge cells absorb the remainder via floor division). */
+/** Tile width×height into cols×rows rects, row-major, with no gaps or overlaps. */
 export function cellRects(width, height, cols, rows) {
   const rects = [];
   for (let row = 0; row < rows; row++) {
@@ -23,15 +18,28 @@ export function cellRects(width, height, cols, rows) {
   return rects;
 }
 
-/** Mean/max per-pixel RGB delta over a rect, plus coverage = fraction of
- *  pixels that weren't transparent on both sides (and thus actually compared). */
+/** 0..765 delta of the RGBA pixels at index i: max(premultiplied RGB distance, 3 × alpha distance). */
+export function pixelDelta(a, b, i) {
+  const aA = a[i + 3],
+    bA = b[i + 3];
+  const rgb = (ka, kb) =>
+    Math.abs(a[i] * ka - b[i] * kb) +
+    Math.abs(a[i + 1] * ka - b[i + 1] * kb) +
+    Math.abs(a[i + 2] * ka - b[i + 2] * kb);
+  if (aA === 255 && bA === 255) return rgb(1, 1);
+  return Math.round(Math.max(rgb(aA / 255, bA / 255), 3 * Math.abs(aA - bA)));
+}
+
+/** pixelDelta over a rect: mean, max, integer sum, compared-pixel count and fraction, first worst pixel. */
 export function regionDelta(a, b, rect) {
   const { x, y, w, h } = rect;
   const width = a.width;
   let sum = 0,
     n = 0,
     maxDelta = 0,
-    total = 0;
+    total = 0,
+    worstX = 0,
+    worstY = 0;
   for (let j = 0; j < h; j++) {
     const py = y + j;
     for (let i = 0; i < w; i++) {
@@ -42,25 +50,48 @@ export function regionDelta(a, b, rect) {
         bA = b.data[idx + 3];
       if (aA < TRANSPARENT_ALPHA_THRESHOLD && bA < TRANSPARENT_ALPHA_THRESHOLD)
         continue;
-      const d =
-        Math.abs(a.data[idx] - b.data[idx]) +
-        Math.abs(a.data[idx + 1] - b.data[idx + 1]) +
-        Math.abs(a.data[idx + 2] - b.data[idx + 2]);
+      const d = pixelDelta(a.data, b.data, idx);
       sum += d;
       n++;
-      if (d > maxDelta) maxDelta = d;
+      if (d > maxDelta) {
+        maxDelta = d;
+        worstX = px;
+        worstY = py;
+      }
     }
   }
   return {
     meanDelta: n ? sum / n : 0,
     maxDelta,
     coverage: total ? n / total : 0,
+    sum,
+    samples: n,
+    worstPx: maxDelta > 0 ? [worstX, worstY] : null,
   };
 }
 
-/** 64-bit average hash (aHash) of a rect: downsample to 8x8 grayscale
- *  (alpha-premultiplied luminance, transparent reads as black), threshold
- *  each cell against the 64-cell mean. Returns a BigInt, MSB = top-left. */
+/** Copy of the rect's RGBA pixels, row-major. */
+export function cropData(img, rect) {
+  const { x, y, w, h } = rect;
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let j = 0; j < h; j++) {
+    const s = ((y + j) * img.width + x) * 4;
+    out.set(img.data.subarray(s, s + w * 4), j * w * 4);
+  }
+  return out;
+}
+
+/** Opaque red heatmap of two same-size RGBA buffers: red = pixelDelta / 3 × amp. */
+export function heatmap(a, b, amp = 8) {
+  const heat = new Uint8ClampedArray(a.length);
+  for (let i = 0; i < a.length; i += 4) {
+    heat[i] = Math.min(255, (pixelDelta(a, b, i) * amp) / 3);
+    heat[i + 3] = 255;
+  }
+  return heat;
+}
+
+/** 64-bit average hash of a rect's 8x8 luminance over mid-gray; BigInt, MSB = top-left. */
 export function aHash(img, rect) {
   const { x, y, w, h } = rect;
   const width = img.width;
@@ -79,11 +110,11 @@ export function aHash(img, rect) {
           const idx = (py * width + px) * 4;
           const alpha = img.data[idx + 3] / 255;
           const lum =
-            (img.data[idx] * 0.299 +
-              img.data[idx + 1] * 0.587 +
-              img.data[idx + 2] * 0.114) *
-            alpha;
-          sum += lum;
+            img.data[idx] * 0.299 +
+            img.data[idx + 1] * 0.587 +
+            img.data[idx + 2] * 0.114;
+          // NOTE: mid-gray ink on transparency is invisible to the hash; regionDelta covers it.
+          sum += lum * alpha + 128 * (1 - alpha);
           count++;
         }
       }
@@ -109,15 +140,21 @@ export function hamming(h1, h2) {
   return count;
 }
 
-/** Per-cell delta + aHash localization over an 8x8 (default) grid, sorted
- *  worst-first by (hashDist desc, meanDelta desc) so structural mismatches
- *  (things in the wrong place) outrank uniform color noise. */
+/** Per-cell delta + aHash distance, sorted worst-first by hashDist then meanDelta. */
 export function gridDiff(a, b, cols = 8, rows = 8) {
   const rects = cellRects(a.width, a.height, cols, rows);
+  // Cells tile the image, so their integer sums and counts give the exact whole-image mean.
+  let sum = 0,
+    samples = 0,
+    max = 0;
   const cells = rects.map((rect, i) => {
     const row = Math.floor(i / cols);
     const col = i % cols;
-    const { meanDelta, maxDelta, coverage } = regionDelta(a, b, rect);
+    const rd = regionDelta(a, b, rect);
+    const { meanDelta, maxDelta, coverage } = rd;
+    sum += rd.sum;
+    samples += rd.samples;
+    if (maxDelta > max) max = maxDelta;
     const hashDist = hamming(aHash(a, rect), aHash(b, rect));
     return {
       col,
@@ -133,6 +170,5 @@ export function gridDiff(a, b, cols = 8, rows = 8) {
     };
   });
   cells.sort((p, q) => q.hashDist - p.hashDist || q.meanDelta - p.meanDelta);
-  const overall = regionDelta(a, b, { x: 0, y: 0, w: a.width, h: a.height });
-  return { cells, meanDelta: overall.meanDelta, maxDelta: overall.maxDelta };
+  return { cells, meanDelta: samples ? sum / samples : 0, maxDelta: max };
 }

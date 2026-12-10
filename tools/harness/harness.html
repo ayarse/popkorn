@@ -34,294 +34,327 @@
 </div>
 <pre id="status"></pre>
 
-<!--
-  lottie-web 5.12.2, loaded from a CDN so nothing binary is committed here.
-  Pass ?lottie=./vendor/lottie.min.js to use a local/offline copy instead
-  (see README "Working offline").
--->
+<!-- lottie-web 5.12.2 from a CDN; ?lottie=<url> overrides (README "Working offline"). -->
 <script id="lottieScript"></script>
-<!--
-  @thorvg/lottie-player 1.0.9 (default/software preset), a second reference
-  renderer alongside lottie-web. Pass ?thorvg=<url> to override. Loading is
-  best-effort: if the CDN fetch or its WASM init fails, the harness logs a
-  warning and keeps running in two-player (lottie-web + popkorn) mode — see
-  README "Two vs three players".
--->
+<!-- @thorvg/lottie-player 1.0.9 from a CDN, best-effort; ?thorvg=<url> overrides. -->
 <script id="thorvgScript"></script>
 <script type="module">
-import { aHash, cellRects, gridDiff, hamming, regionDelta } from './diffmath.js';
+import { aHash, cellRects, cropData, gridDiff, hamming, heatmap, regionDelta } from './diffmath.js';
 
 const q = new URLSearchParams(location.search);
 const W = +(q.get('w') || 500);
 const H = +(q.get('h') || 500);
-// Defaults from the loaded Lottie file's own `fr` once it's known (set at
-// the end of loadLottie) — ?fps= always wins if given. Getting this wrong
-// silently desyncs lottie-web from popkorn/thorvg: seekBoth(1.0) at the
-// wrong FPS lands lottie-web at the wrong real-time instant while the other
-// two sit at t=1.0s exactly, contaminating every diff.
+// Frame<->second rate for the references: the file's own fr once loaded, unless ?fps= is given.
 let FPS = +(q.get('fps') || 30);
 const fpsOverridden = q.has('fps');
 const lottieSrc = q.get('lottie') || 'https://cdnjs.cloudflare.com/ajax/libs/bodymovin/5.12.2/lottie.min.js';
 const thorvgSrc = q.get('thorvg') || 'https://unpkg.com/@thorvg/lottie-player@1.0.9/dist/lottie-player.js';
-// Path to the popkorn-player bundle produced by `bun build` — see README.
 const popkornBundle = q.get('bundle') || './dist/popkorn.js';
+const converterBundle = q.get('converter') || './dist/converter.js';
 
-const status = document.getElementById('status');
-const log = (msg) => { status.textContent += msg + '\n'; };
-
-await new Promise((resolve, reject) => {
-  const s = document.getElementById('lottieScript');
-  s.src = lottieSrc;
-  s.onload = resolve;
-  s.onerror = () => reject(new Error('failed to load lottie-web from ' + lottieSrc));
-});
-
-// Best-effort: thorvg is a bonus reference, not a hard dependency. A failure
-// here (offline, bad ?thorvg= override, blocked CDN) must not break the
-// lottie-web/popkorn two-player flow.
-let thorvgAvailable = false;
-try {
-  await new Promise((resolve, reject) => {
-    const s = document.getElementById('thorvgScript');
-    s.src = thorvgSrc;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error('failed to load thorvg lottie-player from ' + thorvgSrc));
-  });
-  if (!customElements.get('lottie-player')) throw new Error('lottie-player custom element did not register');
-  thorvgAvailable = true;
-} catch (err) {
-  log('warning: thorvg unavailable (' + err.message + ') — continuing in two-player mode');
-  document.getElementById('thorvgPane').textContent = 'thorvg unavailable (see log)';
-}
-
-const { registerPopkornPlayer } = await import(popkornBundle);
-registerPopkornPlayer();
-
-const lotEl = document.getElementById('lot');
-const pc = document.getElementById('pc');
-const thorvgPaneEl = document.getElementById('thorvgPane');
-lotEl.style.width = pc.style.width = W + 'px';
-lotEl.style.height = pc.style.height = H + 'px';
-pc.setAttribute('loop', ''); // keep animations cycling like the lottie-web loop
+const $ = (id) => document.getElementById(id);
+const status = $('status');
+const tInput = $('tInput');
+const lotEl = $('lot');
+const pc = $('pc');
+const thorvgPaneEl = $('thorvgPane');
+tInput.value = +(q.get('t') || 0);
 
 let anim = null;
 let pcReady = false;
 let lotReady = false;
+let thorvgAvailable = false;
+let thorvgProbed = false;
 let thorvgEl = null;
 let thorvgReady = false;
+let busy = 1; // loads in flight; the page bootstrap counts as one
+const errors = [];
 
-async function loadLottie(jsonSourceOrUrl) {
+const log = (msg) => { status.textContent += `${msg}\n`; };
+// Errors and warnings go to the on-page log and to __status().errors.
+const report = (msg) => { errors.push(msg); log(msg); };
+window.addEventListener('error', (e) => report(`error: ${e.message}`));
+window.addEventListener('unhandledrejection', (e) => report(`error: ${e.reason?.message || e.reason}`));
+
+const r2 = (v) => +v.toFixed(2);
+window.__ready = () => pcReady && lotReady && (!thorvgAvailable || thorvgReady);
+window.__status = () => ({
+  ready: window.__ready(),
+  loading: busy > 0,
+  thorvg: thorvgReady ? 'ready' : !thorvgProbed || (thorvgAvailable && busy > 0) ? 'loading' : thorvgAvailable ? 'idle' : 'unavailable',
+  fps: FPS,
+  totalFrames: anim ? anim.totalFrames : null,
+  duration: anim ? +(anim.totalFrames / anim.frameRate).toFixed(3) : null,
+  w: W,
+  h: H,
+  t: +tInput.value,
+  errors: errors.slice(),
+});
+
+const attempt = async (what, fn) => {
+  try { await fn(); } catch (err) { report(`error: ${what}: ${err.message}`); }
+};
+
+const loadScript = (id, src, what) => new Promise((resolve, reject) => {
+  const s = $(id);
+  s.src = src;
+  s.onload = resolve;
+  s.onerror = () => reject(new Error(`failed to load ${what} from ${src}`));
+});
+
+// A failed import() hides the response, so the URL is re-fetched to show a server build error.
+async function importBundle(url, what) {
+  try {
+    return await import(url);
+  } catch (err) {
+    const res = await fetch(url).catch(() => null);
+    const detail = res && !res.ok
+      ? `HTTP ${res.status}${res.status === 500 ? `\n${await res.text()}` : ''}`
+      : err.message;
+    report(`error: ${what} failed to load from ${url}: ${detail}`);
+    return null;
+  }
+}
+
+async function fetchText(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+await attempt('lottie-web', () => loadScript('lottieScript', lottieSrc, 'lottie-web'));
+
+// thorvg is optional: any failure leaves the harness in two-player mode.
+try {
+  await loadScript('thorvgScript', thorvgSrc, 'thorvg lottie-player');
+  if (!customElements.get('lottie-player')) throw new Error('lottie-player custom element did not register');
+  thorvgAvailable = true;
+} catch (err) {
+  report(`warning: thorvg unavailable (${err.message}) — continuing in two-player mode`);
+  thorvgPaneEl.textContent = 'thorvg unavailable (see log)';
+}
+thorvgProbed = true;
+
+const popkorn = await importBundle(popkornBundle, 'popkorn bundle');
+popkorn?.registerPopkornPlayer();
+
+lotEl.style.width = pc.style.width = `${W}px`;
+lotEl.style.height = pc.style.height = `${H}px`;
+pc.setAttribute('loop', '');
+
+const lotCanvas = () => lotEl.querySelector('canvas');
+const tvgCanvas = () => thorvgEl?.querySelector('canvas');
+const pcCanvas = () => pc.querySelector('canvas') || pc.shadowRoot?.querySelector('canvas');
+
+// src is a URL (lottie-web fetches it, keeping relative image assets working) or a parsed object.
+async function loadLottie(src) {
   if (anim) anim.destroy();
+  anim = null;
   lotReady = false;
-  anim = lottie.loadAnimation({
+  if (!window.lottie) throw new Error('lottie-web is not loaded');
+  const a = lottie.loadAnimation({
     container: lotEl,
     renderer: 'canvas',
     loop: false,
     autoplay: false,
-    ...(typeof jsonSourceOrUrl === 'string'
-      ? { path: jsonSourceOrUrl }
-      : { animationData: jsonSourceOrUrl }),
+    ...(typeof src === 'string' ? { path: src } : { animationData: src }),
   });
-  const lotCanvas = () => lotEl.querySelector('canvas');
-  await new Promise((resolve) => anim.addEventListener('DOMLoaded', resolve));
+  try {
+    // NOTE: lottie-web fires no event for a malformed document, hence the timeout.
+    await new Promise((resolve, reject) => {
+      a.addEventListener('DOMLoaded', resolve);
+      a.addEventListener('data_failed', () => reject(new Error('lottie-web could not load the animation data')));
+      a.addEventListener('error', (e) => reject(new Error(`lottie-web: ${e?.nativeError?.message || 'render error'}`)));
+      setTimeout(() => reject(new Error('lottie-web did not finish loading within 10s')), 10000);
+    });
+  } catch (err) {
+    a.destroy();
+    throw err;
+  }
+  anim = a;
   const c = lotCanvas();
-  if (c) { c.style.width = W + 'px'; c.style.height = H + 'px'; }
+  if (c) { c.style.width = `${W}px`; c.style.height = `${H}px`; }
   if (!fpsOverridden && anim.frameRate) FPS = anim.frameRate;
-  log('effective fps = ' + FPS + (fpsOverridden ? ' (from ?fps=)' : ' (from lottie file fr=' + anim.frameRate + ')'));
+  log(`effective fps = ${FPS}${fpsOverridden ? ' (from ?fps=)' : ` (from lottie file fr=${anim.frameRate})`}`);
   lotReady = true;
 }
 
-// Best-effort: never throws. On any failure (bad WASM init, malformed data,
-// or thorvg not available at all) it logs and leaves thorvgReady=false, so
-// ref='thorvg' callers get the item-6 Error and __ready()/__scan() degrade
-// to two-player behavior automatically.
-async function loadThorvg(jsonSourceOrUrl) {
+// Never throws: a failure reports, marks thorvg unavailable and leaves thorvgReady false.
+async function loadThorvg(data) {
   thorvgReady = false;
   if (!thorvgAvailable) return;
   try {
-    // Verified empirically: thorvg's load(src) is unreliable with a bare
-    // URL string (or even an absolute URL) — it consistently lands in
-    // currentState='error' with a corrupt TVG.size(). Passing an
-    // already-parsed object works reliably every time, so always fetch +
-    // JSON.parse ourselves first, exactly like the jsonFile picker path
-    // already does for loadLottie.
-    const data = typeof jsonSourceOrUrl === 'string'
-      ? await (await fetch(jsonSourceOrUrl)).json()
-      : jsonSourceOrUrl;
     if (!thorvgEl) {
       thorvgEl = document.createElement('lottie-player');
       thorvgEl.id = 'tvg';
-      thorvgEl.style.width = W + 'px';
-      thorvgEl.style.height = H + 'px';
+      thorvgEl.style.width = `${W}px`;
+      thorvgEl.style.height = `${H}px`;
       thorvgPaneEl.appendChild(thorvgEl);
     }
-    // load() swallows its own errors internally (sets currentState='error'
-    // and dispatches an 'error' event) rather than rejecting — check state.
-    // On success currentState stays whatever it was ('loading') since
-    // autoPlay is off; 'error' is the only state load() itself can produce.
+    // thorvg's load() needs a parsed object, not a URL, and never rejects: failure is currentState 'error'.
     await thorvgEl.load(data);
     if (thorvgEl.currentState === 'error') {
       throw new Error('thorvg failed to load the animation (bad WASM init or data) — see console');
     }
     thorvgEl.pause();
     thorvgReady = true;
-    // thorvg's public `.totalFrame` property is only populated by play() (an
-    // engine quirk verified in the browser — never call play() here, we want
-    // to stay paused), so read the frame count via the internal TVG binding
-    // instead for the parity check.
+    // The public .totalFrame is only populated by play(), so read the TVG binding.
     const thorvgTotalFrame = thorvgEl.TVG?.totalFrame?.();
     if (anim && Number.isFinite(thorvgTotalFrame) && Math.abs(thorvgTotalFrame - anim.totalFrames) > 1) {
-      log('warning: thorvg totalFrame (' + thorvgTotalFrame + ') != lottie totalFrames (' + anim.totalFrames + ') — seekBoth\'s frame math may drift');
+      report(`warning: thorvg totalFrame (${thorvgTotalFrame}) != lottie totalFrames (${anim.totalFrames}) — seekBoth's frame math may drift`);
     }
   } catch (err) {
-    thorvgAvailable = false; // degrade fully; don't keep retrying a broken CDN/WASM
-    log('warning: thorvg unavailable (' + err.message + ') — continuing without thorvg reference');
+    thorvgAvailable = false;
+    report(`warning: thorvg unavailable (${err.message}) — continuing without thorvg reference`);
     thorvgPaneEl.textContent = 'thorvg unavailable (see log)';
   }
 }
 
 async function loadPopkorn(css) {
   pcReady = false;
+  if (!popkorn) throw new Error('popkorn bundle is not loaded');
   pc.source = css;
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await nextFrame();
   pc.pause();
   pcReady = true;
 }
 
-// Query-param bootstrap: ?json=./cat.json&css=./cat.css
-const jsonParam = q.get('json');
-const cssParam = q.get('css');
-if (jsonParam) { await loadLottie(jsonParam); await loadThorvg(jsonParam); }
-if (cssParam) await loadPopkorn(await (await fetch(cssParam)).text());
-
-// File-picker bootstrap (overrides query params).
-document.getElementById('jsonFile').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const data = JSON.parse(await file.text());
-  await loadLottie(data);
-  await loadThorvg(data);
-  log('loaded lottie JSON: ' + file.name);
-});
-document.getElementById('cssFile').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  await loadPopkorn(await file.text());
-  log('loaded popkorn CSS: ' + file.name);
-});
-
-// Frame-synced seeking: lottie's goToAndStop and thorvg's seek both take
-// frames, popkorn's seek takes ms. thorvg parses the same source JSON as
-// lottie-web, so the same sec*FPS frame index applies to both (see the
-// totalFrame parity check in loadThorvg). This is now an async function so
-// callers that care can `await` thorvg's settle — everything up to the
-// first `await` still runs synchronously, so existing sync callers
-// (`seekBoth(1.25); __diff();`) are unaffected.
-window.seekBoth = async (sec) => {
-  if (anim) anim.goToAndStop(sec * FPS, true);
-  if (pcReady) pc.seek(sec * 1000);
-  document.getElementById('tInput').value = sec;
-  log('t = ' + sec + 's (frame ' + (sec * FPS).toFixed(1) + ')');
-  if (thorvgReady) {
-    try { await thorvgEl.seek(sec * FPS); }
-    catch (err) { log('warning: thorvg seek failed (' + err.message + ')'); }
+let converter = null;
+// Converts the Lottie in the page; needs the converter bundle that serve.ts builds.
+async function convertAndLoad(data) {
+  converter ??= await importBundle(converterBundle, 'converter bundle');
+  if (!converter) {
+    report('error: css is required: no converter bundle (run `bun tools/harness/serve.ts`, or pass ?css= / pick a CSS file)');
+    return;
   }
-};
-window.__ready = () => pcReady && lotReady && (!thorvgAvailable || thorvgReady);
-
-// Shared canvas -> { data, width, height } grab. Draws into a fixed WxH
-// offscreen canvas regardless of the source's own backing resolution — this
-// is what makes the ref='thorvg' path safe even though thorvg's canvas can
-// have a different (DPR-scaled) backing size than lottie-web's or
-// popkorn's: drawImage stretch-fits it, so diffmath always sees same-size
-// images. (Verified: thorvg's own _render() resizes its canvas by a
-// devicePixelRatio factor independently of ours — this grab already
-// normalizes that, no extra step needed.)
-function grab(el) {
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  c.getContext('2d').drawImage(el, 0, 0, W, H);
-  const id = c.getContext('2d').getImageData(0, 0, W, H);
-  return { data: id.data, width: W, height: H };
+  const { css, warnings, blocked } = converter.convertLottie(data);
+  if (warnings.length) report(`warning: converter: ${warnings.length} warning(s): ${warnings.slice(0, 3).join(' | ')}${warnings.length > 3 ? ' | …' : ''}`);
+  if (blocked.length) report(`warning: converter blocked: ${blocked.join(', ')}`);
+  await loadPopkorn(css);
+  log('popkorn scene converted in-page from the lottie JSON');
 }
 
-// Resolves which canvas element a ref name points at. Throws (not a soft
-// {error} return) when ref='thorvg' is requested but thorvg isn't
-// available — that's a caller mistake, distinct from "nothing loaded yet".
+let cssSupplied = q.has('css'); // a supplied CSS wins over in-page conversion
+
+// lottie-web mutates its animationData, so every consumer gets its own parse of the text.
+async function loadJsonText(text, url) {
+  const parse = () => JSON.parse(text);
+  if (!Array.isArray(parse()?.layers)) throw new Error('not a Lottie document (no layers array)');
+  await loadLottie(url ?? parse());
+  await loadThorvg(parse());
+  if (!cssSupplied) await attempt('lottie conversion', () => convertAndLoad(parse()));
+}
+
+// Every load path ends by syncing all players to the current t.
+async function runLoad(what, fn) {
+  busy++;
+  await attempt(what, fn);
+  busy--;
+  await seekBoth(+tInput.value);
+}
+
+// File pickers replace whatever the query params loaded.
+$('jsonFile').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  runLoad(`lottie JSON ${file.name}`, async () => {
+    await loadJsonText(await file.text());
+    log(`loaded lottie JSON: ${file.name}`);
+  });
+});
+$('cssFile').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  cssSupplied = true;
+  runLoad(`popkorn CSS ${file.name}`, async () => {
+    await loadPopkorn(await file.text());
+    log(`loaded popkorn CSS: ${file.name}`);
+  });
+});
+
+// lottie-web and thorvg seek in frames, popkorn in ms; only the thorvg seek is awaited.
+async function seekAll(sec, quiet = false) {
+  if (anim) anim.goToAndStop(sec * FPS, true);
+  if (pcReady) pc.seek(sec * 1000);
+  tInput.value = sec;
+  if (!quiet) log(`t = ${sec}s (frame ${(sec * FPS).toFixed(1)})`);
+  if (thorvgReady) {
+    try { await thorvgEl.seek(sec * FPS); }
+    catch (err) { report(`warning: thorvg seek failed (${err.message})`); }
+  }
+}
+window.seekBoth = (sec) => seekAll(sec);
+
+const scratch = document.createElement('canvas');
+scratch.width = W; scratch.height = H;
+// willReadFrequently pins the CPU path: Chrome otherwise swaps resampler after repeated reads.
+const scratchCtx = scratch.getContext('2d', { willReadFrequently: true });
+
+// Stretch-fits any backing size to WxH; getImageData returns a fresh copy each call.
+function grab(el) {
+  scratchCtx.clearRect(0, 0, W, H);
+  scratchCtx.drawImage(el, 0, 0, W, H);
+  return { data: scratchCtx.getImageData(0, 0, W, H).data, width: W, height: H };
+}
+
+// Reference canvas for a ref name; throws when thorvg is asked for but not loaded.
 function refCanvasEl(ref) {
   if (ref === 'thorvg') {
     if (!thorvgReady) throw new Error("ref='thorvg' requested but thorvg is unavailable (failed to load, or no scene loaded yet — see log)");
-    return thorvgEl.querySelector('canvas');
+    return tvgCanvas();
   }
-  return lotEl.querySelector('canvas');
+  return lotCanvas();
 }
 
-// popkorn is always the subject; ref picks the reference side ('lottie'
-// default, or 'thorvg'). Reused by __diff/__gridDiff/__inspect/__scan.
+// a = reference ('lottie' or 'thorvg'), b = popkorn; null until both canvases exist.
 function getImages(ref = 'lottie') {
-  const rc = refCanvasEl(ref); // may throw for a bad/unavailable ref
-  const pcc = pc.querySelector('canvas') || pc.shadowRoot?.querySelector('canvas');
+  const rc = refCanvasEl(ref);
+  const pcc = pcCanvas();
   if (!rc || !pcc) return null;
   return { a: grab(rc), b: grab(pcc) };
 }
 
-// Pixel diff between popkorn and the chosen reference ('lottie' default, or
-// 'thorvg') at whatever time they're currently paused on.
+const roundCell = (c) => ({ ...c, meanDelta: r2(c.meanDelta), coverage: r2(c.coverage) });
+const roundGrid = (g) => ({ meanDelta: r2(g.meanDelta), maxDelta: g.maxDelta, cells: g.cells.map(roundCell) });
+
+// Whole-canvas pixel delta between popkorn and ref at the current paused frame.
 window.__diff = (ref = 'lottie') => {
   const imgs = getImages(ref);
   if (!imgs) return { error: 'canvas not ready' };
-  const a = imgs.a.data, b = imgs.b.data;
-  let sum = 0, n = 0, maxDelta = 0, worst = -1;
-  for (let i = 0; i < a.length; i += 4) {
-    if (a[i + 3] < 8 && b[i + 3] < 8) continue; // both transparent: ignore
-    const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
-    sum += d; n++;
-    if (d > maxDelta) { maxDelta = d; worst = i / 4; }
-  }
+  const rd = regionDelta(imgs.a, imgs.b, { x: 0, y: 0, w: W, h: H });
   const result = {
     ref,
-    meanDelta: n ? (sum / n).toFixed(2) : 'n/a',
-    maxDelta,
-    samples: n,
-    worstPx: worst >= 0 ? [worst % W, Math.floor(worst / W)] : null,
+    meanDelta: r2(rd.meanDelta),
+    maxDelta: rd.maxDelta,
+    samples: rd.samples,
+    worstPx: rd.worstPx,
   };
   log(JSON.stringify(result));
   return result;
 };
 
-// Localized diff over an 8x8 (default) grid: which region actually
-// disagrees, ranked worst-first. Complements __diff's whole-canvas number.
+// Per-cell diff of popkorn vs ref over a cols x rows grid, worst cell first.
 window.__gridDiff = (cols = 8, rows = 8, ref = 'lottie') => {
   const imgs = getImages(ref);
   if (!imgs) return { error: 'canvas not ready' };
-  const result = gridDiff(imgs.a, imgs.b, cols, rows);
-  const cells = result.cells.map((c) => ({ ...c, meanDelta: +c.meanDelta.toFixed(2), coverage: +c.coverage.toFixed(2) }));
-  const out = { ref, meanDelta: +result.meanDelta.toFixed(2), maxDelta: result.maxDelta, cells };
-  log('gridDiff vs ' + ref + ': mean=' + out.meanDelta + ' max=' + out.maxDelta + ' worst=(' + cells[0].col + ',' + cells[0].row + ') hashDist=' + cells[0].hashDist);
+  const out = { ref, ...roundGrid(gridDiff(imgs.a, imgs.b, cols, rows)) };
+  const worst = out.cells[0];
+  log(`gridDiff vs ${ref}: mean=${out.meanDelta} max=${out.maxDelta} worst=(${worst.col},${worst.row}) hashDist=${worst.hashDist}`);
   return out;
 };
 
-// Reference disagreement: how much do the two ground-truth renderers differ
-// from *each other* (no popkorn involved)? A nonzero refDiff means parity
-// expectations in that region are inherently soft — don't chase popkorn to
-// match either reference exactly there. Requires thorvg.
+// Grid diff of lottie-web vs thorvg, no popkorn: where the references themselves disagree.
 window.__refDiff = (cols = 8, rows = 8) => {
   if (!thorvgReady) throw new Error('__refDiff requires thorvg, which is unavailable (see log)');
-  const lc = lotEl.querySelector('canvas');
-  const tc = thorvgEl.querySelector('canvas');
+  const lc = lotCanvas();
+  const tc = tvgCanvas();
   if (!lc || !tc) return { error: 'canvas not ready' };
-  const result = gridDiff(grab(lc), grab(tc), cols, rows);
-  const cells = result.cells.map((c) => ({ ...c, meanDelta: +c.meanDelta.toFixed(2), coverage: +c.coverage.toFixed(2) }));
-  const out = { meanDelta: +result.meanDelta.toFixed(2), maxDelta: result.maxDelta, cells };
-  log('refDiff (lottie vs thorvg): mean=' + out.meanDelta + ' max=' + out.maxDelta);
+  const out = roundGrid(gridDiff(grab(lc), grab(tc), cols, rows));
+  log(`refDiff (lottie vs thorvg): mean=${out.meanDelta} max=${out.maxDelta}`);
   return out;
 };
 
-// requestAnimationFrame with a timeout fallback: both players already draw
-// synchronously on seek (see runtime/loop.ts `seek()`), so this is a courtesy
-// settle, not a hard dependency — and a plain rAF can hang indefinitely in a
-// backgrounded/automated tab (Chrome throttles rAF when not visible), which
-// would wedge an agent driving this headlessly.
+// rAF with a timeout fallback: a bare rAF can hang forever in a background tab.
 function nextFrame() {
   return new Promise((resolve) => {
     let done = false;
@@ -331,39 +364,31 @@ function nextFrame() {
   });
 }
 
-// Sample n evenly-spaced times across the lottie animation's duration,
-// gridDiff at each, sorted worst-frame-first. The one call an agent needs to
-// find "where in time and space do these two players disagree." When
-// thorvg is available, each frame reports BOTH refs (lottie and thorvg, each
-// vs popkorn) so an agent can tell a real popkorn bug from reference
-// disagreement (cross-check with __refDiff). When thorvg is unavailable the
-// shape is identical to before this feature — { t, meanDelta, maxDelta,
-// worstCells } — so existing callers don't break.
-window.__scan = async (n = 12, cols = 8, rows = 8) => {
+// Grid-diffs n evenly spaced times across the lottie duration, worst frame first.
+async function scan(n, cols, rows) {
   if (!anim) return { error: 'no lottie animation loaded' };
   const duration = anim.totalFrames / anim.frameRate;
-  const EPS = 2; // small meanDelta threshold below which a cell isn't worth reporting
+  const EPS = 2; // cells at or below this meanDelta with hashDist 0 are not reported
   const summarize = (a, b) => {
     const { cells, meanDelta, maxDelta } = gridDiff(a, b, cols, rows);
     const worstCells = cells
       .filter((c) => c.hashDist > 0 || c.meanDelta > EPS)
       .slice(0, 3)
-      .map((c) => ({ col: c.col, row: c.row, x: c.x, y: c.y, w: c.w, h: c.h, meanDelta: +c.meanDelta.toFixed(2), maxDelta: c.maxDelta, hashDist: c.hashDist }));
-    return { meanDelta: +meanDelta.toFixed(2), maxDelta, worstCells };
+      .map((c) => { const { coverage, ...cell } = roundCell(c); return cell; });
+    return { meanDelta: r2(meanDelta), maxDelta, worstCells };
   };
   const frames = [];
   for (let i = 0; i < n; i++) {
     const t = n > 1 ? (i / (n - 1)) * duration : 0;
-    await seekBoth(t);
+    await seekAll(t, true);
     await nextFrame();
-    const lc = lotEl.querySelector('canvas');
-    const pcc = pc.querySelector('canvas') || pc.shadowRoot?.querySelector('canvas');
+    const lc = lotCanvas();
+    const pcc = pcCanvas();
     if (!lc || !pcc) continue;
     const pcImg = grab(pcc);
     const lottieSummary = summarize(grab(lc), pcImg);
     if (thorvgReady) {
-      const thorvgSummary = summarize(grab(thorvgEl.querySelector('canvas')), pcImg);
-      frames.push({ t: +t.toFixed(3), lottie: lottieSummary, thorvg: thorvgSummary });
+      frames.push({ t: +t.toFixed(3), lottie: lottieSummary, thorvg: summarize(grab(tvgCanvas()), pcImg) });
     } else {
       frames.push({ t: +t.toFixed(3), ...lottieSummary });
     }
@@ -371,8 +396,20 @@ window.__scan = async (n = 12, cols = 8, rows = 8) => {
   const worstOf = (f) => (f.thorvg ? Math.max(f.lottie.meanDelta, f.thorvg.meanDelta) : f.meanDelta);
   frames.sort((p, q2) => worstOf(q2) - worstOf(p));
   const worst = frames[0];
-  log('scan: ' + frames.length + ' frames over ' + duration.toFixed(2) + 's, worst t=' + (worst ? worst.t + 's meanDelta=' + worstOf(worst) : 'n/a'));
+  log(`scan: ${frames.length} frames over ${duration.toFixed(2)}s, worst t=${worst ? `${worst.t}s meanDelta=${worstOf(worst)}` : 'n/a'}`);
   return { duration, frames };
+}
+
+// The result (or { error }) is also left on window.__lastScan, which is null while a scan runs.
+window.__scan = async (n = 12, cols = 8, rows = 8) => {
+  window.__lastScan = null;
+  try {
+    window.__lastScan = await scan(n, cols, rows);
+  } catch (err) {
+    window.__lastScan = { error: err.message };
+    throw err;
+  }
+  return window.__lastScan;
 };
 
 let inspector = null;
@@ -398,19 +435,6 @@ function ensureInspector() {
   return inspector;
 }
 
-function cropData(img, rect) {
-  const { x, y, w, h } = rect;
-  const out = new Uint8ClampedArray(w * h * 4);
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      const s = ((y + j) * img.width + (x + i)) * 4;
-      const d = (j * w + i) * 4;
-      out[d] = img.data[s]; out[d + 1] = img.data[s + 1]; out[d + 2] = img.data[s + 2]; out[d + 3] = img.data[s + 3];
-    }
-  }
-  return out;
-}
-
 function paintScaled(canvasEl, data, w, h, scale) {
   const src = document.createElement('canvas');
   src.width = w; src.height = h;
@@ -421,75 +445,62 @@ function paintScaled(canvasEl, data, w, h, scale) {
   ctx.drawImage(src, 0, 0, w * scale, h * scale);
 }
 
-// Visual close-up: crops popkorn and the chosen reference to `rect` (plus
-// the *other* reference's crop too, when thorvg is available, purely for
-// eyeballing — lottie and thorvg crops both show regardless of which one
-// `ref` picked for the heatmap), and draws an amplified (x8) red diff
-// heatmap of popkorn vs the chosen ref, scaled up with nearest-neighbor so a
-// small cell is legible in a screenshot. Replaces the single inspector
-// panel below the players each call (created once, reused after — it does
-// not accumulate a new panel per call).
+// Fills the single inspector panel: every player's crop of the rect plus an x8 heatmap vs ref.
 window.__inspect = (x, y, w, h, ref = 'lottie') => {
-  const imgs = getImages(ref); // may throw for a bad/unavailable ref
+  const imgs = getImages(ref);
   if (!imgs) return { error: 'canvas not ready' };
   const rect = { x, y, w, h };
   const { lotCnv, thorvgCnv, pcCnv, diffCnv, diffLabel, statsEl } = ensureInspector();
   const scale = Math.max(1, Math.min(16, Math.round(64 / Math.max(w, h, 1))));
 
-  const lotCanvasEl = lotEl.querySelector('canvas');
-  if (lotCanvasEl) paintScaled(lotCnv, cropData(grab(lotCanvasEl), rect), w, h, scale);
-  if (thorvgCnv && thorvgReady) {
-    paintScaled(thorvgCnv, cropData(grab(thorvgEl.querySelector('canvas')), rect), w, h, scale);
-  }
-  const pcData = cropData(imgs.b, rect);
-  paintScaled(pcCnv, pcData, w, h, scale);
-
   const refData = cropData(imgs.a, rect);
-  const AMP = 8;
-  const heat = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0; i < w * h; i++) {
-    const idx = i * 4;
-    const d = Math.abs(refData[idx] - pcData[idx]) + Math.abs(refData[idx + 1] - pcData[idx + 1]) + Math.abs(refData[idx + 2] - pcData[idx + 2]);
-    heat[idx] = Math.min(255, (d * AMP) / 3);
-    heat[idx + 1] = 0; heat[idx + 2] = 0; heat[idx + 3] = 255;
+  const pcData = cropData(imgs.b, rect);
+  const lc = lotCanvas();
+  if (ref === 'lottie') paintScaled(lotCnv, refData, w, h, scale);
+  else if (lc) paintScaled(lotCnv, cropData(grab(lc), rect), w, h, scale);
+  if (thorvgCnv && thorvgReady) {
+    paintScaled(thorvgCnv, ref === 'thorvg' ? refData : cropData(grab(tvgCanvas()), rect), w, h, scale);
   }
-  paintScaled(diffCnv, heat, w, h, scale);
-  if (diffLabel) diffLabel.textContent = 'diff heatmap vs ' + ref + ' (x8, red = delta)';
+  paintScaled(pcCnv, pcData, w, h, scale);
+  paintScaled(diffCnv, heatmap(refData, pcData, 8), w, h, scale);
+  diffLabel.textContent = `diff heatmap vs ${ref} (x8, red = delta)`;
 
   const rd = regionDelta(imgs.a, imgs.b, rect);
   const stats = {
     rect,
     ref,
-    meanDelta: +rd.meanDelta.toFixed(2),
+    meanDelta: r2(rd.meanDelta),
     maxDelta: rd.maxDelta,
-    coverage: +rd.coverage.toFixed(2),
+    coverage: r2(rd.coverage),
     hashDist: hamming(aHash(imgs.a, rect), aHash(imgs.b, rect)),
   };
   statsEl.textContent = JSON.stringify(stats, null, 2);
-  log('inspect ' + JSON.stringify(stats));
+  log(`inspect ${JSON.stringify(stats)}`);
   return stats;
 };
 
-// Convenience wrapper: __inspect by grid cell instead of raw pixel rect.
+// __inspect addressed by grid cell instead of pixel rect.
 window.__inspectCell = (col, row, cols = 8, rows = 8, ref = 'lottie') => {
   const rect = cellRects(W, H, cols, rows)[row * cols + col];
-  if (!rect) return { error: 'cell (' + col + ',' + row + ') out of range for ' + cols + 'x' + rows + ' grid' };
+  if (!rect) return { error: `cell (${col},${row}) out of range for ${cols}x${rows} grid` };
   return window.__inspect(rect.x, rect.y, rect.w, rect.h, ref);
 };
 
-document.getElementById('tInput').addEventListener('change', (e) => seekBoth(+e.target.value));
-document.getElementById('stepFwd').addEventListener('click', () => seekBoth(+document.getElementById('tInput').value + 1 / FPS));
-document.getElementById('stepBack').addEventListener('click', () => seekBoth(+document.getElementById('tInput').value - 1 / FPS));
-document.getElementById('diffBtn').addEventListener('click', () => window.__diff());
+tInput.addEventListener('change', (e) => seekBoth(+e.target.value));
+$('stepFwd').addEventListener('click', () => seekBoth(+tInput.value + 1 / FPS));
+$('stepBack').addEventListener('click', () => seekBoth(+tInput.value - 1 / FPS));
+$('diffBtn').addEventListener('click', () => window.__diff());
 
-// Sync all three to a common frame on load. Without this the references sit at
-// frame 0 (blank for any file whose content starts later, e.g. layers with
-// ip>0) while popkorn autoplays — which reads as "the references are broken"
-// when they simply were never seeked. ?t= sets the initial time (seconds).
-// Runs here, after seekBoth is defined and the players are loaded.
-if (jsonParam || cssParam) await seekBoth(+(q.get('t') || 0));
+// Query-param bootstrap: ?json=./cat.json[&css=./cat.css][&t=1.5]
+const jsonParam = q.get('json');
+const cssParam = q.get('css');
+if (jsonParam) await attempt(`lottie JSON ${jsonParam}`, async () => loadJsonText(await fetchText(jsonParam), jsonParam));
+if (cssParam) await attempt(`popkorn CSS ${cssParam}`, async () => loadPopkorn(await fetchText(cssParam)));
+busy--;
+// Unseeked references sit on frame 0 while popkorn autoplays, so sync all to ?t=.
+if (jsonParam || cssParam) await seekBoth(+tInput.value);
 
-log('harness ready (thorvg ' + (thorvgAvailable ? 'available' : 'unavailable') + '). ready() = ' + window.__ready());
+log(`harness ready (thorvg ${thorvgAvailable ? 'available' : 'unavailable'}). ready() = ${window.__ready()}`);
 </script>
 </body>
 </html>
