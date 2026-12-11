@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 const COPILOT_OPEN_KEY = "popkorn:copilot-open";
 
-function App() {
+function App({ intro = false }: { intro?: boolean }) {
   const scene = useScene();
   useWebMcp(scene.source, scene.applyGenerated);
   const [showImport, setShowImport] = useState(false);
@@ -55,9 +55,10 @@ function App() {
   // First-run onboarding tour — fire once the layout has painted so every
   // `[data-tour]` target exists to be highlighted.
   useEffect(() => {
+    if (intro) return;
     const t = window.setTimeout(maybeStartTour, 600);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [intro]);
 
   return (
     <TooltipProvider delayDuration={400}>

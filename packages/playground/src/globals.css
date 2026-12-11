@@ -556,3 +556,40 @@
 .docs-prose .diagram .pkd .head {
   fill: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
 }
+
+/* Home intro: `--p` is scroll progress 0..1 across the hero, set from
+   routes/-playground.tsx; the playground window grows from `--s0` to full. */
+/* NOTE: Start's dev style collector applies the raw-imported scene files; outrank their :root size. Drop once it skips them. */
+html.dark {
+  width: auto;
+  height: 100svh;
+}
+
+.intro {
+  --p: 0;
+  --s0: 0.84;
+  background-image: radial-gradient(
+    ellipse 80% 50% at 50% -10%,
+    color-mix(in oklch, var(--primary) 14%, transparent),
+    transparent
+  );
+  background-repeat: no-repeat;
+}
+@media (max-width: 639px) {
+  .intro {
+    --s0: 0.9;
+  }
+}
+.intro-hero {
+  opacity: calc(1 - var(--p) * 1.5);
+}
+.intro-window {
+  overflow: hidden;
+  transform: scale(calc(var(--s0) + (1 - var(--s0)) * var(--p)));
+  transform-origin: top center;
+  border-radius: calc(14px * (1 - var(--p)));
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 -20px 80px -30px color-mix(in oklch, var(--primary) 35%, transparent);
+  will-change: transform;
+}

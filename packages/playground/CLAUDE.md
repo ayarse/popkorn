@@ -45,6 +45,12 @@ agent *can't* infer from the code.
   a community scene — a scene is always shown with its source, `/s/$id` just
   starts with the editor pane collapsed. The header carries that scene's byline
   and its report button.
+- **`/` opens as a landing page** (`routes/-playground.tsx`): a hero above the
+  playground in a scaled-down window that grows with scroll (`--p` drives
+  `.intro-window` in `globals.css`) and locks into the editor at full size.
+  The wrapper tree is identical in both modes so `App` never remounts; the
+  window is `inert` until entered. A full load of `/` always shows it;
+  in-app navigation back to `/` and the other playground routes never do.
 - **`worker-configuration.d.ts` is deliberately absent.** `wrangler types`
   emits workerd's global lib, which collides with the DOM lib this package
   compiles against (it breaks `Prism.highlightAllUnder`, `addEventListener`,
