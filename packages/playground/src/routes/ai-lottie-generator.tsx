@@ -23,7 +23,7 @@ function AiLottieGenerator() {
   return (
     <Landing
       heading="Generate Lottie animations with AI"
-      lede="Describe the animation you want. Popkorn Copilot writes it as a short CSS file, plays it live, and exports it as Lottie JSON when you're happy with it."
+      lede="Describe the animation you want. Your own AI agent writes it as a short CSS file through Popkorn Copilot, plays it live, and exports it as Lottie JSON when you're happy with it."
     >
       <div className="grid gap-4 sm:grid-cols-3">
         {SHOWCASE.map((key) => (

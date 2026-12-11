@@ -101,8 +101,9 @@ differs.
 ## Where scenes come from
 
 Most scenes today start in one of two ways. You can import an existing Lottie
-or SVG file ([Importing](importing.md)), or describe a scene to the
-playground's Copilot and ask it to change the one that's open
+or SVG file ([Importing](importing.md)), or describe a scene to your
+own agent, connected through the playground's Copilot panel, and ask it to change
+the one that's open
 ([Prompting with AI](prompting.md)). Writing a scene by hand is always open
 too: for simple scenes, or if you like writing CSS, a text editor is enough.
 

@@ -410,7 +410,7 @@ test("read_rules returns the numbered rule body on a hit", () => {
 
 // Dominoes-style doc comments live BETWEEN rules; read_rules must fold the
 // contiguous comment/blank run directly above the header into the rule body so
-// the trap-documenting prose reaches the model.
+// the trap-documenting prose reaches the agent.
 const DOC_SCENE = `:root {
   width: 800px;
   height: 600px;

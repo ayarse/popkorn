@@ -84,7 +84,7 @@ agent *can't* infer from the code.
   it 404s every old link.
 - **Scene state lives in `useScene` (`src/hooks/use-scene.ts`)**. `app.tsx`
   also lifts `player` (the `PopkornPlayer` instance, out of `PlayerPanel`) and
-  `sourceCollapsed` alongside `showImport`/`chatOpen`. The player renders
+  `sourceCollapsed` alongside `showImport`/`copilotOpen`. The player renders
   `playerSource`, which trails typing by a 150ms debounce; programmatic changes
   (example, import, timeline, copilot) apply immediately. App keeps panel DOM
   order fixed and reorders with CSS on mobile, so `PlayerPanel` never remounts.

@@ -22,7 +22,7 @@ const REFERENCE_SECTIONS: DocSection[] = stripRepoOnly(referenceMd)
 
 const GOTCHAS = REFERENCE_SECTIONS.find((s) => /gotchas/i.test(s.title));
 
-// One line per section with its `###` subheads, so the model can pick the
+// One line per section with its `###` subheads, so the agent can pick the
 // section a feature lives in without reading it.
 const DOCS_INDEX = REFERENCE_SECTIONS.map((s) => {
   const subs = [...s.body.matchAll(/^### (.+)$/gm)].map((m) => m[1].trim());

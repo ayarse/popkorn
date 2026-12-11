@@ -140,7 +140,8 @@ listed in [Limitations](docs/limitations.md).
 ## Where scenes come from
 
 There's no dedicated authoring tool yet. Today a scene usually starts as an
-import (Lottie or SVG) or as a prompt to the playground's Copilot. Writing one
+import (Lottie or SVG) or as a prompt to your own agent, connected through the
+playground's Copilot panel. Writing one
 by hand is always an option too, since the format is small.
 
 Design tools are next. A Figma plugin that exports Figma Motion timelines to
@@ -152,8 +153,8 @@ build on the same pieces. A plugin only has to write the text format.
 
 The easiest place to start is the [playground](https://usepopkorn.dev). It
 runs in the browser with nothing to install. You can edit the gallery scenes
-live, import a Lottie or SVG with the **Import** button, or ask the Copilot to
-write a scene from a description.
+live, import a Lottie or SVG with the **Import** button, or connect your own agent through
+the Copilot panel to write a scene from a description.
 
 To put a scene on a web page:
 

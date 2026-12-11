@@ -30,7 +30,7 @@ players, so Flutter, React Native and everything in between can run Popkorn
 more directly and more fully.
 
 Authoring tools are the other big gap. There's no visual editor yet: you write
-the CSS by hand, ask an assistant like the playground's Copilot to write it
+the CSS by hand, ask your own agent to write it (the playground's Copilot panel connects one)
 (see [Prompting with AI](prompting.md)), or convert an existing Lottie or SVG
 file (see [Importing](importing.md)). A Figma plugin that exports Figma Motion
 animations to Popkorn is planned.

@@ -66,7 +66,8 @@ function SvgToLottie() {
           </li>
           <li>
             Check it plays the way you want. Adjust the motion by hand, or ask
-            the AI Copilot to animate a static SVG for you.
+            your own AI agent, connected from the Copilot panel, to animate a
+            static SVG for you.
           </li>
           <li>
             Choose Export → Lottie to download the JSON. It plays in lottie-web,

@@ -38,7 +38,7 @@ function AgentPanel({
   const [setupOpen, setSetupOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // The removed in-app chat kept the user's API key here.
+  // Clears the API-key config stored by the old in-app chat.
   useEffect(() => {
     try {
       localStorage.removeItem("popkorn.agent.config");

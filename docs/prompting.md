@@ -21,7 +21,7 @@ plain text, so any other assistant works too: paste it in and ask for changes.
   <strong>Prompt</strong> · "Create a solar system animation from scratch"
 </p>
 
-Describe what you want and the Copilot writes the whole scene. Ask it to
+Describe what you want and your agent writes the whole scene. Ask it to
 "create a solar system animation from scratch" and it stages the canvas, sets a
 palette, places and paints every shape, then adds the motion. The result is a
 `.css` file you can read line by line and keep editing, by hand or by asking for

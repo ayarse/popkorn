@@ -1,5 +1,4 @@
-// Claude Code-style whimsical working verbs, shown while a run is waiting on
-// the model (reasoning streaming, or just slow first-token latency).
+// Claude Code-style whimsical working verbs for the activity log's working indicator.
 export const WORKING_VERBS = [
   "Accomplishing",
   "Actioning",

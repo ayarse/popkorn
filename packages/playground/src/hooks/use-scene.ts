@@ -246,7 +246,7 @@ export function useScene() {
       : importLottie(text, `"${file.name}"`);
   }
 
-  // Copilot-generated scene.
+  // Scene written by the user's agent.
   function applyGenerated(css: string) {
     loadScene(css, null);
     setImportResult(null);

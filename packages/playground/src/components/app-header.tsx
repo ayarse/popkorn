@@ -59,8 +59,8 @@ export function AppHeader({
   onDismissImport,
   onImport,
   onShare,
-  chatOpen,
-  onToggleChat,
+  copilotOpen,
+  onToggleCopilot,
 }: {
   currentExample: string | null;
   onSelectExample: (key: string) => void;
@@ -69,8 +69,8 @@ export function AppHeader({
   onDismissImport: () => void;
   onImport: () => void;
   onShare: () => void;
-  chatOpen: boolean;
-  onToggleChat: () => void;
+  copilotOpen: boolean;
+  onToggleCopilot: () => void;
 }) {
   const isMobile = useIsMobile();
   // Keyed on the scene id so opening another scene re-arms the button.
@@ -224,10 +224,10 @@ export function AppHeader({
         <Button
           data-tour="copilot"
           variant="outline"
-          aria-pressed={chatOpen}
+          aria-pressed={copilotOpen}
           size="sm"
           className="gap-1.5"
-          onClick={onToggleChat}
+          onClick={onToggleCopilot}
         >
           <Sparkles className="size-3.5" />
           <span className="hidden sm:inline">Copilot</span>

@@ -12,7 +12,7 @@ The fastest way to get a feel for Popkorn is the
 - [Introduction](introduction.md): what Popkorn is, and why it's built on CSS.
 - [Getting Started](getting-started.md): try it live, write your first scene,
   put it on a page.
-- [Prompting with AI](prompting.md): make and edit scenes with the Copilot, and
+- [Prompting with AI](prompting.md): make and edit scenes with your own agent, and
   why language models already speak the format.
 
 ## Coming from another format

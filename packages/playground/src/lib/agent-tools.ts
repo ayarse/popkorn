@@ -767,7 +767,7 @@ function looseProbeLine(probe: string, srcLines: string[]): number {
 // source region (verbatim, line-numbered) or, for a non-unique single match,
 // how many hits and where. NOTE: cheap heuristics — a trimmed line-equality
 // anchor, then a whitespace-insensitive first-40-char probe. It won't find a
-// region whose first non-blank line was itself reworded; the model should fall
+// region whose first non-blank line was itself reworded; the agent should fall
 // back to read_rules/search then.
 function applyEditDiagnostic(
   search: string,
@@ -830,7 +830,7 @@ function toolApplyEdit(
 // Every gallery scene opens with an `/* Author: … */` line and then a header
 // comment whose first line names the scene and the features it demonstrates
 // ("Symbols — one @define, many stars; a comet rides a motion path"). That line
-// IS the feature index the model picks by, so a scene can be merged or renamed
+// IS the feature index the agent picks by, so a scene can be merged or renamed
 // without stranding a lookup on its filename. Scenes are free to omit it — they
 // just list bare.
 function exampleSummary(source: string): string {

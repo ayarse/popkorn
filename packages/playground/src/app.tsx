@@ -15,14 +15,14 @@ import { useWebMcp } from "@/hooks/use-webmcp";
 import { maybeStartTour } from "@/lib/tour";
 import { cn } from "@/lib/utils";
 
-const CHAT_OPEN_KEY = "popkorn:copilot-open";
+const COPILOT_OPEN_KEY = "popkorn:copilot-open";
 
 function App() {
   const scene = useScene();
   useWebMcp(scene.source, scene.applyGenerated);
   const [showImport, setShowImport] = useState(false);
   const [showShare, setShowShare] = useState(false);
-  const [chatOpen, setChatOpenState] = useState(false);
+  const [copilotOpen, setCopilotOpenState] = useState(false);
   const [player, setPlayer] = useState<PopkornPlayer | null>(null);
   // Desktop: editor | player | copilot. Mobile: player on top / editor below,
   // copilot as a fullscreen drawer, no timeline.
@@ -32,10 +32,10 @@ function App() {
 
   // Copilot opens by default on wide desktops (not when viewing a community
   // scene); an explicit open/close is remembered per visitor.
-  const setChatOpen = (open: boolean) => {
-    setChatOpenState(open);
+  const setCopilotOpen = (open: boolean) => {
+    setCopilotOpenState(open);
     try {
-      localStorage.setItem(CHAT_OPEN_KEY, open ? "1" : "0");
+      localStorage.setItem(COPILOT_OPEN_KEY, open ? "1" : "0");
     } catch {}
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: initial layout only.
@@ -43,9 +43,9 @@ function App() {
     if (window.matchMedia("(max-width: 639px)").matches) return;
     let stored: string | null = null;
     try {
-      stored = localStorage.getItem(CHAT_OPEN_KEY);
+      stored = localStorage.getItem(COPILOT_OPEN_KEY);
     } catch {}
-    setChatOpenState(
+    setCopilotOpenState(
       stored !== null
         ? stored === "1"
         : !viewingScene && window.innerWidth >= 1280,
@@ -70,8 +70,8 @@ function App() {
           onDismissImport={scene.dismissImport}
           onImport={() => setShowImport(true)}
           onShare={() => setShowShare(true)}
-          chatOpen={chatOpen}
-          onToggleChat={() => setChatOpen(!chatOpen)}
+          copilotOpen={copilotOpen}
+          onToggleCopilot={() => setCopilotOpen(!copilotOpen)}
         />
 
         {/* DOM order is fixed [editor | divider | player] so neither panel
@@ -133,8 +133,8 @@ function App() {
 
           {/* Agent panel — sidebar on desktop, fullscreen drawer on mobile */}
           <AgentPanel
-            open={chatOpen}
-            onClose={() => setChatOpen(false)}
+            open={copilotOpen}
+            onClose={() => setCopilotOpen(false)}
             source={scene.source}
             onApplySource={scene.applyGenerated}
             fullscreen={isMobile}

@@ -69,7 +69,7 @@ likewise exits nonzero if any file fails).
 ## After importing
 
 The output is ordinary Popkorn: a readable scene you can open, diff, and edit by
-hand or hand to Copilot.
+hand or hand to your agent.
 
 ## See also
 
