@@ -42,7 +42,8 @@ export interface TimelineTrack {
   animations: TimelineAnimation[];
 }
 
-function nodeLabel(node: SceneNode): string {
+/** A node's source selector: `.class`, `#id`, or `root`. */
+export function nodeLabel(node: SceneNode): string {
   if (node.className) return `.${node.className}`;
   return node.id === "root" ? "root" : `#${node.id}`;
 }

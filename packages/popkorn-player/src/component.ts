@@ -125,6 +125,9 @@ export class PopkornPlayer extends HTMLElementBase {
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
+      .pc-controls slot {
+        display: contents;
+      }
     `;
 
     this.controlsEl = document.createElement("div");
@@ -148,7 +151,15 @@ export class PopkornPlayer extends HTMLElementBase {
     this.timeEl.className = "pc-time";
     this.timeEl.textContent = "0:00.0 / 0:00.0";
 
-    this.controlsEl.append(this.playBtn, this.scrub, this.timeEl);
+    const controlsEndSlot = document.createElement("slot");
+    controlsEndSlot.name = "controls-end";
+
+    this.controlsEl.append(
+      this.playBtn,
+      this.scrub,
+      this.timeEl,
+      controlsEndSlot,
+    );
 
     shadow.append(style, this.canvas, this.controlsEl);
   }
@@ -351,15 +362,23 @@ export class PopkornPlayer extends HTMLElementBase {
   /** Freeze the timeline (interaction stays live). */
   pause(): void {
     this.renderLoop?.pause();
+    this.syncPlayButton();
   }
 
   resume(): void {
     this.renderLoop?.resume();
+    this.syncPlayButton();
   }
 
   /** Jump to `ms` and render it, even while paused. */
   seek(ms: number): void {
     this.renderLoop?.seek(ms);
+    const d = this.duration;
+    if (this.boolAttr("controls") && Number.isFinite(d)) {
+      const shown = d > 0 ? Math.min(Math.max(0, ms), d) : 0;
+      this.scrub.value = String(shown);
+      this.setReadout(shown);
+    }
   }
 
   // --- Host variable API: sets before load are replayed on init; fire/get no-op until loaded ---

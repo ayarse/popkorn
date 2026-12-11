@@ -80,6 +80,7 @@ import {
   type StateBlend,
   StateMachineRunner,
 } from "./state-machine.js";
+import { nodeLabel } from "./timeline.js";
 import { VariableResolver } from "./variables.js";
 
 /** Flags for the TOP node of a mask composite pass only; never propagated, so nested mattes resolve independently. */
@@ -104,9 +105,10 @@ interface FilterPlan {
   region: DeviceRect | null;
 }
 
-/** `popkorn:click` detail: hit node id, root→node id path, and scene-space point. */
+/** `popkorn:click` detail: hit node id, source selector, root→node id path, and scene-space point. */
 export interface ClickDetail {
   id: string;
+  selector: string;
   path: string[];
   x: number;
   y: number;
@@ -627,6 +629,7 @@ export class RenderLoop {
       if (up && this.downClick && up.node === this.downClick.node) {
         this.clickCallback?.({
           id: up.node.id,
+          selector: nodeLabel(up.node),
           path: up.path,
           x: point.x,
           y: point.y,

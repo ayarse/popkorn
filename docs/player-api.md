@@ -82,7 +82,7 @@ All events are namespaced under `popkorn:`.
 | `popkorn:complete`  | none                       | a non-looping timeline reaches its end.           |
 | `popkorn:error`     | `{ error }`                | a parse, load, or initialization error occurs.    |
 | `popkorn:timeupdate`| `{ time, duration }`       | every rendered frame (drives external scrubbers). |
-| `popkorn:click`     | `{ id, path, x, y }`       | a click lands on a shape (see below).             |
+| `popkorn:click`     | `{ id, selector, path, x, y }` | a click lands on a shape (see below).             |
 
 `duration` is `Infinity` for an unbounded scene: one driven by a `@machine` or
 built entirely from infinite loops, which free-runs with no natural end point.
@@ -94,7 +94,8 @@ scrubber off `popkorn:timeupdate`, guard for a non-finite `duration`.
 `popkorn:click` needs no opt-in: it fires for any scene when a press and
 release land on the same shape. `id` is the hit node's id (the nearest
 `cursor: pointer` / interactive ancestor when one exists, else the topmost
-shape); `path` is the ancestor ids from the root to that node (for
+shape) and `selector` is that node's selector in the source (`#id` or
+`.class`); `path` is the ancestor ids from the root to that node (for
 delegation-style matching); `x`/`y` are the click point in scene coordinates.
 
 Use `path` to handle a click on anything inside a group (event delegation):
