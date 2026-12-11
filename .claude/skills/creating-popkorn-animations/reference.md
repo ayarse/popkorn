@@ -36,15 +36,25 @@ A document is a flat list of three constructs, in any order:
   height: 600px; /* default 600 */
   background: #0f0f23; /* only a hex/color VALUE is captured here */
   overflow: hidden; /* default — crop content to the stage box */
+  duration: 3s; /* optional scene length (loop point); default: latest animation end */
   --brand: #e94560; /* custom properties live here too */
   --cursor-x: input(cursor.x);
 }
 ```
 
-`:root` holds both stage config (`width`/`height`/`background`/`overflow`) and global custom properties.
+`:root` holds both stage config (`width`/`height`/`background`/`overflow`/`duration`) and global custom properties.
 Defaults `800×600`, no background. Only a color-typed value sets `background`. If `:root` declares
 no `width`/`height`, `<popkorn-player>` falls back to its own `width`/`height` attributes (defaults
 400×300). Only `--`-prefixed declarations become global variables (see §10, §14).
+
+**Scene length — `duration`.** `duration: <time>` (positive; `s`, `ms`, or a bare number in ms) sets
+where a looping player wraps, where a play-once player holds and fires `complete`, and how long an
+export runs. Without it the length is the latest animation end (`delay + duration × iterations`; an
+`infinite` animation counts one iteration). So set it when a scene should hold a static tail after
+the last keyframe before looping, or when it is timed only by `visible-from`/`visible-until` (no
+animation end to infer). It also makes an all-`infinite` scene wrap at `duration` instead of
+free-running. In a `@machine` / `:state()` scene the clock stays unbounded and `duration` is only a
+suggested export length.
 
 **Artboard clipping.** Content is cropped to the `width`×`height` box by default (`overflow: hidden`,
 like an AE comp / Lottie player) — draws past the edge are clipped and pointers outside the box miss.
@@ -287,7 +297,7 @@ Set with `type: <keyword>`. Omitted → **`group`**. Read in a first pass, so de
 
 - `rect` renders rounded corners when `rx>0` or `ry>0`; setting only one rounds both axes (SVG semantics).
 - `path` commands: `M L H V C S Q T A Z` (absolute + relative).
-- `star` vs `polygon`: polygon ignores `inner-radius`/`inner-roundness`. Vertex count is `sides` (**not `points`**), floored, min 2. Star vertices start at −90° + `rotation` (0 points up). `*-roundness` are percentages; 0 = straight edges.
+- `star` vs `polygon`: polygon ignores `inner-radius`/`inner-roundness`. Vertex count is `sides` (**not `points`**), floored, min 2; `sides`, `outer-roundness` and `inner-roundness` animate; a tween steps between whole point counts. Star vertices start at −90° + `rotation` (0 points up). `*-roundness` are percentages; 0 = straight edges.
 - Geometry props are **type-gated**: mismatched props (`r` on a rect) are silently ignored.
 
 **`border-radius` (rect only) — CSS 1–4 value shorthand:**
@@ -316,7 +326,7 @@ Set with `type: <keyword>`. Omitted → **`group`**. Read in a first pass, so de
 | `stroke-dasharray`                        | space-separated lengths                                                              | `[]` (solid)                              |
 | `stroke-dashoffset`                       | number                                                                               | `0`                                       |
 | `fill-rule`                               | `nonzero` \| `evenodd`                                                               | `nonzero`                                 |
-| `opacity`                                 | fraction                                                                             | `1`                                       |
+| `opacity`                                 | fraction; fades the node and its subtree as one image                                | `1`                                       |
 | `trim-start` / `trim-end` / `trim-offset` | `%`→fraction, clamped 0..1                                                           | `0` / `1` / `0`                           |
 | `trim-mode`                               | `simultaneous` \| `sequential` (multi-subpath paths; not animatable)                  | `simultaneous`                            |
 | `box-shadow`                              | `[inset] <dx> <dy> [<blur>] [<spread>] [<color>]`, comma-separated                   | none                                      |
@@ -338,10 +348,10 @@ Gotchas:
 
 - **A stroke only paints if a stroke color is set** — default `stroke-width: 1` alone paints nothing.
 - Gradient overrides solid color if both set; a gradient with no stops → no paint.
-- Trim affects only the **stroke** (fill always draws full). Empty trim window → nothing strokes.
+- Trim affects only the **stroke** (fill always draws full). `trim-start`/`trim-end`/`trim-offset` are percentages clamped to 0–100% (offset does not wrap past it); `trim-start` ≥ `trim-end` hides the stroke.
 - Trim + `stroke-dasharray` compose like Lottie: trim first, then dash what's left — the dash pattern starts at the visible trim start and travels with it when `trim-start`/`trim-offset` animate. A window crossing a closed shape's start point stays one continuous stroke.
 - `trim-mode` only matters for a `path` with several subpaths (`M … M …`): `simultaneous` (default) trims each subpath by the same percentages at once; `sequential` runs one window across all subpaths in order (draw-on one after another).
-- **`opacity` cascades**: a group's opacity multiplies down onto every descendant (child effective alpha = ancestors' opacities × own). So `opacity` on a group dims the whole subtree. (Caveat: it multiplies per-node, not an offscreen group composite — overlapping children in a translucent group show through each other.)
+- **`opacity` composites the group**: a node with `0 < opacity < 1` and two or more paints in its subtree (each fill, stroke, shadow, image counts) is drawn offscreen and faded once, as in CSS — overlapping children do not show through each other, and nested opacities multiply. A node that paints once just fades that paint (same pixels). So fade a whole character by putting `opacity` on its group; no per-shape alpha juggling.
 - Unrecognized enum keywords drop to the default.
 
 ### Gradients
@@ -402,14 +412,17 @@ fill: repeating-linear-gradient(45deg, #222 0%, #222 10%, #eee 10%, #eee 20%);
 #highlight { mix-blend-mode: multiply; }
 ```
 
-`mix-blend-mode` takes any of the 16 CSS keywords — `normal`, `multiply`, `screen`,
+`mix-blend-mode` takes the 16 CSS keywords — `normal`, `multiply`, `screen`,
 `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`,
 `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`,
-`luminosity` — and maps to all three backends (Canvas2D `globalCompositeOperation`,
+`luminosity` — plus `plus-lighter` (additive: colors add, for glows and light
+beams), and maps to all three backends (Canvas2D `globalCompositeOperation`,
 SVG `mix-blend-mode` style, Skia paint `BlendMode`), so nothing silently drops.
-Blending is **per-shape**, against the whole backdrop already painted — there's
-no group isolation (`isolation: isolate`) to scope it to sibling content only.
-Static (not animatable). Unrecognized keywords fall back to `normal`.
+A blend on a **group** blends the composited group: its children are drawn
+together offscreen first (so they never blend with each other), then the result
+blends against the backdrop already painted. A shape with a single paint blends
+that paint directly. Static (not animatable). Unrecognized keywords fall back to
+`normal`.
 
 ---
 
@@ -436,6 +449,8 @@ Static (not animatable). Unrecognized keywords fall back to `normal`.
 | `font-size`      | number (animatable)                     | `16`         |
 | `font-family`    | string                                   | `sans-serif` |
 | `font-weight`    | keyword (`bold`) or number (`700`)       | `normal`     |
+| `font-style`     | `normal` \| `italic` (`oblique` draws italic) | `normal` |
+| `text-transform` | `none` \| `uppercase` \| `lowercase` \| `capitalize` | `none` |
 | `text-anchor`    | `start` \| `middle` \| `end`             | `start`      |
 | `text-align`     | `left`/`start`, `center`, `right`/`end`  | maps to `text-anchor` |
 | `letter-spacing` | number, px (animatable)                  | `0`          |
@@ -443,6 +458,7 @@ Static (not animatable). Unrecognized keywords fall back to `normal`.
 
 Text color uses **`fill`** (and `stroke`), not `color`.  Gradients work.
 
+- `text-transform` changes only the drawn and measured string; `content` keeps its authored case. `capitalize` uppercases the first letter of each word. `font-style` and `text-transform` are static keywords (overridable in `&:hover`/`:state()`).
 - `text-align` is sugar for `text-anchor` (`left`/`start` → `start`, `center` → `middle`, `right`/`end` → `end`) — set either one, not both.
 - `letter-spacing` is realized on Canvas2D (`ctx.letterSpacing`) and SVG; **it's a no-op on the RN/Skia backend** (pinned divergence).
 - `line-height` resolves once against the `font-size` present at that point in the declarations — it doesn't re-resolve if `font-size` animates later.
@@ -581,9 +597,28 @@ mask: #maskLayer alpha; /* alpha | alpha-invert | luminance | luminance-invert *
 ```
 
 - References another node by id (`#id`, `#` stripped). Default mode `alpha`.
-- The source node becomes mask-only (never painted on its own).
+- The source node becomes mask-only (never painted on its own). Its own `opacity` (and its ancestors') scales its coverage: a source at `opacity: 0.5` lets half the content through.
 - Luminance modes convert alpha to luminance (`0.2126R + 0.7152G + 0.0722B`); `*-invert` uses `destination-out` vs `destination-in`.
 - Unknown source id throws `mask on '…' references unknown node '#…'`.
+
+**Several layers.** `mask` takes a comma-separated list, **top layer first**, each with its own mode;
+`mask-composite` says how each layer combines with the layers listed *after* it, one keyword per layer
+(a shorter list repeats; the last layer's keyword is unused; default `add`): `add` (union),
+`subtract` (this layer minus the ones below), `intersect`, `exclude` (either but not both; exact only
+for hard-edged sources). Punch a hole — a card with a circle cut out of it:
+
+```css
+#card { type: rect; x: 100px; y: 100px; width: 300px; height: 200px; fill: #1a1a2e; }
+#hole { type: circle; cx: 250px; cy: 200px; r: 50px; fill: #fff; }
+#panel {
+  type: group;
+  mask: #card alpha, #hole alpha; /* #card on top, #hole below it */
+  mask-composite: subtract;       /* card minus hole */
+  > #art { type: rect; x: 100px; y: 100px; width: 300px; height: 200px; fill: #e94560; }
+}
+```
+
+Equivalent with the cutter listed first: `mask: #hole alpha-invert, #card alpha; mask-composite: intersect;`.
 
 ### Filters
 
@@ -613,7 +648,7 @@ transform: translate(400px, 300px) rotate(45deg) scale(1.2);
 Supported: `translate(x[,y])`, `translateX`, `translateY`, `rotate(deg)`, `scale(s)` or `scale(sx,sy)`, `scaleX`, `scaleY`, `skew(ax[,ay])`, `skewX`, `skewY`, `matrix(a,b,c,d,e,f)`.
 `matrix()` decomposes onto the translate/rotate/scale/skewX channels, so it animates like any other transform and pairs with numeric `transform-origin` for a free-form affine placement (map a rectangle onto any parallelogram, e.g. a slanted screen). There is **no perspective** (no `matrix3d`/`perspective`): a true 4-corner quad needs the points projected into the path data.
 
-Composition: translate → motion-path offset → transform-origin sandwich (`T(origin)·R·S·K·T(-origin)`, K = skew). Rotation is a plain numeric lerp — **no shortest-arc**, so `rotate(0deg)→rotate(360deg)` spins a full turn. World matrix = parentWorld × local.
+Composition (outermost first): motion-path offset (path point, then `offset-rotate`) → the `transform:` translate → transform-origin sandwich (`T(origin)·R·S·K·T(-origin)`, K = skew). Rotation is a plain numeric lerp — **no shortest-arc**, so `rotate(0deg)→rotate(360deg)` spins a full turn. World matrix = parentWorld × local.
 
 ### Individual transform properties
 
@@ -663,6 +698,13 @@ offset-rotate: auto; /* auto | <deg> | auto <deg> */
 ```
 
 Animate `offset-distance` to move along the path (positioned by arc length). At `offset-distance: 0` the node sits at the path's **first point** (per CSS), not at its bare anchor — so a node whose `offset-distance` animation hasn't started yet still rides the path start. `offset-rotate: auto` follows the tangent; a fixed angle orients rigidly; `auto <deg>` = tangent + offset.
+
+The offset is the **outermost** step: the path point and `offset-rotate` place the node's local frame, and the node's own `transform:` (translate, rotate, scale, skew about `transform-origin`) acts inside it. So:
+
+- `offset-path` coordinates are in the **parent's** space; to move the whole path, translate a wrapper group, not the node.
+- `offset-rotate: auto` spins the node about the placed anchor (the path point), and a `transform: translate(-20px, -10px)` on the same node keeps local point (20, 10) on the path while it turns.
+- The offset animates its own channel (`offset-distance`), so keyframes on `offset-distance` never overwrite a static `transform:`; author the shape around its own origin so it pivots on the path point.
+- `translate:` is the same channel as `transform:`'s translate, so it also sits inside the offset (unlike CSS, where it would sit outside).
 
 ### Time scoping (precomps)
 
@@ -854,12 +896,12 @@ Supported (standard CSS seek-forward). `animation: slide 1s linear -0.5s` starts
 
 ### Animatable properties
 
-Numeric (lerp): `translateX`, `translateY`, `rotate`, `scaleX`, `scaleY`, `opacity`, `stroke-width`, `x`, `y`, `width`, `height`, `rx`, `ry`, `cx`, `cy`, `r`, `outer-radius`, `inner-radius`, `rotation`, `stroke-dashoffset`, `trim-start`, `trim-end`, `trim-offset`, `offset-distance`, `font-size`, `border-top-left-radius`, `border-top-right-radius`, `border-bottom-right-radius`, `border-bottom-left-radius` (the `border-radius` per-corner longhands), `letter-spacing`, `line-height`.
+Numeric (lerp): `translateX`, `translateY`, `rotate`, `scaleX`, `scaleY`, `opacity`, `stroke-width`, `x`, `y`, `width`, `height`, `rx`, `ry`, `cx`, `cy`, `r`, `outer-radius`, `inner-radius`, `outer-roundness`, `inner-roundness`, `sides`, `rotation`, `stroke-dashoffset`, `trim-start`, `trim-end`, `trim-offset`, `offset-distance`, `font-size`, `border-top-left-radius`, `border-top-right-radius`, `border-bottom-right-radius`, `border-bottom-left-radius` (the `border-radius` per-corner longhands), `letter-spacing`, `line-height`.
 Color (rgb/rgba lerp): `fill`, `stroke` (solid colors).
 Gradient paint: `fill`, `stroke` — interpolated when endpoints are **compatible** (same gradient type + stop count); otherwise step.
 Path shape: **`d` morphs** — interpolated when both keyframe paths have the **same command sequence** (same letters, same order/counts); otherwise step. Trim, fill-rule, hit-testing keep working on the morphing path.
 Filter/shadow: `box-shadow` — each shadow's `dx`/`dy`/`blur`/`spread`/color animates through the same object-endpoint path as `filter`.
-**Not animatable:** `sides` (star/polygon vertex count), `time-offset`, `time-scale`, `mix-blend-mode` (static). (`time-remap` **is** animatable — see §10.)
+`sides` is a number like the rest, but the point count is its floor, so a tween steps between whole counts. **Not animatable:** `time-offset`, `time-scale`, `mix-blend-mode`, `font-style`, `text-transform`. (`time-remap` **is** animatable — see §10.)
 
 ```css
 @keyframes recolor {
@@ -903,6 +945,8 @@ Put `animation-timing-function:` **inside** a keyframe block — controls the tr
 ```
 
 `step-end` holds the _from_ value and jumps at the next keyframe. No easing → falls back to the animation-level timing function.
+
+Keyframe intervals are half-open: at a keyframe's exact time that keyframe's value applies, so a `step-end` hold switches **exactly** at the next keyframe, and two stops at the same offset resolve to the later one. `time-remap` stops follow the same rule: a `step-end` on a stop holds its output until the next stop's input time, then jumps.
 
 ---
 
@@ -1305,7 +1349,8 @@ More worked scenes (static composition, keyframe groups, state machines) live in
 - **Unsupported (parse but do nothing):** `object-fit`, `href`/`src` (use `content: url()`), `points` (use `sides`). (`steps()`/`linear()` easing **are** supported — see §13; `text-align`/`line-height`/`letter-spacing` and `mix-blend-mode` **are** supported — see §5/§6.)
 - **`var()` is typed (number/color/string); `input()` stays numeric only** — see §3.
 - **Gradients + path `d` ARE animatable** — but only between _compatible_ endpoints (same gradient type/stop count; identical path command sequence); incompatible pairs step instead of interpolate.
-- **`opacity` cascades** to descendants (group opacity dims its whole subtree).
+- **`opacity` on a group fades it as one image** (overlapping children don't show through each other); `mix-blend-mode` on a group blends the composited group.
+- **`:root { duration }`** sets the loop point; set it for a static tail or a `visible-from`/`visible-until`-only scene.
 - **`time-scale`/`time-offset`** retime a node + its subtree (precomp-style); static, must be `> 0` for scale.
 - **Paint order = document order**, override with `z-index` (negatives allowed); it also sets hit-test priority.
 - **`visible-from`/`visible-until`** gate a node + subtree to a scene-local time window (skipped in render _and_ hit-test outside it).

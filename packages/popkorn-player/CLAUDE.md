@@ -16,7 +16,7 @@ the renderer ones (paths relative to `src/`).
    the way OUT of the recursion (a blurred descendant widens its ancestor),
    and pads for stroke, antialiasing and text ink. Under-report and content
    gets clipped. A mask region is the CONTENT's box — intersect with the mask
-   only when the mode is NOT inverted, since an inverted mask preserves
+   layers only when NO layer is inverted, since an inverted layer preserves
    content by being transparent.
 7. **The three renderer backends (Canvas2D, SVG, Skia) must never hand-copy
    paint semantics from each other** — Skia drifted this way once. Rendering
@@ -30,3 +30,10 @@ the renderer ones (paths relative to `src/`).
    run against all three); deliberate divergences (Skia luma·alpha limit,
    text/image no-ops, SVG text-measure approximation) are pinned there as
    expected-divergence tests — extend that table, don't silently change them.
+   The wrapper order is group → filter → mask → node. `Renderer.compositeGroup`
+   is optional (absent or `false` = draw inline) and the shared walk decides
+   when a group composites (`needsGroup`: opacity strictly in (0,1) or a blend
+   set, and the subtree has at least two paints); backends only realize the
+   blit. Masks are an ordered list of layers folded by `mask-composite`; the
+   fold is built in the shared walk from nested `compositeMask` calls, so a
+   backend never makes a mask decision. `drawText` carries `fontStyle`.

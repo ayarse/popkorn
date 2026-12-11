@@ -66,7 +66,7 @@ Load the package and give a `<popkorn-player>` element a scene:
 | `autoplay` | boolean | Get/set whether playback auto-starts |
 | `fit` | string | Get/set the fit mode |
 | `currentTime` | number (read-only) | Current timeline position in milliseconds |
-| `duration` | number (read-only) | Scene duration in milliseconds: 0 with no animations, `Infinity` for an unbounded scene (infinite loops or a state machine) |
+| `duration` | number (read-only) | Scene duration in milliseconds: `:root { duration }` if set, else the latest animation end (0 with no animations). `Infinity` for an unbounded scene (a state machine, or infinite loops with no `:root { duration }`) |
 | `paused` | boolean (read-only) | Whether the timeline is currently frozen |
 
 ### Methods

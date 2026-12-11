@@ -54,7 +54,7 @@ point the `src` attribute at a file to fetch.
 | `autoplay`    | boolean         | Get/set whether playback auto-starts.                   |
 | `fit`         | string          | Get/set the fit mode.                                   |
 | `currentTime` | number (read-only) | Current timeline position in milliseconds.          |
-| `duration`    | number (read-only) | Scene duration in milliseconds; `Infinity` for an unbounded scene (one driven by a `@machine` or built entirely from infinite loops). |
+| `duration`    | number (read-only) | Scene duration in milliseconds: `:root { duration }` if set, else the latest animation end. `Infinity` for an unbounded scene (one driven by a `@machine`, or built entirely from infinite loops with no `:root { duration }`). |
 | `paused`      | boolean (read-only) | Whether the timeline is currently frozen.           |
 
 ### Methods
@@ -85,9 +85,11 @@ All events are namespaced under `popkorn:`.
 | `popkorn:click`     | `{ id, path, x, y }`       | a click lands on a shape (see below).             |
 
 `duration` is `Infinity` for an unbounded scene: one driven by a `@machine` or
-built entirely from infinite loops, which free-runs with no natural end point. The
-web component hides its scrubber and time readout in that case; if you drive your
-own scrubber off `popkorn:timeupdate`, guard for a non-finite `duration`.
+built entirely from infinite loops, which free-runs with no natural end point.
+Setting `:root { duration: 4s; }` gives an all-infinite scene a finite length
+(it wraps there); a machine scene stays unbounded. For an unbounded scene the
+web component hides its scrubber and time readout; if you drive your own
+scrubber off `popkorn:timeupdate`, guard for a non-finite `duration`.
 
 `popkorn:click` needs no opt-in: it fires for any scene when a press and
 release land on the same shape. `id` is the hit node's id (the nearest

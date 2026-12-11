@@ -188,7 +188,9 @@ The rest of the component's event surface (`popkorn:ready`, `popkorn:timeupdate`
   `Infinity` and the `loop` attribute is inert. The same is true of any scene
   containing `:state()` rules, even with no `@machine` to drive them (those
   rules then never match), and of a scene whose animations are all `infinite`,
-  since neither has a natural end point.
+  since neither has a natural end point. `:root { duration }` gives the
+  all-`infinite` case a length (it wraps there); a machine scene stays unbounded,
+  and `duration` there only hints the length an export uses.
 - **Scrubbing a segment with `time-remap`.** `time-remap` pins a subtree to an
   instant of its local timeline, and it's animatable, so a state can drive a
   segment of a converted Lottie by animating it, instead of starting and

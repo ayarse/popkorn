@@ -13,8 +13,19 @@ Canvas size and background go in the `:root` rule (the same rule that holds
   height: 600px;
   background: #1a1a2e;
   overflow: hidden; /* default: crop content to the stage box */
+  duration: 3s;     /* optional clip length; default: latest animation end */
 }
 ```
+
+`duration: <time>` (positive; `s`, `ms`, or a bare number of ms) sets the scene's length: where a looping
+player wraps, where a play-once player holds and fires `complete`, and the
+length exporters render. Without it the length is the latest animation end
+(an `infinite` animation counts one iteration), so a static tail after the
+last keyframe, or a scene timed only by `visible-from`/`visible-until`, needs
+an explicit `duration`. Setting it also makes an all-`infinite` scene wrap at
+`duration` instead of free-running, and bounds a time-scoped scene. In a
+`@machine` or `:state()` scene the clock stays unbounded; `duration` only
+suggests an export length there.
 
 Content is clipped to the `width`×`height` stage box by default (`overflow:
 hidden`), matching an After Effects comp / Lottie player: anything drawn past
@@ -165,6 +176,8 @@ ramps it up from that shared radius rather than from zero.
   font-size: 32px;        /* default 16px */
   font-family: sans-serif; /* keyword or "Quoted Family"; default sans-serif */
   font-weight: bold;       /* keyword or number (700); default normal */
+  font-style: italic;      /* normal | italic (oblique draws italic); default normal */
+  text-transform: uppercase; /* none | uppercase | lowercase | capitalize; default none */
   text-anchor: middle;     /* start | middle | end; default start */
   text-align: center;      /* CSS spelling of the same thing, see below */
   letter-spacing: 1px;     /* extra space between characters; default 0 */
@@ -182,6 +195,12 @@ each line, takes the widest as its width, and stacks the lines by
 `font-size`), a `px` length, or a `%` of `font-size`. Left unset, it is
 `font-size * 1.2`, matching CSS's `normal` line-height.
 
+`text-transform` changes only the drawn and measured string; `content` keeps
+its authored case. `capitalize` uppercases the first letter of each word
+(apostrophes don't start a word, so "don't" becomes "Don't"). `font-style`
+and `text-transform` can be overridden in `:hover`/`:state()` and driven by
+`var()`, like `font-weight`.
+
 Text nodes carry `fill`/`stroke`/gradients/opacity/transforms/clipping like any
 other shape. `x`, `y`, `font-size`, `letter-spacing`, and `line-height` are
 animatable and bindable.
@@ -196,7 +215,7 @@ Effects: with `rotation: 0` the first point faces straight up.
 ```css
 #star {
   type: star;
-  sides: 5;              /* number of star points (static) */
+  sides: 5;              /* number of star points */
   outer-radius: 130px;   /* tip radius */
   inner-radius: 45px;    /* valley radius (star only) */
   rotation: 0deg;        /* default 0 = pointing up */
@@ -217,10 +236,12 @@ Effects: with `rotation: 0` the first point faces straight up.
 }
 ```
 
-`outer-radius`, `inner-radius`, `rotation`, `cx` and `cy` are animatable and
-bindable; `sides` is static. `outer-roundness`/`inner-roundness` round the tips
-and valleys (a percentage of the edge length turned into a bezier handle), and
-correspond one-to-one to After Effects' star roundness.
+`sides`, `outer-radius`, `inner-radius`, `rotation`, `outer-roundness`,
+`inner-roundness`, `cx` and `cy` are animatable and bindable. A fractional
+`sides` is floored to whole points (as lottie-web does), so tweening it steps
+from one point count to the next. `outer-roundness`/`inner-roundness` round
+the tips and valleys (a percentage of the edge length turned into a bezier
+handle), and correspond one-to-one to After Effects' star roundness.
 
 ## Symbols
 
@@ -526,6 +547,40 @@ painted on its own, only sampled as the matte:
   transparent.
 - `luminance` keeps it where the source is bright; `luminance-invert` where it's dark.
 - Given only an id, the mode defaults to `alpha`.
+
+The source's own `opacity` (and its ancestors') scales the matte: a source at
+`opacity: 0.5` lets half the content through where it's opaque.
+
+### Several mask layers (`mask-composite`)
+
+`mask` takes a comma-separated list of layers, **top layer first**, each with
+its own mode. `mask-composite` (the CSS property and keywords) says how each
+layer combines with the result of the layers listed after it; give one keyword
+per layer, and a shorter list repeats to fit (the last layer's keyword is
+unused, since nothing lies below it). The default is `add`.
+
+```css
+#content {
+  type: group;
+  mask: #card alpha, #hole alpha;     /* #card on top of #hole */
+  mask-composite: subtract;           /* #card with #hole punched out */
+}
+```
+
+With `S` the layer's coverage (after its mode, so an `-invert` layer is
+already flipped) and `D` the combined coverage of the layers below it:
+
+| `mask-composite` | Result |
+|------------------|--------|
+| `add` | union: `S + D − S·D` |
+| `subtract` | `S` where `D` is absent: `S·(1 − D)` |
+| `intersect` | `S·D` |
+| `exclude` | `S` or `D` but not both (exact for hard-edged mattes) |
+
+Like CSS, `subtract` removes the layers *below* from the layer on top. To cut a
+matte out of everything listed before it (Lottie's subtract mask), list it with
+an inverted mode and `intersect`: `mask: #cut alpha-invert, #base alpha;
+mask-composite: intersect;`.
 
 Compositing is done offscreen, so both subtrees line up exactly regardless of
 their transforms. A `luminance` matte silently degrades to `alpha` if the
@@ -834,6 +889,11 @@ Any of these works as the shorthand default easing or per-keyframe via
 }
 ```
 
+Keyframe intervals are half-open, `[from, to)`: at a keyframe's exact time that
+keyframe's value applies, so a `step-end` hold switches on the very frame of the
+next keyframe, not one later. Two keyframes at the same offset resolve to the
+later one. `time-remap` stops follow the same rule.
+
 Keyframe blocks need not be authored in ascending order (they're sorted). Each
 property animates off the keyframes that declare it, so a property omitted from
 an intermediate keyframe interpolates straight across it, per CSS. If a
@@ -868,7 +928,7 @@ included). Use it to stagger copies of the same animation:
 ## Motion Paths
 
 Move a node along an arbitrary curve with the CSS Motion Path idiom. `offset-path`
-is an SVG path in the node's local space; `offset-distance` is the position along
+is an SVG path in the node's parent space (the space `x`/`y` are in); `offset-distance` is the position along
 it by arc length (`0%`–`100%`, animatable); `offset-rotate` orients the node.
 
 ```css
@@ -889,11 +949,20 @@ it by arc length (`0%`–`100%`, animatable); `offset-rotate` orients the node.
 
 - `offset-path: path("<svg d>")`: the motion path (static).
 - `offset-distance: <pct>`: arc-length position, `0%` by default; animate it to
-  travel the path. At `0%` (or with no path) placement is a no-op, so the node
-  sits at its authored position.
+  travel the path. With a path set, even `0%` places the node at the path's
+  first point (the path point is added to the node's own `transform`), so a
+  path that doesn't start at the origin moves the node there; with no path
+  nothing moves.
 - `offset-rotate: auto | <angle>deg | auto <angle>deg`: `auto` follows the
   tangent, an angle is a fixed orientation, `auto <angle>` is tangent plus a
   fixed offset. Default `auto`.
+
+The offset is applied outside the node's own `transform` (CSS order): the path
+point and `offset-rotate` place the node's local frame, then `transform`
+(including its `translate()`) acts inside it. So `transform: translate(-20px,
+-10px)` with `offset-rotate: auto` keeps local point (20, 10) on the path and
+spins around it. The individual `translate:` property writes the same channel
+as `transform:`, so it also acts inside the offset (CSS applies it outside).
 
 ## Time Scoping
 
@@ -988,12 +1057,31 @@ without an opacity hack. Static; defaults are "always visible".
 `mix-blend-mode` composites a node against whatever is already painted behind
 it, with the full CSS keyword set: `normal`, `multiply`, `screen`, `overlay`,
 `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`,
-`difference`, `exclusion`, `hue`, `saturation`, `color`, and `luminosity`.
+`difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, and
+`plus-lighter`.
 Every keyword maps across all three backends (Canvas2D `globalCompositeOperation`,
-SVG's own `mix-blend-mode`, Skia `BlendMode`), so nothing is dropped. The blend
-is bracketed tight around the node's own shape, not its subtree: a group's
-`mix-blend-mode` doesn't isolate and composite its children as one unit, it
-sets the blend for each descendant's own paint individually. Default `normal`.
+SVG's own `mix-blend-mode`, Skia `BlendMode`), so nothing is dropped. `plus-lighter`
+adds the colors (Canvas2D `lighter`, Skia `Plus`), the CSS spelling of an
+additive blend. As in CSS, the node blends as one unit: when its subtree has
+more than one paint (each fill, stroke, box-shadow, image, and multi-line text
+counts), or its only paint belongs to a descendant, it is composited on its own
+first and the result blends once with what's behind it. Default `normal`.
+
+`opacity` between 0 and 1 works the same way: a node whose subtree has more than
+one paint is composited together, then faded as one, so overlapping children and
+a fill under its own stroke don't show through each other. A subtree that paints
+once (a single filled shape) skips the offscreen pass, since fading one paint
+gives the same pixels.
+
+```css
+#badge {
+  type: group;
+  opacity: 0.5;                /* the circle and ring fade as one shape */
+  mix-blend-mode: plus-lighter;
+  > #disc { type: circle; r: 40px; fill: #ff6b35; }
+  > #ring { type: circle; r: 52px; fill: none; stroke: #ffffff; stroke-width: 6px; }
+}
+```
 
 ## Variables & Interactivity
 

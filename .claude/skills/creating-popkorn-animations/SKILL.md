@@ -1,6 +1,6 @@
 ---
 name: creating-popkorn-animations
-description: Use when authoring or editing a Popkorn scene (.css DSL for @popkorn/player) — writing shapes, keyframe animations, symbols, motion paths, masks, or interactive scenes in this repo's CSS-subset animation language.
+description: Use when authoring, generating, or editing a Popkorn animation scene (.css intermediate language for the Popkorn workspace, Lottie export, and @popkorn/player) — writing shapes, keyframe animations, symbols, motion paths, masks, or interactive scenes.
 ---
 
 # Creating Popkorn Animations
@@ -51,16 +51,17 @@ Pipeline: `source → parse() → StyleSheet AST → buildSceneGraph() → Rende
 | Need | Syntax |
 |---|---|
 | Stage | `:root { width: 800px; height: 600px; }` — transparent; `background: #0f0f23` only if a backdrop is wanted |
-| Shapes | `type:` `rect`(x,y,width,height,rx,ry) · `circle`(cx,cy,r) · `ellipse`(cx,cy,rx,ry) · `path`(d) · `star`/`polygon`(sides,outer-radius,inner-radius) · `text` · `image` · `group` |
+| Scene length | `:root { duration: 4s }` — the loop point (`s`/`ms`, positive). Default is the latest animation end; set it for a static tail before looping, or a scene timed only by `visible-from`/`visible-until`. In `@machine` scenes it only hints the export length |
+| Shapes | `type:` `rect`(x,y,width,height,rx,ry) · `circle`(cx,cy,r) · `ellipse`(cx,cy,rx,ry) · `path`(d) · `star`/`polygon`(sides,outer-radius,inner-radius; `sides`/`outer-roundness`/`inner-roundness` animate, `sides` steps between whole counts) · `text` · `image` · `group` |
 | Paint | `fill`/`stroke` (hex, `rgb()`, `linear-gradient()`, named color, `none`); `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `stroke-dasharray`, `fill-rule`, `opacity` |
 | `border-radius` | 1 value → uniform `rx`/`ry`; 2–4 values → CSS corner shorthand, expands to animatable `border-top-left-radius` etc. (rect only; no elliptical `/` form) |
 | `box-shadow` | `[inset] dx dy [blur] [spread] [color]`, comma-separated multi-shadow, animatable; `spread` only inflates `rect`/`circle`/`ellipse` (paths ignore it) |
-| `mix-blend-mode` | all 16 CSS keywords, per-shape (no group isolation), static |
+| `mix-blend-mode` | 16 CSS keywords + `plus-lighter` (additive); on a group it blends the composited group, so children never blend with each other; static |
 | Transform | `transform: translate(x,y) rotate(45deg) scale(1.2) skew(10deg)` · `matrix(a,b,c,d,e,f)` · `transform-origin: center` (affine only, no perspective) |
 | Individual transforms | `translate: 40px 10px` · `rotate: 45deg` · `scale: 1.2` (same channels as `transform:`, last-wins) |
 | Animate | `animation: <name> <dur> <easing> <count> <dir> <delay>` e.g. `pulse 1.5s ease-in-out infinite` |
 | Keyframes | `@keyframes n { 0% {…} 50% {…} 100% {…} }` (`transform:` decomposes & merges) |
-| Per-kf easing / hold | `animation-timing-function: ease-out` (or `step-end`, `steps(3, jump-end)`) **inside** a keyframe block — eases the segment *from that keyframe to the next* |
+| Per-kf easing / hold | `animation-timing-function: ease-out` (or `step-end`, `steps(3, jump-end)`) **inside** a keyframe block — eases the segment *from that keyframe to the next*; a `step-end` hold switches exactly at the next keyframe (same for `time-remap` stops) |
 | Composite | `animation-composition: add` (longhand only, not in shorthand) — adds numeric channels onto the base pose; color/path fall back to replace |
 | Easings | `linear ease ease-in ease-out ease-in-out step-start step-end cubic-bezier(…) steps(<n>, <pos>) linear(<stops>)` |
 | Spring/bounce | `linear(0, 1 33%, 0.55 46%, 1 62%, 0.78 74%, 1)` — overshoot control points fake physics with 2 keyframes |
@@ -70,16 +71,16 @@ Pipeline: `source → parse() → StyleSheet AST → buildSceneGraph() → Rende
 | Interactivity | `:root { --cx: input(cursor.x) }` + `cx: var(--cx)`; `&:hover {…}` `&:active {…}`; `cursor: pointer` (pointer cursor on hover); clicks emit a `popkorn:click` DOM event (`detail.{id,path,x,y}`, no opt-in) |
 | Typed `var()` | `--brand: #e94560` / `--label: "Score"` / `--n: 30px` then `fill: var(--brand)` / `content: var(--label)` / `r: var(--n)` — numeric interpolates, color/string snap (discrete); `input()` stays numeric-only |
 | Random constant | `random([per-element \|\| --ident]?, <min>, <max>[, by <step>])` — a **fixed** roll frozen at build (not live noise), any number/`calc()` operand; carries min/max unit. Default = one shared roll; `per-element` rolls per instance (particles); `--ident` correlates calls; deterministic from source. See reference.md §3 |
-| Text | `text-align: center` (maps to `text-anchor`) · `letter-spacing: 2px` (animatable; no-op on RN/Skia) · `line-height: 1.4` (animatable) · `content: "a\nb"` for multi-line (`\n \r \t \" \\` unescape) |
+| Text | `text-transform: uppercase \| lowercase \| capitalize` (`content` keeps its case) · `font-style: italic` · `text-align: center` (maps to `text-anchor`) · `letter-spacing: 2px` (animatable; no-op on RN/Skia) · `line-height: 1.4` (animatable) · `content: "a\nb"` for multi-line (`\n \r \t \" \\` unescape) |
 | Transitions | `transition: fill 0.3s ease, transform 0.2s` — state flips tween (enter+exit) instead of snapping; runtime-only, timeline stays pure |
 | State machines | `@machine m { initial: off; state off { to: on on click(#btn) } state on { to: off on click(#btn) } }` + `#btn:state(on) { animation: … }` — named states that outlive the pointer (toggles, sequences, timeouts); `:state()` can start `animation:` (the jump over `:hover`). See reference.md §14, examples 11/12 |
 | Scrubbing | `animation-timeline: var(--progress)` or `input(scroll.progress)` — drive an animation by a 0..1 value instead of the clock |
 | Filters | `filter: blur(12px)` (radius animatable in `@keyframes`) · `filter: blur(2px) drop-shadow(4px 6px 8px rgba(0,0,0,.4))` (drop-shadow static); applies to node + subtree |
-| Motion path | `offset-path: path('…'); offset-distance: 50%; offset-rotate: auto` (animate `offset-distance`) |
-| Mask | `clip-path: circle(80 at 200 200)` · `mask: #layer alpha` |
+| Motion path | `offset-path: path('…'); offset-distance: 50%; offset-rotate: auto` (animate `offset-distance`). The path is in the parent's space and the offset is outermost: the node's own `transform:` acts inside the placed frame, and `auto` rotates about the path point. Draw the shape around its own origin |
+| Mask | `clip-path: circle(80 at 200 200)` · `mask: #layer alpha` · layers, top first: `mask: #card alpha, #hole alpha; mask-composite: subtract` (`add` default \| `subtract` \| `intersect` \| `exclude`, one per layer; `exclude` is exact only for hard edges); a source's own `opacity` scales its coverage |
 | Gradient/path animation | animate `fill: linear-gradient(…)` (same type + stop count) or `d: 'M…'` (same command sequence) in `@keyframes`; incompatible endpoints step |
 | Retime subtree | `time-offset: 2s; time-scale: 0.5` on a group — shifts + scales that node and all descendants (precomp-style; static) |
-| Group opacity | cascades: `opacity` on a group dims its whole subtree |
+| Group opacity | `opacity` on a group fades it as one composited image: overlapping children don't show through each other |
 | Paint order | siblings paint in document order; override with `z-index: <int>` (negatives allowed; also sets hit-test priority) |
 | Visibility window | `visible-from: 1s; visible-until: 3s` — show node + subtree only in that scene-local window |
 | Embed options | `<popkorn-player loop controls autoplay fit="contain">` (`fit`: contain/cover/fill/none) |
