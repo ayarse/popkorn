@@ -73,3 +73,27 @@ test("a measurer returning null falls through to the estimate", () => {
   expect(getShapeBounds(t).width).toBeCloseTo(0.6 * 20 * 2, 5);
   expect((t.shapeData as TextData).content).toBe("AB");
 });
+
+test("measurer sees the text-transformed string and font-style; changes re-measure", () => {
+  const seen: [string, string | undefined][] = [];
+  // Uppercase letters advance wider, so a case change moves the box.
+  setTextMeasurer((text, style) => {
+    seen.push([text, style.fontStyle]);
+    return {
+      width: [...text].reduce(
+        (w, c) => w + (c === c.toUpperCase() ? 12 : 6),
+        0,
+      ),
+      height: 20,
+    };
+  });
+  const t = buildSceneGraph(
+    parse(
+      '#t { type: text; content: "ab"; font-style: italic; text-transform: uppercase; }',
+    ),
+  ).children[0];
+  expect(getShapeBounds(t).width).toBe(24);
+  expect(seen.at(-1)).toEqual(["AB", "italic"]);
+  (t.shapeData as TextData).textTransform = "none";
+  expect(getShapeBounds(t).width).toBe(12);
+});

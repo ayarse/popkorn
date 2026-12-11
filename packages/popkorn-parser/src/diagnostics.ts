@@ -66,6 +66,8 @@ export const KNOWN_PROPERTIES = new Set<string>([
   "font-family",
   "font-size",
   "font-weight",
+  "font-style",
+  "text-transform",
   "text-anchor",
   "text-align",
   "letter-spacing",
@@ -88,6 +90,7 @@ export const KNOWN_PROPERTIES = new Set<string>([
   "cursor",
   "clip-path",
   "mask",
+  "mask-composite",
   // motion path
   "offset-path",
   "offset-distance",
@@ -101,6 +104,7 @@ export const KNOWN_PROPERTIES = new Set<string>([
   "time-offset",
   "time-scale",
   "time-remap",
+  "duration",
   // animation
   "animation",
   "animation-name",

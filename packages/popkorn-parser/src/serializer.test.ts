@@ -54,6 +54,15 @@ test("round-trip: :root overflow survives serialize + re-parse", () => {
   });
 });
 
+test("round-trip: :root duration survives pretty and minified", () => {
+  const src = ":root { width: 800px; height: 600px; duration: 2.5s; }";
+  for (const minify of [false, true]) {
+    const out = serialize(parse(src), { minify });
+    expect(out).toContain(minify ? "duration:2500ms" : "duration: 2500ms");
+    expect(parse(out).canvas?.duration).toBe(2500);
+  }
+});
+
 test("pretty: 2-space indent, one decl per line", () => {
   expect(serialize(parse("#box { width: 100px; fill: #ff0000; }"))).toBe(
     "#box {\n  width: 100px;\n  fill: #ff0000;\n}\n",
@@ -149,3 +158,30 @@ for (const file of collectCss(examplesDir)) {
     });
   }
 }
+
+test("multi-layer mask + mask-composite round-trip in both modes", () => {
+  const src =
+    "#a { type: rect; } #b { type: rect; } #c { type: rect; mask: #a alpha, #b luminance-invert; mask-composite: subtract, add; }";
+  for (const minify of [false, true]) {
+    const out = serialize(parse(src), { minify });
+    expect(sansPos(parse(out))).toEqual(sansPos(parse(src)));
+    expect(out).toContain(
+      minify
+        ? "mask:#a alpha,#b luminance-invert"
+        : "#a alpha, #b luminance-invert",
+    );
+  }
+  // Crush renames ids but keeps every mask layer pointing at its source.
+  const crushed = serialize(parse(src), { crush: true });
+  const c = parse(crushed).rules.find((r) =>
+    r.declarations.some((d) => d.property === "mask"),
+  );
+  const ids = parse(crushed).rules.map((r) =>
+    r.selector.type === "id" ? r.selector.name : "",
+  );
+  const refs = JSON.stringify(
+    c?.declarations.find((d) => d.property === "mask")?.value,
+  ).match(/#[\w-]+/g);
+  expect(refs?.length).toBe(2);
+  for (const ref of refs ?? []) expect(ids).toContain(ref.slice(1));
+});

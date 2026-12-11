@@ -14,7 +14,11 @@ import {
 import type { Renderer } from "../renderer/interface.js";
 import { computeTrim, drawContourTrims } from "../renderer/stroke.js";
 import type { DeviceRect } from "../scene/bounds.js";
-import { maskDeviceBounds, subtreeDeviceBounds } from "../scene/bounds.js";
+import {
+  maskDeviceBounds,
+  subtreeDeviceBounds,
+  unionDeviceRects,
+} from "../scene/bounds.js";
 import {
   insetShadowCommands,
   shapeClip,
@@ -35,6 +39,7 @@ import {
   resetNodeToBase,
 } from "../scene/node.js";
 import { polystarCommands } from "../scene/polystar.js";
+import { applyTextTransform } from "../scene/shape-bounds.js";
 import {
   computeLocalMatrix,
   computeWorldMatrixFromRoot,
@@ -44,7 +49,13 @@ import {
   extractIndividualTransform,
   extractTransform,
 } from "../scene/transform-values.js";
-import type { FilterOp, NodeStateStyle, SceneNode } from "../scene/types.js";
+import type {
+  FilterOp,
+  MaskLayer,
+  MaskMode,
+  NodeStateStyle,
+  SceneNode,
+} from "../scene/types.js";
 import { subtreeToken } from "./content-hash.js";
 import { hitTestClick } from "./hit-test.js";
 import { InputTracker, inputPathOf } from "./inputs.js";
@@ -78,6 +89,13 @@ interface RenderOpts {
   /** Skip this node's own `mask` redirect (already inside its composite). */
   skipMask?: boolean;
 }
+
+/** Group-composite decision: undecided, decided to draw inline, or inside its own isolated composite. */
+type GroupPass = "auto" | "inline" | "isolated";
+
+/** Mask content pass flags (constant, so the composite path doesn't allocate them). */
+const MASK_CONTENT: RenderOpts = { paintSource: true, skipMask: true };
+const MASK_SOURCE: RenderOpts = { paintSource: true };
 
 /** A filtered node's per-frame composite plan, keyed by the transform/flags it was derived under. */
 interface FilterPlan {
@@ -181,11 +199,13 @@ export class RenderLoop {
     this.sceneDuration = computeSceneDuration(root);
     this.hasCompleted = false;
     this.sceneDynamic = sceneHasDynamicContent(root);
-    this.sceneTimeScoped = sceneHasTimeScoping(root);
+    // An authored `:root { duration }` is an honest root-timeline bound: wrap/clamp there.
+    const authored = root.sceneDuration !== null;
+    this.sceneTimeScoped = !authored && sceneHasTimeScoping(root);
     // Not when time-scoped: a time-remap curve holds at its endpoints without the wrap.
     this.sceneUnbounded =
       sceneIsUnbounded(root) ||
-      (!this.sceneTimeScoped && sceneIsPerpetual(root));
+      (!authored && !this.sceneTimeScoped && sceneIsPerpetual(root));
   }
 
   getStateMachineRunner(): StateMachineRunner {
@@ -704,6 +724,7 @@ export class RenderLoop {
     opts: RenderOpts = {},
     inheritedAlpha: number = 1,
     skipFilter: boolean = false,
+    group: GroupPass = "auto",
   ): void {
     const paintSource = opts.paintSource ?? false;
     const skipMask = opts.skipMask ?? false;
@@ -713,11 +734,19 @@ export class RenderLoop {
     // Mask sources paint only via their dependent's composite.
     if (!paintSource && node.isMaskSource) return;
 
-    // Filter is the outermost wrapper (also wraps the mask); outer no-spread box-shadows ride it.
+    // Opacity/blend is the outermost wrapper (CSS: filter, mask, then opacity and blend).
+    if (group === "auto") {
+      if (this.needsGroup(node)) {
+        if (this.renderGroup(node, opts, inheritedAlpha)) return;
+      }
+      group = "inline";
+    }
+
+    // Filter wraps the mask; outer no-spread box-shadows ride it.
     const filterOps = skipFilter ? null : effectiveFilterOps(node);
     if (filterOps) {
       if (this.canFilter()) {
-        this.renderFilter(node, opts, inheritedAlpha, filterOps);
+        this.renderFilter(node, opts, inheritedAlpha, filterOps, group);
         return;
       }
       if (!this.filterWarned) {
@@ -730,7 +759,7 @@ export class RenderLoop {
 
     // A masked matte source is entered with skipMask=false so chained mattes composite.
     if (!skipMask && node.mask) {
-      this.renderMask(node);
+      this.renderMask(node, inheritedAlpha, group);
       return;
     }
 
@@ -739,8 +768,9 @@ export class RenderLoop {
 
     this.renderer.save();
 
-    // NOTE: per-node alpha product, not a group composite; overlapping children show through.
-    const alpha = inheritedAlpha * node.opacity;
+    // Inside its own group composite the node's opacity/blend land at the blit.
+    const isolated = group === "isolated";
+    const alpha = isolated ? inheritedAlpha : inheritedAlpha * node.opacity;
 
     this.renderer.transform(computeLocalMatrix(node));
 
@@ -753,8 +783,8 @@ export class RenderLoop {
     // Outer geometric shadows paint behind, before the node's paint state is set.
     if (node.boxShadow) this.drawBoxShadows(node, alpha, false);
 
-    // Per-shape blend, no group isolation.
-    const blend = node.mixBlendMode;
+    // Per-shape blend; a blended subtree with more than one paint is isolated above.
+    const blend = isolated ? "normal" : node.mixBlendMode;
     if (blend !== "normal") this.renderer.setBlendMode(blend);
     this.renderer.setFill(node.fill);
     this.renderer.setFillGradient(node.fillGradient);
@@ -805,7 +835,9 @@ export class RenderLoop {
       case "text": {
         const t = node.shapeData;
         // Lines split here so backends stay single-line primitives.
-        const lines = t.content.split("\n");
+        const lines = applyTextTransform(t.content, t.textTransform).split(
+          "\n",
+        );
         const lh = t.lineHeight > 0 ? t.lineHeight : t.fontSize * 1.2;
         for (let i = 0; i < lines.length; i++) {
           this.renderer.drawText(
@@ -817,6 +849,7 @@ export class RenderLoop {
             t.fontWeight,
             t.anchor,
             t.letterSpacing,
+            t.fontStyle,
           );
         }
         break;
@@ -891,48 +924,179 @@ export class RenderLoop {
   }
 
   /** Each closure sets its own world transform, so content/source align wherever the source lives. */
-  private renderMask(node: SceneNode): void {
-    const source = node.mask!.source;
+  private renderMask(
+    node: SceneNode,
+    contentAlpha: number,
+    group: GroupPass,
+  ): void {
+    const layers = node.maskLayers;
     const contentParent = this.deviceMatrix(node.parent);
-    const maskParent = this.deviceMatrix(source.parent);
-    const contentAlpha = worldAlpha(node.parent);
-    const maskAlpha = worldAlpha(source.parent);
-
-    // Region = content box, intersected with the mask box only when not inverted.
-    const mode = node.mask!.mode;
-    const inverted = mode === "alpha-invert" || mode === "luminance-invert";
     const w = this.renderer.getWidth();
     const h = this.renderer.getHeight();
+
+    // Region = content box, intersected with the layers' union only when no layer is inverted.
+    let maskBox: DeviceRect | null = null;
+    let inverted = false;
+    for (const layer of layers) {
+      if (isInvertedMode(layer.mode)) {
+        inverted = true;
+        break;
+      }
+      maskBox = unionDeviceRects(
+        maskBox,
+        subtreeDeviceBounds(
+          layer.source,
+          this.deviceMatrix(layer.source.parent),
+          w,
+          h,
+          true,
+        ),
+      );
+    }
     const region = maskDeviceBounds(
       subtreeDeviceBounds(node, contentParent, w, h, true),
-      inverted ? null : subtreeDeviceBounds(source, maskParent, w, h, true),
+      maskBox,
       inverted,
     );
     if (!region) return;
 
+    const drawContent = () => {
+      this.renderer.setTransform(contentParent);
+      this.renderNode(node, MASK_CONTENT, contentAlpha, false, group);
+    };
     this.composite(
       node,
       "mask",
       () =>
-        `${mode}|${contentParent.join(",")}|${maskParent.join(",")}|${contentAlpha}|${maskAlpha}|${regionKey(region)}`,
+        `${maskLayersKey(layers, node, (n) => this.deviceMatrix(n))}|${contentParent.join(",")}|${contentAlpha}|${regionKey(region)}`,
       region,
-      () =>
-        this.renderer.compositeMask(
-          mode,
-          () => {
-            this.renderer.setTransform(contentParent);
-            this.renderNode(
-              node,
-              { paintSource: true, skipMask: true },
-              contentAlpha,
-            );
-          },
-          () => {
-            this.renderer.setTransform(maskParent);
-            this.renderNode(source, { paintSource: true }, maskAlpha);
-          },
-          region,
-        ),
+      () => {
+        if (layers.length === 1) {
+          this.renderer.compositeMask(
+            layers[0].mode,
+            drawContent,
+            () => this.drawMaskSource(layers[0].source, node),
+            region,
+          );
+        } else {
+          this.renderer.compositeMask(
+            "alpha",
+            drawContent,
+            () => this.drawMaskFold(layers, node, 0, region),
+            region,
+          );
+        }
+      },
+    );
+  }
+
+  /** A mask source at its own world transform; shared ancestors' opacity already lands on the composite. */
+  private drawMaskSource(source: SceneNode, masked: SceneNode): void {
+    this.renderer.setTransform(this.deviceMatrix(source.parent));
+    this.renderNode(source, MASK_SOURCE, unsharedAlpha(source, masked));
+  }
+
+  /** Alpha coverage of one layer: the source itself, or an opaque region masked by it in its mode. */
+  private drawLayerCoverage(
+    layer: MaskLayer,
+    masked: SceneNode,
+    region: DeviceRect,
+  ): void {
+    if (layer.mode === "alpha") {
+      this.drawMaskSource(layer.source, masked);
+      return;
+    }
+    this.renderer.compositeMask(
+      layer.mode,
+      () => this.fillRegion(region),
+      () => this.drawMaskSource(layer.source, masked),
+      region,
+    );
+  }
+
+  /** CSS mask-composite fold: layer i composited over the result of layers i+1..n as alpha coverage. */
+  // NOTE: exclude draws s·(1-d) then d·(1-s) source-over, exact only for hard-edged coverage; a native xor primitive would be exact.
+  private drawMaskFold(
+    layers: MaskLayer[],
+    masked: SceneNode,
+    i: number,
+    region: DeviceRect,
+  ): void {
+    const layer = layers[i];
+    if (i === layers.length - 1) {
+      this.drawLayerCoverage(layer, masked, region);
+      return;
+    }
+    const top = () => this.drawLayerCoverage(layer, masked, region);
+    const below = () => this.drawMaskFold(layers, masked, i + 1, region);
+    switch (layer.composite) {
+      case "add":
+        below();
+        top();
+        break;
+      case "intersect":
+        this.renderer.compositeMask("alpha", top, below, region);
+        break;
+      case "subtract":
+        this.renderer.compositeMask("alpha-invert", top, below, region);
+        break;
+      case "exclude":
+        this.renderer.compositeMask("alpha-invert", top, below, region);
+        this.renderer.compositeMask("alpha-invert", below, top, region);
+        break;
+    }
+  }
+
+  /** Opaque white over a device rect, the base an inverted or luminance layer cuts its coverage from. */
+  private fillRegion(r: DeviceRect): void {
+    this.renderer.save();
+    this.renderer.setTransform(IDENTITY_MATRIX);
+    this.solidPaint("#ffffff");
+    this.renderer.setTrim(null);
+    this.renderer.setDash(EMPTY_DASH, 0);
+    this.renderer.setPaintOrder("normal");
+    this.renderer.setOpacity(1);
+    this.renderer.drawRect(r.x, r.y, r.width, r.height);
+    this.renderer.restore();
+  }
+
+  /** Paint count past which an opacity or blend can change pixels when applied per paint. */
+  private needsGroup(node: SceneNode): boolean {
+    const normal = node.mixBlendMode === "normal";
+    if (normal && (node.opacity >= 1 || node.opacity <= 0)) return false;
+    if (!this.renderer.compositeGroup) return false;
+    const own = ownPaintCount(node);
+    if (own >= 2) return true;
+    const total = subtreePaintCount(node, 2);
+    // A blend on a node whose only paint is a descendant still has to reach that paint.
+    return total >= 2 || (!normal && own === 0 && total === 1);
+  }
+
+  /** Isolated group composite; false when the renderer declines, so the caller draws inline. */
+  private renderGroup(
+    node: SceneNode,
+    opts: RenderOpts,
+    inheritedAlpha: number,
+  ): boolean {
+    const parentWorld = this.deviceMatrix(node.parent);
+    const paintSource = opts.paintSource ?? false;
+    const region = subtreeDeviceBounds(
+      node,
+      parentWorld,
+      this.renderer.getWidth(),
+      this.renderer.getHeight(),
+      paintSource,
+    );
+    if (!region) return true;
+    // NOTE: not raster-cached; hashing the subtree every frame measured costlier than redrawing (opacity usually animates).
+    return this.renderer.compositeGroup!(
+      inheritedAlpha * node.opacity,
+      node.mixBlendMode,
+      () => {
+        this.renderer.setTransform(parentWorld);
+        this.renderNode(node, opts, 1, false, "isolated");
+      },
+      region,
     );
   }
 
@@ -942,6 +1106,7 @@ export class RenderLoop {
     opts: RenderOpts,
     inheritedAlpha: number,
     ops: FilterOp[],
+    group: GroupPass,
   ): void {
     const parentWorld = this.deviceMatrix(node.parent);
     const paintSource = opts.paintSource ?? false;
@@ -957,7 +1122,7 @@ export class RenderLoop {
     // All ops identity at this scale: draw inline, skip the offscreen.
     const { css, region } = plan;
     if (css === null) {
-      this.renderNode(node, opts, inheritedAlpha, true /* skipFilter */);
+      this.renderNode(node, opts, inheritedAlpha, true /* skipFilter */, group);
       return;
     }
     if (!region) return;
@@ -973,7 +1138,13 @@ export class RenderLoop {
           css,
           () => {
             this.renderer.setTransform(parentWorld);
-            this.renderNode(node, opts, inheritedAlpha, true /* skipFilter */);
+            this.renderNode(
+              node,
+              opts,
+              inheritedAlpha,
+              true /* skipFilter */,
+              group,
+            );
           },
           region,
         ),
@@ -1047,15 +1218,64 @@ export class RenderLoop {
   }
 }
 
+const EMPTY_DASH: number[] = [];
+
+function isInvertedMode(mode: MaskMode): boolean {
+  return mode === "alpha-invert" || mode === "luminance-invert";
+}
+
+/** Everything a multi-layer mask raster depends on besides content tokens. */
+function maskLayersKey(
+  layers: MaskLayer[],
+  masked: SceneNode,
+  world: (n: SceneNode | null) => Matrix3x3,
+): string {
+  let key = "";
+  for (const l of layers)
+    key += `${l.mode}:${l.composite}:${world(l.source.parent).join(",")}:${unsharedAlpha(l.source, masked)};`;
+  return key;
+}
+
+/** Paints the node itself issues (fill, stroke, shadow, multi-line text); each may overlap the others. */
+function ownPaintCount(node: SceneNode): number {
+  const sd = node.shapeData;
+  if (sd.type === "group") return 0;
+  if (sd.type === "image") return sd.src ? 1 : 0;
+  let n = 0;
+  if (node.fill || node.fillGradient) n++;
+  if ((node.stroke || node.strokeGradient) && node.strokeWidth > 0) n++;
+  if (sd.type === "text" && sd.content.includes("\n")) n *= 2;
+  if (node.boxShadow && node.boxShadow.length > 0) n++;
+  return n;
+}
+
+/** Paints in the walked subtree, counting up to `limit`; mirrors the walk's visibility gating. */
+function subtreePaintCount(node: SceneNode, limit: number): number {
+  let n = ownPaintCount(node);
+  for (const child of node.children) {
+    if (n >= limit) break;
+    if (child.hidden || child.displayNone || child.isMaskSource) continue;
+    n += subtreePaintCount(child, limit - n);
+  }
+  return n;
+}
+
 function regionKey(r: DeviceRect): string {
   return `${r.x},${r.y},${r.width},${r.height}`;
 }
 
-/** Product of opacities from `node` up to the root. */
-function worldAlpha(node: SceneNode | null): number {
+/** Opacity of the source's ancestors below its lowest common ancestor with the masked node. */
+function unsharedAlpha(source: SceneNode, masked: SceneNode): number {
   let alpha = 1;
-  for (let n: SceneNode | null = node; n; n = n.parent) alpha *= n.opacity;
+  for (let n = source.parent; n && !isAncestorOrSelf(n, masked); n = n.parent)
+    alpha *= n.opacity;
   return alpha;
+}
+
+function isAncestorOrSelf(a: SceneNode, node: SceneNode): boolean {
+  for (let n: SceneNode | null = node; n; n = n.parent)
+    if (n === a) return true;
+  return false;
 }
 
 export function wrapTime(t: number, duration: number): number {

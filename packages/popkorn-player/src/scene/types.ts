@@ -39,6 +39,22 @@ export const MASK_MODES = [
 ] as const;
 export type MaskMode = (typeof MASK_MODES)[number];
 
+// CSS mask-composite: how a mask layer combines with the layers below it.
+export const MASK_COMPOSITES = [
+  "add",
+  "subtract",
+  "intersect",
+  "exclude",
+] as const;
+export type MaskComposite = (typeof MASK_COMPOSITES)[number];
+
+// One `mask` layer; `composite` combines it with the layers listed after it.
+export interface MaskLayer {
+  source: SceneNode;
+  mode: MaskMode;
+  composite: MaskComposite;
+}
+
 // Lengths are local and scale with the node's world scale (CSS); color-adjust
 // `amount` is a fraction (1 = 100%) except hue-rotate's, which is degrees.
 export type FilterOp =
@@ -71,7 +87,7 @@ export const FILL_RULES = ["nonzero", "evenodd"] as const;
 export type FillRule = (typeof FILL_RULES)[number];
 
 // CSS mix-blend-mode; every keyword maps to all three backends.
-// NOTE: per shape against the backdrop; no group isolation.
+// A blended subtree with more than one paint composites as an isolated group.
 export const BLEND_MODES = [
   "normal",
   "multiply",
@@ -89,12 +105,24 @@ export const BLEND_MODES = [
   "saturation",
   "color",
   "luminosity",
+  "plus-lighter",
 ] as const;
 export type BlendMode = (typeof BLEND_MODES)[number];
 
 // Maps to CanvasRenderingContext2D.textAlign.
 export const TEXT_ANCHORS = ["start", "middle", "end"] as const;
 export type TextAnchor = (typeof TEXT_ANCHORS)[number];
+
+export const TEXT_TRANSFORMS = [
+  "none",
+  "uppercase",
+  "lowercase",
+  "capitalize",
+] as const;
+export type TextTransform = (typeof TEXT_TRANSFORMS)[number];
+
+export const FONT_STYLES = ["normal", "italic"] as const;
+export type FontStyle = (typeof FONT_STYLES)[number];
 
 export const STROKE_LINE_CAPS = ["butt", "round", "square"] as const;
 export type StrokeLineCap = (typeof STROKE_LINE_CAPS)[number];
@@ -244,7 +272,9 @@ export interface SceneNode {
   clipPath: ClipPathData | null;
 
   // Composited against `source`'s alpha/luminance (resolved by id at build).
-  mask: { source: SceneNode; mode: MaskMode } | null;
+  mask: MaskLayer | null;
+  // Every mask layer, top first (`maskLayers[0] === mask`); empty when unmasked.
+  maskLayers: MaskLayer[];
   // Referenced as a mask source: only sampled, never painted in the walk.
   isMaskSource: boolean;
 
@@ -312,6 +342,9 @@ export interface SceneNode {
 
   // Root only; consumed by the StateMachineRunner.
   machines: MachineRule[];
+
+  // Root only: `:root { duration }` in ms, the authored clip length; null = derived from animations.
+  sceneDuration: number | null;
 }
 
 // Complete authored snapshot of a node's animatable render state.
@@ -370,7 +403,7 @@ export interface ImageData {
 // Star or regular polygon, synthesized into a path (scene/polystar.ts); matches AE.
 export interface PolystarData {
   type: "star" | "polygon";
-  sides: number; // vertex count (static)
+  sides: number; // vertex count; floored when drawn
   outerRadius: number;
   innerRadius: number; // star only
   rotation: number; // degrees; 0 points up (matches Lottie/AE)
@@ -388,6 +421,9 @@ export interface TextData {
   fontSize: number;
   fontFamily: string;
   fontWeight: string; // keyword ('bold') or numeric weight as a string ('700')
+  fontStyle: FontStyle;
+  // CSS text-transform; applied to `content` at measure/draw time (applyTextTransform).
+  textTransform: TextTransform;
   anchor: TextAnchor;
   // px; Skia leaves it a no-op (pinned divergence).
   letterSpacing: number;

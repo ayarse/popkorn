@@ -27,12 +27,13 @@ import type { PendingMask } from "./post-build.js";
 import type {
   ClipPathData,
   FilterOp,
+  MaskComposite,
   MaskMode,
   OffsetRotate,
   SceneNode,
   StateStyles,
 } from "./types.js";
-import { MASK_MODES } from "./types.js";
+import { MASK_COMPOSITES, MASK_MODES } from "./types.js";
 
 // The keyword when `v` is one of `options`, else null.
 export function oneOf<T extends string>(
@@ -327,26 +328,43 @@ export function parseClipPath(value: Value): ClipPathData | null {
   return null;
 }
 
-// `mask: #<id> [alpha|luminance][-invert]`; resolved after build.
+// `mask: #<id> [alpha|luminance][-invert], …` (top layer first); resolved after build.
 export function parseMask(
   node: SceneNode,
   value: Value,
   pendingMasks: PendingMask[],
 ): void {
-  const values = isListValue(value) ? value.values : [value];
-  let sourceId: string | null = null;
-  let mode: MaskMode = "alpha";
-  for (const v of values) {
-    // A hex-like id (`#fade`) lexes as a color; mask takes no colors.
-    if (isColorValue(v) && v.value.startsWith("#")) {
-      sourceId = v.value.slice(1);
-      continue;
+  const groups =
+    isListValue(value) && value.separator === "comma" ? value.values : [value];
+  const layers: PendingMask["layers"] = [];
+  for (const g of groups) {
+    let sourceId: string | null = null;
+    let mode: MaskMode = "alpha";
+    for (const v of isListValue(g) ? g.values : [g]) {
+      // A hex-like id (`#fade`) lexes as a color; mask takes no colors.
+      if (isColorValue(v) && v.value.startsWith("#")) {
+        sourceId = v.value.slice(1);
+        continue;
+      }
+      if (!isKeywordValue(v)) continue;
+      if (v.value.startsWith("#")) sourceId = v.value.slice(1);
+      else mode = oneOf(v, MASK_MODES) ?? mode;
     }
-    if (!isKeywordValue(v)) continue;
-    if (v.value.startsWith("#")) sourceId = v.value.slice(1);
-    else mode = oneOf(v, MASK_MODES) ?? mode;
+    if (sourceId) layers.push({ sourceId, mode });
   }
-  if (sourceId) pendingMasks.push({ node, sourceId, mode });
+  if (layers.length > 0) pendingMasks.push({ node, layers });
+}
+
+// `mask-composite: <op>, …`, one per mask layer (CSS repeats the list to fit).
+export function parseMaskComposite(value: Value): MaskComposite[] {
+  const items =
+    isListValue(value) && value.separator === "comma" ? value.values : [value];
+  const out: MaskComposite[] = [];
+  for (const v of items) {
+    const op = isKeywordValue(v) ? oneOf(v, MASK_COMPOSITES) : null;
+    out.push(op ?? "add");
+  }
+  return out;
 }
 
 // blur, drop-shadow (default black: no currentcolor), color-adjusts (% → 0..1).

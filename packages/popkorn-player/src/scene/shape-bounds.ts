@@ -1,4 +1,9 @@
-import type { SceneNode, TextAnchor, TextData } from "./types.js";
+import type {
+  SceneNode,
+  TextAnchor,
+  TextData,
+  TextTransform,
+} from "./types.js";
 
 // Local-space AABB; groups and paths have no intrinsic box, so % origins resolve to 0.
 export function getShapeBounds(node: SceneNode): {
@@ -53,10 +58,38 @@ export function anchorX(x: number, width: number, anchor: TextAnchor): number {
   return anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
 }
 
+// CSS text-transform of the rendered string; `none` returns the input unchanged.
+// NOTE: capitalize uppercases each word's first letter; no locale or digraph rules.
+export function applyTextTransform(text: string, mode: TextTransform): string {
+  switch (mode) {
+    case "uppercase":
+      return text.toUpperCase();
+    case "lowercase":
+      return text.toLowerCase();
+    case "capitalize": {
+      // Plain loop, not a lookbehind/\p{} regex, so every JS engine (Hermes) runs it.
+      let out = "";
+      let inWord = false;
+      for (const c of text) {
+        const cased = c.toLowerCase() !== c.toUpperCase();
+        out += cased && !inWord ? c.toUpperCase() : c;
+        inWord = cased || (c >= "0" && c <= "9") || c === "'" || c === "\u2019";
+      }
+      return out;
+    }
+  }
+  return text;
+}
+
 // Platform text measurer (e.g. Skia on RN); null defers to the next stage.
 export type TextMeasurer = (
   text: string,
-  style: { fontSize: number; fontFamily: string; fontWeight: number | string },
+  style: {
+    fontSize: number;
+    fontFamily: string;
+    fontWeight: number | string;
+    fontStyle?: "normal" | "italic";
+  },
 ) => { width: number; height: number } | null;
 
 let textMeasurer: TextMeasurer | null = null;
@@ -76,7 +109,7 @@ export function measureText(
   t: TextData,
 ): { width: number; height: number } {
   // String inputs aren't registry-animated, so no dirty flag covers them; key on them.
-  const key = `${t.content}\0${t.fontFamily}\0${t.fontWeight}`;
+  const key = `${t.content}\0${t.fontFamily}\0${t.fontWeight}\0${t.fontStyle}\0${t.textTransform}`;
   if (
     node.cachedTextBounds &&
     !node.textBoundsDirty &&
@@ -86,7 +119,7 @@ export function measureText(
     return node.cachedTextBounds;
 
   // Multi-line: widest line, heights stacked by line-height (auto = 1.2em).
-  const lines = t.content.split("\n");
+  const lines = applyTextTransform(t.content, t.textTransform).split("\n");
   const lh = t.lineHeight > 0 ? t.lineHeight : t.fontSize * 1.2;
   const ls = t.letterSpacing || 0;
 
@@ -97,13 +130,14 @@ export function measureText(
         fontSize: t.fontSize,
         fontFamily: t.fontFamily,
         fontWeight: t.fontWeight,
+        fontStyle: t.fontStyle,
       });
       if (m) w = m.width;
     }
     if (w === null) {
       const ctx = getScratchContext();
       if (ctx) {
-        ctx.font = `${t.fontWeight} ${t.fontSize}px ${t.fontFamily}`;
+        ctx.font = `${t.fontStyle} ${t.fontWeight} ${t.fontSize}px ${t.fontFamily}`;
         w = ctx.measureText(line).width;
       } else {
         // NOTE: headless (no canvas) — estimate so tests/bun stay DOM-free.

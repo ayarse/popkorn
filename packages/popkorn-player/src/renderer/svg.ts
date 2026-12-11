@@ -6,7 +6,12 @@ import {
 } from "../scene/matrix.js";
 import { computePathBounds, roundedRectPath } from "../scene/path-parser.js";
 import { anchorX } from "../scene/shape-bounds.js";
-import type { MaskMode, TextAnchor } from "../scene/types.js";
+import type {
+  BlendMode,
+  FontStyle,
+  MaskMode,
+  TextAnchor,
+} from "../scene/types.js";
 import { parseColor } from "./color.js";
 import type { PaintBox } from "./gradient-geometry.js";
 import { ellipseBox, resolveGradient } from "./gradient-geometry.js";
@@ -221,6 +226,8 @@ interface GroupEntry {
   clipThisFrame: boolean;
   maskCursor: number; // next compositeMask slot under this group this frame
   filterCursor: number; // next compositeFilter slot under this group this frame
+  groupCursor: number; // next compositeGroup slot under this group this frame
+  flushed: Matrix3x3 | null; // world its transform established this frame (first flush wins)
   lastFrame: number;
 }
 
@@ -244,6 +251,8 @@ function newGroup(
     clipThisFrame: false,
     maskCursor: 0,
     filterCursor: 0,
+    groupCursor: 0,
+    flushed: null,
     lastFrame: frame,
   };
 }
@@ -260,6 +269,8 @@ function openGroup(
   e.clipThisFrame = false;
   e.maskCursor = 0;
   e.filterCursor = 0;
+  e.groupCursor = 0;
+  e.flushed = null;
   e.lastFrame = frame;
   return e;
 }
@@ -372,10 +383,10 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
 
   beginNode(key: string): void {
     // Flush the parent's <g> transform (ctm is at parent world), then nest.
-    this.flushGroupTransform();
+    const pw = this.flushGroupTransform();
     // Mask namespace (see keyPrefix); def ids derive from this key, so they separate too.
     this.groupStack.push(
-      this.ensureGroup(this.top(), this.keyPrefix + key, this.ctm),
+      this.ensureGroup(this.top(), this.keyPrefix + key, pw),
     );
   }
 
@@ -444,6 +455,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     fontWeight: string,
     anchor: TextAnchor,
     letterSpacing = 0,
+    fontStyle: FontStyle = "normal",
   ): void {
     const el = this.allocShape("text");
     this.setAttr(el, "x", String(x));
@@ -451,6 +463,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     this.setAttr(el, "font-family", fontFamily);
     this.setAttr(el, "font-size", String(fontSize));
     this.setAttr(el, "font-weight", fontWeight);
+    this.setAttr(el, "font-style", fontStyle === "normal" ? null : fontStyle);
     this.setAttr(el, "text-anchor", anchor);
     this.setAttr(
       el,
@@ -533,7 +546,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     );
   }
 
-  // The loop folds group opacity into per-leaf alpha; set it on the leaf, never the <g>.
+  // Leaf alpha from the walk; an isolated group's opacity rides its compositeGroup wrapper instead.
   private setOpacityAttr(el: SVGElement): void {
     this.setAttr(
       el,
@@ -567,9 +580,8 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     drawMask: () => void,
   ): void {
     // Flush the parent's transform first, or a parent whose only child is this masked node never writes it.
-    this.flushGroupTransform();
+    const pw = this.flushGroupTransform(); // parent world = mask base (see class/method docs)
     const parent = this.top();
-    const pw = this.ctm; // parent world = mask base (see class/method docs)
     const idx = parent.maskCursor++;
     const maskId = `${this.idp}mask_${parent.key}_${idx}`;
     const filterId = `${this.idp}mfilter_${parent.key}_${idx}`;
@@ -645,9 +657,8 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
   /** CSS filter on an identity wrapper <g> outside any mask wrapper; the parent CTM scales the lengths. */
   compositeFilter(filter: string, drawContent: () => void): void {
     // Flush the parent's transform first (see compositeMask).
-    this.flushGroupTransform();
+    const pw = this.flushGroupTransform();
     const parent = this.top();
-    const pw = this.ctm;
     const idx = parent.filterCursor++;
     const wrapperKey = `${parent.key}$fw${idx}`;
 
@@ -660,6 +671,31 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     this.groupStack.pop();
     this.reconcileGroup(wrapper);
     this.restore();
+  }
+
+  /** Isolated group: a wrapper <g> with opacity and mix-blend-mode, which SVG composites as one unit. */
+  compositeGroup(
+    opacity: number,
+    blend: BlendMode,
+    drawContent: () => void,
+  ): boolean {
+    const pw = this.flushGroupTransform();
+    const parent = this.top();
+    const wrapperKey = `${parent.key}$ow${parent.groupCursor++}`;
+    this.save();
+    const wrapper = this.ensureGroup(parent, wrapperKey, pw);
+    this.setAttr(wrapper.g, "opacity", opacity === 1 ? null : String(opacity));
+    this.setAttr(
+      wrapper.g,
+      "style",
+      blend === "normal" ? null : `mix-blend-mode:${blend}`,
+    );
+    this.groupStack.push(wrapper);
+    drawContent();
+    this.groupStack.pop();
+    this.reconcileGroup(wrapper);
+    this.restore();
+    return true;
   }
 
   // --- transform stack (CTM mirror) ------------------------------------------
@@ -699,11 +735,15 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     diffAttr(el, c, name, value);
   }
 
-  /** Diff-set the current <g> transform to its local matrix. */
-  private flushGroupTransform(): void {
+  /** Diff-set the current <g> transform once per frame; returns the world it establishes for children. */
+  // A later ctm (a second mask source under another parent) re-bases its child <g> on this world instead of moving earlier ones.
+  private flushGroupTransform(): Matrix3x3 {
     const top = this.top();
+    if (top.flushed) return top.flushed;
+    top.flushed = this.ctm;
     const local = multiplyMatrices(invertMatrix(top.worldAtOpen), this.ctm);
     this.setAttr(top.g, "transform", matrixToSVG(local));
+    return this.ctm;
   }
 
   private allocShape(tag: string): SVGElement {

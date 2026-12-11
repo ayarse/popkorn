@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { polystarToCommands } from "./polystar.js";
+import { parse } from "@popkorn/parser";
+import { AnimationScheduler } from "../animation/scheduler.js";
+import { buildSceneGraph } from "./builder.js";
+import { resetNodeToBase } from "./node.js";
+import { polystarCommands, polystarToCommands } from "./polystar.js";
 import type { PolystarData } from "./types.js";
 
 const base: Omit<PolystarData, "type"> = {
@@ -91,4 +95,29 @@ test("roundness > 0 emits cubic beziers instead of straight lines", () => {
   });
   const curves = round.filter((c) => c.type === "C");
   expect(curves.length).toBe(10); // one per edge (2*sides)
+});
+
+test("sides and roundness animate through the registry; fractional sides floor", () => {
+  const star = buildSceneGraph(
+    parse(
+      "@keyframes k { from { sides: 3; outer-roundness: 0%; inner-roundness: 0%; } to { sides: 7; outer-roundness: 40%; inner-roundness: 20%; } } #s { type: star; outer-radius: 50px; inner-radius: 20px; animation: k 1s linear; }",
+    ),
+  ).children[0];
+  const sched = new AnimationScheduler();
+  const at = (t: number) => {
+    resetNodeToBase(star);
+    sched.sampleNode(star, t);
+    return polystarCommands(star);
+  };
+  const corners = (cmds: { type: string }[]) => cmds.length - 2; // minus M and Z
+  expect(corners(at(0))).toBe(6); // 3 points, straight edges
+  const mid = at(600); // sides 5.4 -> 5 points
+  expect((star.shapeData as PolystarData).sides).toBeCloseTo(5.4, 6);
+  expect((star.shapeData as PolystarData).outerRoundness).toBeCloseTo(24, 6); // percent scale
+  expect((star.shapeData as PolystarData).innerRoundness).toBeCloseTo(12, 6);
+  expect(corners(mid)).toBe(10);
+  expect(mid.some((c) => c.type === "C")).toBe(true); // roundness now > 0
+  expect(star.outlineLengthDirty).toBe(true);
+  expect(corners(at(1000))).toBe(14);
+  expect(corners(at(0))).toBe(6); // refreshes back, not a stale cache
 });

@@ -1287,6 +1287,15 @@ function extractCanvas(rule: Rule): CanvasConfig | undefined {
     } else if (decl.property === "overflow" && decl.value.type === "keyword") {
       if (decl.value.value === "hidden" || decl.value.value === "visible")
         cfg().overflow = decl.value.value;
+    } else if (decl.property === "duration") {
+      const v = decl.value;
+      const ms =
+        v.type === "length" && v.unit === "s"
+          ? v.value * 1000
+          : v.type === "number" || (v.type === "length" && v.unit === "ms")
+            ? v.value
+            : -1;
+      if (ms > 0) cfg().duration = ms;
     }
   }
   return config;

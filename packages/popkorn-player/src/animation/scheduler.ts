@@ -161,8 +161,9 @@ export class AnimationScheduler {
   }
 }
 
-// Latest `delay + duration * iterations` in the tree; infinite counts as one iteration. 0 if none.
+// `:root { duration }` if authored, else latest `delay + duration * iterations`; infinite counts once. 0 if none.
 export function computeSceneDuration(root: SceneNode): number {
+  if (root.sceneDuration !== null) return root.sceneDuration;
   let max = 0;
   const visit = (node: SceneNode): void => {
     for (const a of node.animations) {

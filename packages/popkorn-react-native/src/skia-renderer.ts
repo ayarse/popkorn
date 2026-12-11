@@ -1,5 +1,7 @@
 import type {
+  BlendMode,
   CornerRadii,
+  FontStyle,
   GradientData,
   ImageEntry,
   MaskMode,
@@ -55,6 +57,7 @@ const StrokeJoin = { miter: 0, round: 1, bevel: 2 } as const; // SkStrokeJoin
 const FillType = { nonzero: 0, evenodd: 1 } as const; // Winding, EvenOdd
 const TileMode_Clamp = 0; // TileMode.Clamp
 const FontSlant_Upright = 0; // SkFontSlant.Upright
+const FontSlant_Italic = 1; // SkFontSlant.Italic
 const ClipOp_Intersect = 1; // ClipOp.Intersect
 const BlendMode_DstIn = 6; // SkBlendMode.DstIn:  r = d * sa
 const BlendMode_DstOut = 8; // SkBlendMode.DstOut: r = d * (1-sa)
@@ -76,6 +79,7 @@ const BLEND_MODE: Record<string, number> = {
   saturation: 26,
   color: 27,
   luminosity: 28,
+  "plus-lighter": 12, // SkBlendMode.Plus
 };
 
 // Luma -> alpha colour matrix (4x5 row-major, Rec.709), turning a luminance matte into an alpha matte.
@@ -102,8 +106,9 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
   // One reused SkPaint per role (draws copy paint state into the op); parsed colours are cached too.
   private fillPaint: SkPaint;
   private strokePaint: SkPaint;
-  // Pooled mask compositing paint, allocated on first mask.
+  // Pooled mask / group compositing paints, allocated on first use.
   private maskPaint: SkPaint | null = null;
+  private groupPaint: SkPaint | null = null;
   private colorCache = new Map<string, SkColor>();
 
   // Memoize static SkPath/SkShader/dash PathEffect so only animated geometry rebuilds.
@@ -111,7 +116,7 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
   private shaderCache = new Map<string, SkShader>();
   private dashCache = new Map<string, SkPathEffect>();
 
-  // Lazy system font manager (null = headless, text renders nothing) + SkFont cache by (family, weight, size).
+  // Lazy system font manager (null = headless, text renders nothing) + SkFont cache by (family, weight, style, size).
   private fontMgr: SkFontMgr | null | undefined;
   private fontCache = new Map<string, SkFont>();
   private imagePaint: SkPaint | null = null;
@@ -135,6 +140,7 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
         style.fontFamily,
         String(style.fontWeight),
         style.fontSize,
+        style.fontStyle,
       );
       if (!font) return null; // headless / no font manager: fall back to estimate
       return { width: font.measureText(text).width, height: style.fontSize };
@@ -227,9 +233,10 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     anchor: TextAnchor,
     // NOTE: pinned no-op; RN Skia drawText has no per-glyph advance.
     _letterSpacing = 0,
+    fontStyle: FontStyle = "normal",
   ): void {
     if (!this.canvas) return;
-    const font = this.font(fontFamily, fontWeight, fontSize);
+    const font = this.font(fontFamily, fontWeight, fontSize, fontStyle);
     if (!font) return; // no system font manager (headless): paint nothing
 
     // Skia draws left-aligned from the alphabetic baseline; shift x for middle/end anchors.
@@ -287,11 +294,16 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     );
   }
 
-  // (family, weight, size) -> cached SkFont; matchFamilyStyle is synchronous, unknown families use the default face.
-  private font(family: string, weight: string, size: number): SkFont | null {
+  // (family, weight, style, size) -> cached SkFont; matchFamilyStyle is synchronous, unknown families use the default face.
+  private font(
+    family: string,
+    weight: string,
+    size: number,
+    style: FontStyle = "normal",
+  ): SkFont | null {
     const mgr = this.fontManager();
     if (!mgr) return null;
-    const key = `${family}|${weight}|${size}`;
+    const key = `${family}|${weight}|${style}|${size}`;
     let font = this.fontCache.get(key);
     if (!font) {
       // CSS font-family is a comma list; take the first name.
@@ -301,7 +313,7 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
         .replace(/^["']|["']$/g, "");
       const typeface = mgr.matchFamilyStyle(name, {
         weight: cssFontWeight(weight),
-        slant: FontSlant_Upright,
+        slant: style === "italic" ? FontSlant_Italic : FontSlant_Upright,
       });
       font = this.skia.Font(typeface ?? undefined, size);
       this.fontCache.set(key, font);
@@ -433,6 +445,34 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
 
     this.ctm = savedCtm;
     this.opacity = savedOpacity;
+  }
+
+  // One layer whose restore lands the content with the group's alpha and blend.
+  // NOTE: unbounded saveLayer; passing the device region as layer bounds would shrink it.
+  compositeGroup(
+    opacity: number,
+    blend: BlendMode,
+    drawContent: () => void,
+  ): boolean {
+    const canvas = this.canvas;
+    if (!canvas) return false;
+    const savedCtm = this.ctm;
+    const savedOpacity = this.opacity;
+    this.groupPaint ??= this.skia.Paint();
+    const paint = this.groupPaint;
+    paint.reset();
+    paint.setAlphaf(opacity);
+    const m = BLEND_MODE[blend];
+    if (m !== undefined) paint.setBlendMode(m);
+    canvas.save();
+    // saveLayer snapshots the paint, so a nested group may reconfigure the pool.
+    canvas.saveLayer(paint);
+    drawContent();
+    canvas.restore();
+    canvas.restore();
+    this.ctm = savedCtm;
+    this.opacity = savedOpacity;
+    return true;
   }
 
   // --- Style -----------------------------------------------------------------

@@ -159,9 +159,10 @@ function hashSubtree(h: ContentHash, node: SceneNode, depth = 0): void {
   }
   hashNodeState(h, node);
   if (node.hidden || node.displayNone) return;
-  if (node.mask) {
-    h.str(node.mask.mode);
-    hashSubtree(h, node.mask.source, depth + 1);
+  for (const layer of node.maskLayers) {
+    h.str(layer.mode);
+    h.str(layer.composite);
+    hashSubtree(h, layer.source, depth + 1);
   }
   for (const child of childrenInPaintOrder(node)) {
     hashSubtree(h, child, depth + 1);

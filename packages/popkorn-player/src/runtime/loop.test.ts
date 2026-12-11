@@ -1038,3 +1038,274 @@ test("rect with only rx (or only ry) rounds both axes, as in SVG", () => {
     [4, 4],
   ]);
 });
+
+test("sceneExportLength: an authored :root duration is the fixed length", () => {
+  const ast = parse(
+    ":root { width: 10px; height: 10px; duration: 4s; } @keyframes k { to { opacity: 0; } } #a { type: rect; animation: k 1s infinite; }",
+  );
+  expect(sceneExportLength(buildSceneGraph(ast), ast.variables)).toEqual({
+    fixed: true,
+    ms: 4000,
+  });
+});
+
+// Walk a source through a recorder whose compositeGroup records and runs the content.
+function walkGrouped(src: string) {
+  const r = createRecordingRenderer() as ReturnType<
+    typeof createRecordingRenderer
+  > & { groups: [number, BlendMode][] };
+  r.groups = [];
+  r.compositeGroup = (opacity, blend, drawContent) => {
+    r.groups.push([opacity, blend]);
+    drawContent();
+    return true;
+  };
+  const loop = new RenderLoop(r);
+  loop.setScene(buildSceneGraph(parse(src)));
+  loop.seek(0);
+  return r;
+}
+
+test("group opacity composites the subtree once; children draw at their own alpha", () => {
+  const r = walkGrouped(`#p { type: group; opacity: 0.5;
+    > #a { type: rect; width: 10px; height: 10px; fill: red; }
+    > #b { type: rect; width: 10px; height: 10px; fill: blue; opacity: 0.6; } }`);
+  expect(r.groups).toEqual([[0.5, "normal"]]);
+  // Root, then #p, #a, #b: inside the composite #p contributes 1, not 0.5.
+  expect(r.opacities).toEqual([1, 1, 1, 0.6]);
+});
+
+test("a nested semi-transparent group composites inside its parent's composite", () => {
+  const r = walkGrouped(`#p { type: group; opacity: 0.5;
+    > #q { type: group; opacity: 0.5;
+      > #a { type: rect; width: 10px; height: 10px; fill: red; }
+      > #b { type: rect; width: 10px; height: 10px; fill: blue; } } }`);
+  expect(r.groups).toEqual([
+    [0.5, "normal"],
+    [0.5, "normal"],
+  ]);
+});
+
+test("a fully transparent or single-paint node skips the group composite", () => {
+  expect(
+    walkGrouped(`#p { type: group; opacity: 0;
+      > #a { type: rect; fill: red; } > #b { type: rect; fill: blue; } }`)
+      .groups,
+  ).toEqual([]);
+  const r = walkGrouped(`#p { type: group; opacity: 0.5;
+    > #a { type: rect; width: 10px; height: 10px; fill: red; } }`);
+  expect(r.groups).toEqual([]);
+  expect(r.opacities.at(-1)).toBeCloseTo(0.5, 6);
+});
+
+test("a mask source's own opacity scales its coverage", () => {
+  const r =
+    walkGrouped(`#m { type: rect; width: 10px; height: 10px; fill: white; opacity: 0.25; }
+    #a { type: rect; width: 10px; height: 10px; fill: red; mask: #m; }`);
+  // Content draws first, then the source at its opacity.
+  expect(r.opacities.slice(-2)).toEqual([1, 0.25]);
+});
+
+test("text draws its text-transform'd content with font-style", () => {
+  const r = createRecordingRenderer();
+  const styles: (string | undefined)[] = [];
+  r.drawText = (text: string, ...rest: unknown[]) => {
+    r.texts.push(text);
+    styles.push(rest[7] as string | undefined);
+  };
+  const loop = new RenderLoop(r);
+  loop.setScene(
+    buildSceneGraph(
+      parse(
+        `#t { type: text; content: "hello world"; text-transform: capitalize; font-style: italic; fill: black; }`,
+      ),
+    ),
+  );
+  loop.seek(0);
+  expect(r.texts).toEqual(["Hello World"]);
+  expect(styles).toEqual(["italic"]);
+});
+
+test("multi-layer mask region: inverted layers keep the content box, plain layers clip to their union", () => {
+  const regions = (src: string) => {
+    const r = createRecordingRenderer();
+    const seen: (unknown | undefined)[] = [];
+    r.compositeMask = (_m, content, mask, region) => {
+      seen.push(region);
+      content();
+      mask();
+    };
+    const loop = new RenderLoop(r);
+    loop.setScene(buildSceneGraph(parse(src)));
+    loop.seek(0);
+    return seen;
+  };
+  const scene = (b: string) =>
+    `#a { type: rect; x: 0px; y: 0px; width: 10px; height: 10px; fill: white; }
+     #b { type: rect; x: 20px; y: 0px; width: 10px; height: 10px; fill: white; }
+     #c { type: rect; x: 60px; y: 0px; width: 10px; height: 10px; fill: red; mask: #a, ${b}; }`;
+  // Plain layers: content (60..70) misses the union (0..30), so nothing composites.
+  expect(regions(scene("#b"))).toEqual([]);
+  // An inverted layer can cover the content, so the content box stays.
+  const inv = regions(scene("#b alpha-invert")) as { x: number }[];
+  expect(inv.length).toBeGreaterThan(0);
+  for (const reg of inv) expect(reg.x).toBeLessThanOrEqual(58);
+});
+
+// Scalar coverage at one probe point: draws composite source-over, compositeMask multiplies by (inverted) mask coverage.
+function maskCoverage(mask: string, composite: string, cov: number[]): number {
+  const stack = [0];
+  let alpha = 1;
+  const over = (s: number) => {
+    const c = stack[stack.length - 1];
+    stack[stack.length - 1] = c + s - c * s;
+  };
+  const r = createRecordingRenderer();
+  r.setOpacity = (a: number) => {
+    alpha = a;
+  };
+  r.drawRect = (x: number, y: number, w: number, h: number) => {
+    if (x <= 5 && 5 <= x + w && y <= 5 && 5 <= y + h) over(alpha);
+  };
+  r.compositeMask = (mode, content, drawMask) => {
+    stack.push(0);
+    content();
+    const c = stack.pop()!;
+    stack.push(0);
+    drawMask();
+    const m = stack.pop()!;
+    // White coverage fills: luminance == alpha here.
+    over(c * (mode.endsWith("invert") ? 1 - m : m));
+  };
+  const sources = cov
+    .map(
+      (v, i) =>
+        `#s${i} { type: rect; width: 10px; height: 10px; fill: #ffffff; opacity: ${v}; }`,
+    )
+    .join("\n");
+  const loop = new RenderLoop(r);
+  loop.setScene(
+    buildSceneGraph(
+      parse(
+        `${sources} #c { type: rect; width: 10px; height: 10px; fill: #ff0000; mask: ${mask}; mask-composite: ${composite}; }`,
+      ),
+    ),
+  );
+  loop.seek(0);
+  return stack[0];
+}
+
+// Scalar coverage at probe points through the real walk; `group` adds a compositeGroup that blits its subtree at its opacity.
+function probeCoverage(
+  src: string,
+  points: [number, number][],
+  group: boolean,
+) {
+  let groups = 0;
+  return {
+    values: points.map(([px, py]) => {
+      const stack = [0];
+      let alpha = 1;
+      const over = (s: number) => {
+        const c = stack[stack.length - 1];
+        stack[stack.length - 1] = c + s - c * s;
+      };
+      const r = createRecordingRenderer();
+      r.setOpacity = (a: number) => {
+        alpha = a;
+      };
+      r.drawRect = (x: number, y: number, w: number, h: number) => {
+        if (x <= px && px <= x + w && y <= py && py <= y + h) over(alpha);
+      };
+      r.compositeMask = (mode, content, drawMask) => {
+        stack.push(0);
+        content();
+        const c = stack.pop()!;
+        stack.push(0);
+        drawMask();
+        const m = stack.pop()!;
+        over(c * (mode.endsWith("invert") ? 1 - m : m));
+      };
+      if (group)
+        r.compositeGroup = (opacity, _blend, draw) => {
+          groups++;
+          stack.push(0);
+          draw();
+          over(stack.pop()! * opacity);
+          return true;
+        };
+      const loop = new RenderLoop(r);
+      loop.setScene(buildSceneGraph(parse(src)));
+      loop.seek(0);
+      return stack[0];
+    }),
+    groups,
+  };
+}
+
+test("a shared semi-transparent ancestor applies once, not to the mask coverage too", () => {
+  // #far keeps #p's walked paint count at 2 so compositeGroup isolates it.
+  const scene = (sources: string, mask: string) =>
+    `#p { type: group; opacity: 0.5; ${sources}
+      > #c { type: rect; x: 0px; y: 0px; width: 20px; height: 20px; fill: #ff0000; ${mask} }
+      > #far { type: rect; x: 100px; y: 100px; width: 5px; height: 5px; fill: #000000; } }`;
+  const full = `> #a { type: rect; x: 0px; y: 0px; width: 20px; height: 20px; fill: #ffffff; }`;
+  const half = `> #b { type: rect; x: 0px; y: 0px; width: 10px; height: 10px; fill: #ffffff; }`;
+  const pts: [number, number][] = [
+    [5, 5],
+    [15, 5],
+  ];
+  const cases: [string, number[]][] = [
+    [scene(full, "mask: #a alpha;"), [0.5, 0.5]],
+    [scene(half, "mask: #b alpha-invert;"), [0, 0.5]],
+    [scene(full + half, "mask: #a, #b; mask-composite: subtract;"), [0, 0.5]],
+    // An ancestor of the source alone still scales coverage.
+    [
+      scene(`> #w { type: group; opacity: 0.5; ${full} }`, "mask: #a alpha;"),
+      [0.25, 0.25],
+    ],
+  ];
+  for (const group of [false, true])
+    for (const [src, want] of cases) {
+      const { values, groups } = probeCoverage(src, pts, group);
+      if (group) expect(groups).toBeGreaterThan(0);
+      for (const [i, v] of values.entries()) expect(v).toBeCloseTo(want[i], 6);
+    }
+});
+
+test("mask-composite fold matches the CSS compositing operators", () => {
+  for (const a of [0, 1, 0.5])
+    for (const b of [0, 1, 0.5]) {
+      const two = (op: string) => maskCoverage("#s0, #s1", op, [a, b]);
+      expect(two("add")).toBeCloseTo(a + b - a * b, 6);
+      expect(two("subtract")).toBeCloseTo(a * (1 - b), 6);
+      expect(two("intersect")).toBeCloseTo(a * b, 6);
+      // Inverted layer: coverage flips before compositing.
+      expect(
+        maskCoverage("#s0, #s1 alpha-invert", "intersect", [a, b]),
+      ).toBeCloseTo(a * (1 - b), 6);
+      // Exclude is exact for hard-edged coverage only.
+      if (a % 1 === 0 && b % 1 === 0)
+        expect(two("exclude")).toBeCloseTo(a !== b ? 1 : 0, 6);
+    }
+});
+
+test("mask-composite: three layers fold top-first; the Lottie add/subtract/intersect chain maps to inverted intersects", () => {
+  for (const a of [0, 1, 0.5])
+    for (const b of [0, 1, 0.5])
+      for (const c of [0, 1, 0.5]) {
+        // a subtract (b intersect c)
+        expect(
+          maskCoverage("#s0, #s1, #s2", "subtract, intersect", [a, b, c]),
+        ).toBeCloseTo(a * (1 - b * c), 6);
+        // Lottie masks [m1 add, m2 subtract, m3 intersect] = m1·(1-m2)·m3, written top-first reversed.
+        const [m1, m2, m3] = [a, b, c];
+        expect(
+          maskCoverage("#s2, #s1 alpha-invert, #s0", "intersect, intersect", [
+            m1,
+            m2,
+            m3,
+          ]),
+        ).toBeCloseTo(m1 * (1 - m2) * m3, 6);
+      }
+});

@@ -32,6 +32,8 @@ export interface CanvasConfig {
   background?: string;
   // `hidden` (default) crops to the stage box like an AE comp; `visible` lets content spill.
   overflow?: "hidden" | "visible";
+  // `duration: <time>` in ms: the scene's clip length, overriding the latest animation end.
+  duration?: number;
 }
 
 export type PseudoState = "hover" | "active";

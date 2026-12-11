@@ -98,6 +98,41 @@ test("per-keyframe easing follows the property's own track", () => {
   expect(r(node)).toBeCloseTo(75, 6); // unaffected: not on that track
 });
 
+test("at a stop's exact offset that stop's value applies (step-end boundary)", () => {
+  const node = circleNode();
+  const kf = buildKeyframeTracks([
+    { offset: 0, properties: { r: 0 }, easing: "step-end" },
+    { offset: 0.5, properties: { r: 50 }, easing: "step-end" },
+    { offset: 1, properties: { r: 0 } },
+  ]);
+  for (const [p, want] of [
+    [0.4999, 0],
+    [0.5, 50],
+    [0.75, 50],
+  ] as const) {
+    resetNodeToBase(node);
+    interpolateKeyframes(node, kf, p, "linear");
+    expect(r(node)).toBe(want);
+  }
+
+  // A first stop past 0 also applies at its own offset under a step-end default.
+  const late = buildKeyframeTracks([{ offset: 0.5, properties: { r: 50 } }]);
+  resetNodeToBase(node);
+  interpolateKeyframes(node, late, 0.5, "step-end");
+  expect(r(node)).toBe(50);
+
+  // Duplicate offsets: the later stop wins from that offset on (instant jump).
+  const jump = buildKeyframeTracks([
+    { offset: 0, properties: { r: 0 } },
+    { offset: 0.5, properties: { r: 20 } },
+    { offset: 0.5, properties: { r: 80 } },
+    { offset: 1, properties: { r: 100 } },
+  ]);
+  resetNodeToBase(node);
+  interpolateKeyframes(node, jump, 0.5, "linear");
+  expect(r(node)).toBe(80);
+});
+
 test("step-end holds across a keyframe that omits the held property", () => {
   const node = circleNode();
   const kf = buildKeyframeTracks([

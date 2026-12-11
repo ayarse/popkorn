@@ -241,9 +241,12 @@ export const PROPERTY_REGISTRY: Record<string, PropHandler> = {
     },
   },
 
-  // sides is static, so not registered.
+  // NOTE: fractional sides mid-tween floor to whole vertices (lottie-web), so a tween steps.
+  sides: geometryNumber("sides"),
   "outer-radius": geometryNumber("outerRadius"),
   "inner-radius": geometryNumber("innerRadius"),
+  "outer-roundness": geometryNumber("outerRoundness"),
+  "inner-roundness": geometryNumber("innerRoundness"),
   rotation: geometryNumber("rotation"),
 
   "stroke-dashoffset": nodeNumber("strokeDashOffset"),

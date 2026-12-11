@@ -3,6 +3,7 @@ import type { Matrix3x3 } from "../scene/matrix.js";
 import type {
   BlendMode,
   FillRule,
+  FontStyle,
   MaskMode,
   PaintOrder,
   StrokeLineCap,
@@ -51,6 +52,7 @@ export interface Renderer {
     fontWeight: string,
     anchor: TextAnchor,
     letterSpacing?: number,
+    fontStyle?: FontStyle,
   ): void;
   // w/h <= 0 means natural size; sx/sy/sw/sh (all four) select a source sub-rect. Paints nothing until decoded.
   drawImage(
@@ -77,6 +79,15 @@ export interface Renderer {
     drawMask: () => void,
     region?: DeviceRect,
   ): void;
+
+  // Isolated group: content composites offscreen, then lands with `opacity` and `blend`.
+  // Returns false (before drawing) when unsupported; the walk then draws inline.
+  compositeGroup?(
+    opacity: number,
+    blend: BlendMode,
+    drawContent: () => void,
+    region?: DeviceRect,
+  ): boolean;
 
   // CSS filter composite; absent or unsupported degrades to drawing unfiltered.
   supportsFilter?(): boolean;

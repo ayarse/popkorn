@@ -121,6 +121,21 @@ test("stage overflow hoisted from :root (hidden/visible)", () => {
   ).toBeUndefined();
 });
 
+test("stage duration hoisted from :root as ms; non-positive or non-time dropped", () => {
+  const dur = (v: string) =>
+    parse(`:root { width: 10px; height: 10px; duration: ${v}; }`).canvas
+      ?.duration;
+  expect(dur("2.5s")).toBe(2500);
+  expect(dur("1200ms")).toBe(1200);
+  expect(dur("800")).toBe(800);
+  expect(dur("0s")).toBeUndefined();
+  expect(dur("-1s")).toBeUndefined();
+  expect(dur("auto")).toBeUndefined();
+  expect(
+    parse(":root { width: 10px; height: 10px; duration: 1s; }").diagnostics,
+  ).toEqual([]);
+});
+
 test(":root with only custom properties leaves canvas unset", () => {
   const ast = parse(":root { --x: 5; }");
   expect(ast.canvas).toBeUndefined();

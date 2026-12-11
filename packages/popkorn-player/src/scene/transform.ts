@@ -32,7 +32,8 @@ export function resolveTransformOrigin(node: SceneNode): {
   };
 }
 
-// Order (CSS): translate -> motion-path (point, rotate) -> origin sandwich around rotate/scale/skew.
+// CSS order: offset (path point, rotate) outermost, then translate -> origin(rotate/scale/skew).
+// NOTE: `translate:` shares the `transform:` channel, so it sits inside the offset; split it to fix.
 export function computeLocalMatrix(node: SceneNode): Matrix3x3 {
   const t = node.transform;
   const { x: ox, y: oy } = resolveTransformOrigin(node);
@@ -43,11 +44,12 @@ export function computeLocalMatrix(node: SceneNode): Matrix3x3 {
   // With a path, offset-distance 0 still places the node at the path start, per CSS.
   if (node.offsetPath) {
     const s = samplePathAt(node.offsetPath, node.offsetDistance);
-    matrix = multiplyMatrices(matrix, translationMatrix(s.x, s.y));
+    let offset = translationMatrix(s.x, s.y);
     const rot = node.offsetRotate.auto
       ? s.angle + (node.offsetRotate.angle * Math.PI) / 180
       : (node.offsetRotate.angle * Math.PI) / 180;
-    if (rot !== 0) matrix = multiplyMatrices(matrix, rotationMatrix(rot));
+    if (rot !== 0) offset = multiplyMatrices(offset, rotationMatrix(rot));
+    matrix = multiplyMatrices(offset, matrix);
   }
 
   if (hasOrigin) matrix = multiplyMatrices(matrix, translationMatrix(ox, oy));

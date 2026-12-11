@@ -189,7 +189,7 @@ export function sampleTimeRemap(stops: TimeRemapStop[], t: number): number {
   for (let i = 0; i < n - 1; i++) {
     const a = stops[i],
       b = stops[i + 1];
-    if (t >= a.input && t <= b.input) {
+    if (t >= a.input && t < b.input) {
       const range = b.input - a.input;
       let f = range > 0 ? (t - a.input) / range : 0;
       if (holdsAtStart(a.easing)) f = 0;

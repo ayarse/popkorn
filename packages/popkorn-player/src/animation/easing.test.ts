@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { LinearEasing, StepsEasing } from "../scene/types.js";
-import { applyEasing, linearEasing, stepEasing } from "./easing.js";
+import {
+  applyEasing,
+  linearEasing,
+  sampleTimeRemap,
+  stepEasing,
+} from "./easing.js";
 
 const approx = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 
@@ -126,4 +131,15 @@ test("cubic-bezier stays in range where its x slope vanishes", () => {
     prev = y;
   }
   expect(applyEasing(0.998, e)).toBeCloseTo(0.95637, 4);
+});
+
+test("time-remap: a step-end segment lands on the next stop at its exact input", () => {
+  const stops = [
+    { input: 0, output: 0, easing: "step-end" as const },
+    { input: 1000, output: 500, easing: "step-end" as const },
+    { input: 2000, output: 900 },
+  ];
+  expect(sampleTimeRemap(stops, 999.9)).toBe(0);
+  expect(sampleTimeRemap(stops, 1000)).toBe(500);
+  expect(sampleTimeRemap(stops, 1500)).toBe(500);
 });

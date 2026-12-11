@@ -1,4 +1,7 @@
+import { parse } from "@popkorn/parser";
+import { RenderLoop } from "../runtime/loop.js";
 import { insetShadowCommands, shapeClip } from "../scene/box-shadow.js";
+import { buildSceneGraph } from "../scene/builder.js";
 import { createSceneNode, snapshotNode } from "../scene/node.js";
 import { parsePath } from "../scene/path-parser.js";
 import type {
@@ -48,6 +51,19 @@ export interface MaskObs {
   mode: MaskMode;
 }
 
+// One realized isolated group composite (opacity + blend applied at its blit).
+export interface GroupObs {
+  opacity: number;
+  // undefined == 'normal'.
+  blend?: BlendMode;
+}
+
+// One realized text run.
+export interface TextObs {
+  text: string;
+  italic: boolean;
+}
+
 // One realized clip, reverse-mapped to the ResolvedClip shape.
 export interface ClipObs {
   type: "rect" | "circle" | "path";
@@ -63,6 +79,8 @@ export interface ConformanceTrace {
   masks: MaskObs[];
   clips: ClipObs[];
   filters: string[];
+  groups: GroupObs[];
+  texts: TextObs[];
   // Straight-segment endpoints [x, y] on the main surface, in draw order.
   lines: number[][];
   width: number;
@@ -333,6 +351,13 @@ function driveContourTrim(r: Renderer, mode: TrimMode): void {
   r.setFill(n.fill);
   r.setStroke(n.stroke, 2);
   drawContourTrims(r, n);
+}
+
+// Drive the shared walk for one frame of `source` against the harness renderer.
+function walk(r: Renderer, source: string): void {
+  const loop = new RenderLoop(r);
+  loop.setScene(buildSceneGraph(parse(source)));
+  loop.seek(0);
 }
 
 export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
@@ -798,6 +823,154 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
         [5, 3],
         [5, 7],
         [2, 8],
+      ]);
+    },
+  },
+
+  // --- isolated groups: CSS group opacity + blend -------------------------------
+  {
+    name: "compositeGroup realizes its opacity and blend at one isolated blit",
+    ops: (r) => {
+      r.compositeGroup?.(0.5, "multiply", () => {
+        r.setFill("#ff0000");
+        r.setStroke(null, 0);
+        r.drawRect(0, 0, 10, 10);
+      });
+    },
+    assert: (t, expect) => {
+      expect(t.groups.length).toBe(1);
+      expect(t.groups[0].opacity).toBeCloseTo(0.5, 6);
+      expect(t.groups[0].blend).toBe("multiply");
+    },
+  },
+  {
+    // Two overlapping children under opacity: one group, not two half-alpha paints.
+    name: "a semi-transparent group with overlapping children composites once",
+    ops: (r) =>
+      walk(
+        r,
+        `#g { type: group; opacity: 0.5;
+           > #a { type: rect; x: 0px; y: 0px; width: 10px; height: 10px; fill: #ff0000; }
+           > #b { type: rect; x: 5px; y: 5px; width: 10px; height: 10px; fill: #0000ff; } }`,
+      ),
+    assert: (t, expect) => {
+      expect(t.groups.length).toBe(1);
+      expect(t.groups[0].opacity).toBeCloseTo(0.5, 6);
+      expect(t.groups[0].blend).toBeUndefined();
+    },
+  },
+  {
+    // One paint can't overlap itself, so the alpha product stays (no offscreen pass).
+    name: "a semi-transparent single-paint shape keeps the alpha product",
+    ops: (r) =>
+      walk(
+        r,
+        "#a { type: rect; width: 10px; height: 10px; fill: #ff0000; opacity: 0.5; }",
+      ),
+    assert: (t, expect) => {
+      expect(t.groups).toEqual([]);
+      expect(t.paints.map((p) => p.kind)).toEqual(["fill"]);
+    },
+  },
+  {
+    // A filled + stroked shape: the stroke overlaps the fill, so CSS opacity groups them.
+    name: "a semi-transparent fill+stroke shape composites as a group",
+    ops: (r) =>
+      walk(
+        r,
+        "#a { type: rect; width: 10px; height: 10px; fill: #ff0000; stroke: #000000; stroke-width: 2px; opacity: 0.5; }",
+      ),
+    assert: (t, expect) => {
+      expect(t.groups.length).toBe(1);
+      expect(t.groups[0].opacity).toBeCloseTo(0.5, 6);
+    },
+  },
+  {
+    // Group blend: the children composite first, then the result blends once.
+    name: "mix-blend-mode on a group blends the isolated result, not each child",
+    ops: (r) =>
+      walk(
+        r,
+        `#g { type: group; mix-blend-mode: screen;
+           > #a { type: rect; width: 10px; height: 10px; fill: #ff0000; }
+           > #b { type: rect; x: 5px; width: 10px; height: 10px; fill: #0000ff; } }`,
+      ),
+    assert: (t, expect) => {
+      expect(t.groups.length).toBe(1);
+      expect(t.groups[0].blend).toBe("screen");
+      expect(t.paints.some((p) => p.blend !== undefined)).toBe(false);
+    },
+  },
+  {
+    // Masked semi-transparent group: the group composites inside the mask's content pass.
+    name: "a semi-transparent group nested in a mask still composites once",
+    ops: (r) =>
+      walk(
+        r,
+        `#m { type: rect; width: 8px; height: 8px; fill: #ffffff; }
+         #g { type: group; opacity: 0.4; mask: #m;
+           > #a { type: rect; width: 10px; height: 10px; fill: #ff0000; }
+           > #b { type: circle; cx: 6px; cy: 6px; r: 4px; fill: #0000ff; } }`,
+      ),
+    assert: (t, expect) => {
+      expectModeMultiset(
+        t.masks.map((m) => m.mode),
+        ["alpha"],
+        expect,
+      );
+      expect(t.groups.length).toBe(1);
+      expect(t.groups[0].opacity).toBeCloseTo(0.4, 6);
+    },
+  },
+  {
+    name: "plus-lighter realizes the additive blend on every backend",
+    ops: (r) => {
+      r.setBlendMode("plus-lighter");
+      r.setFill("#00ff00");
+      r.setStroke(null, 0);
+      r.drawRect(0, 0, 10, 10);
+      r.setBlendMode("normal");
+    },
+    assert: (t, expect) => {
+      expect(t.paints[0]?.blend).toBe("plus-lighter");
+    },
+  },
+
+  // --- mask-composite: layers fold through nested compositeMask -----------------
+  {
+    // `#a, #b luminance-invert` + subtract: b's coverage is a luminance-invert cut of an opaque fill,
+    // then a minus b is an alpha-invert matte, all under the outer alpha mask.
+    name: "a two-layer subtract mask folds into nested primitive mattes",
+    ops: (r) =>
+      walk(
+        r,
+        `#a { type: rect; width: 10px; height: 10px; fill: #ffffff; }
+         #b { type: circle; cx: 5px; cy: 5px; r: 3px; fill: #ffffff; }
+         #c { type: rect; width: 12px; height: 12px; fill: #ff0000;
+              mask: #a, #b luminance-invert; mask-composite: subtract; }`,
+      ),
+    assert: (t, expect) => {
+      expectModeMultiset(
+        t.masks.map((m) => m.mode),
+        ["alpha", "alpha-invert", "luminance-invert"],
+        expect,
+      );
+    },
+  },
+
+  // --- text: font-style reaches every backend ---------------------------------
+  {
+    name: "font-style italic realizes on the text run",
+    backends: ["canvas2d", "svg", "skia"],
+    ops: (r) => {
+      r.setFill("#000000");
+      r.drawText("Hi", 0, 10, 12, "sans-serif", "400", "start", 0, "italic");
+      r.drawText("Yo", 0, 30, 12, "sans-serif", "400", "start", 0, "normal");
+    },
+    assert: (t, expect) => {
+      expect(t.texts).toEqual([
+        { text: "Hi", italic: true },
+        { text: "Yo", italic: false },
       ]);
     },
   },

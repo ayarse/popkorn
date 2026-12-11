@@ -206,6 +206,7 @@ export function createSceneNode(id: string, type: ShapeType): SceneNode {
     strokeGradient: null,
     clipPath: null,
     mask: null,
+    maskLayers: [],
     isMaskSource: false,
     filter: null,
     boxShadow: null,
@@ -235,6 +236,7 @@ export function createSceneNode(id: string, type: ShapeType): SceneNode {
     stateStyles: [],
     animationTimeline: null,
     machines: [],
+    sceneDuration: null,
   };
   return { ...node, base: snapshotNode(node) };
 }

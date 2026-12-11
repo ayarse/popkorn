@@ -223,3 +223,20 @@ export function maskDeviceBounds(
   if (right <= x || bottom <= y) return null;
   return { x, y, width: right - x, height: bottom - y };
 }
+
+// Smallest device rect covering both; null-tolerant.
+export function unionDeviceRects(
+  a: DeviceRect | null,
+  b: DeviceRect | null,
+): DeviceRect | null {
+  if (!a) return b;
+  if (!b) return a;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+}

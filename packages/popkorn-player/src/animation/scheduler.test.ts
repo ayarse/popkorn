@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { parse } from "@popkorn/parser";
+import { buildSceneGraph } from "../scene/builder.js";
 import {
   createSceneNode,
   resetNodeToBase,
@@ -229,4 +231,24 @@ test("progress: sampleNodeAtProgress scrubs every animation on the node", () => 
   resetNodeToBase(n);
   sampleNodeAtProgress(n, 0.5);
   expect(r(n)).toBe(50);
+});
+
+test("step-end at 50% of a 2s animation jumps at exactly t = 1000ms (CSS boundary rule)", () => {
+  const root = buildSceneGraph(
+    parse(
+      "@keyframes k { 0% { opacity: 0; animation-timing-function: step-end; } 50% { opacity: 0.5; animation-timing-function: step-end; } 100% { opacity: 1; } } #a { type: rect; animation: k 2s linear infinite; }",
+    ),
+  );
+  const a = root.children[0];
+  const s = new AnimationScheduler();
+  for (const [t, want] of [
+    [999, 0],
+    [1000, 0.5],
+    [1999, 0.5],
+    [2000, 0],
+  ] as const) {
+    resetNodeToBase(a);
+    s.sampleNode(a, t);
+    expect(a.opacity).toBe(want);
+  }
 });

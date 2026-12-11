@@ -716,3 +716,48 @@ test("render walk brackets nodes with nested, stable keys across seeks", () => {
   loop.seek(100);
   expect(renderer.evs).toEqual(first);
 });
+
+// Two add-composited mask sources under differently translated parents share one <mask> container.
+test("multi-layer mask: each source keeps its own world inside the shared <mask>", async () => {
+  const { parse } = await import("@popkorn/parser");
+  const { buildSceneGraph } = await import("../scene/builder.js");
+  const svg = installFakeDom();
+  const { r, defs } = makeRenderer(svg);
+  const loop = new RenderLoop(r);
+  loop.setScene(
+    buildSceneGraph(
+      parse(`#ga { type: group; transform: translate(10px, 0px);
+          > #a { type: rect; width: 5px; height: 5px; fill: #ffffff; } }
+        #gb { type: group; transform: translate(0px, 30px);
+          > #b { type: rect; width: 6px; height: 6px; fill: #ffffff; } }
+        #c { type: rect; width: 50px; height: 50px; fill: #ff0000; mask: #a, #b; }`),
+    ),
+  );
+  loop.seek(0);
+  const mask = findEl(defs, (e) => e.tagName === "mask")!;
+  // Effective [tx, ty] of a shape: compose <g> transforms up to the <mask>.
+  const place = (w: string) => {
+    const el = findEl(
+      mask,
+      (e) => e.tagName === "rect" && e.getAttribute("width") === w,
+    )!;
+    let m = [1, 0, 0, 1, 0, 0];
+    for (let p = el.parentNode; p && p !== mask; p = p.parentNode) {
+      const t = p.getAttribute("transform");
+      if (!t) continue;
+      const [a, b, c, d, e, f] = t.slice(7, -1).split(",").map(Number);
+      // m = T_p · m
+      m = [
+        a * m[0] + c * m[1],
+        b * m[0] + d * m[1],
+        a * m[2] + c * m[3],
+        b * m[2] + d * m[3],
+        a * m[4] + c * m[5] + e,
+        b * m[4] + d * m[5] + f,
+      ];
+    }
+    return [m[4], m[5]];
+  };
+  expect(place("5")).toEqual([10, 0]);
+  expect(place("6")).toEqual([0, 30]);
+});

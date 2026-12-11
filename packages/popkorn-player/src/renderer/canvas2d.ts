@@ -5,7 +5,12 @@ import {
   computePathBounds,
 } from "../scene/path-parser.js";
 import { anchorX } from "../scene/shape-bounds.js";
-import type { BlendMode, MaskMode, TextAnchor } from "../scene/types.js";
+import type {
+  BlendMode,
+  FontStyle,
+  MaskMode,
+  TextAnchor,
+} from "../scene/types.js";
 import type { PaintBox } from "./gradient-geometry.js";
 import { ellipseBox, resolveGradient } from "./gradient-geometry.js";
 import type { ImageEntry } from "./images.js";
@@ -88,8 +93,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   // The CSS keyword is the globalCompositeOperation, except `normal` -> `source-over`.
   setBlendMode(mode: BlendMode): void {
     super.setBlendMode(mode);
-    this.ctx.globalCompositeOperation =
-      mode === "normal" ? "source-over" : (mode as GlobalCompositeOperation);
+    this.ctx.globalCompositeOperation = blendToGCO(mode);
   }
 
   drawRect(
@@ -140,13 +144,14 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     fontWeight: string,
     anchor: TextAnchor,
     letterSpacing = 0,
+    fontStyle: FontStyle = "normal",
   ): void {
     // A later-loading webfont re-shapes text with no state change, so don't store this capture.
     if (this.capturing && typeof document !== "undefined") {
       if (document.fonts && document.fonts.status !== "loaded")
         this.rasterIncomplete = true;
     }
-    this.ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+    this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
     this.ctx.textAlign =
       anchor === "middle" ? "center" : anchor === "end" ? "right" : "left";
     this.ctx.textBaseline = "alphabetic";
@@ -351,6 +356,27 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     this.blitRaster(buf, r, filter);
   }
 
+  // Content -> band buffer at full alpha, then one blit carrying the group's alpha and blend.
+  compositeGroup(
+    opacity: number,
+    blend: BlendMode,
+    drawContent: () => void,
+    region?: DeviceRect,
+  ): boolean {
+    const r = region ?? this.fullRegion();
+    if (r.width <= 0 || r.height <= 0) return true;
+    const buf = this.ensureOffscreen(this.maskDepth * 2, r.width, r.height);
+    if (!buf) return false;
+    this.maskDepth++;
+    try {
+      this.drawInto(buf, r, drawContent);
+    } finally {
+      this.maskDepth--;
+    }
+    this.blitRaster(buf, r, undefined, opacity, blendToGCO(blend));
+    return true;
+  }
+
   /** Composite into a dedicated raster and blit; reuse it while signature and region match. */
   cacheComposite(
     key: string,
@@ -433,11 +459,14 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     src: CanvasRenderingContext2D,
     r: DeviceRect,
     filter?: string,
+    alpha = 1,
+    gco: GlobalCompositeOperation = "source-over",
   ): void {
     const dst = this.ctx;
     dst.save();
     dst.setTransform(1, 0, 0, 1, 0, 0);
-    dst.globalAlpha = 1;
+    dst.globalAlpha = alpha;
+    dst.globalCompositeOperation = gco;
     if (filter !== undefined) dst.filter = filter;
     dst.drawImage(
       src.canvas,
@@ -627,6 +656,13 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     for (const stop of r.stops) grad.addColorStop(stop.offset, stop.color);
     return grad;
   }
+}
+
+/** CSS blend keyword -> globalCompositeOperation (`normal` = source-over, `plus-lighter` = lighter). */
+function blendToGCO(mode: BlendMode): GlobalCompositeOperation {
+  if (mode === "normal") return "source-over";
+  if (mode === "plus-lighter") return "lighter";
+  return mode as GlobalCompositeOperation;
 }
 
 /** Clip to a rect in the target's own pixels (transform already reset). */

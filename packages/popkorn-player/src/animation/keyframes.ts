@@ -71,18 +71,13 @@ export function interpolateKeyframes(
     // Easing belongs to this track's departing stop; synthesized edges use the default.
     let easing: TimingFunction | undefined;
 
-    if (progress <= first.offset) {
+    // Half-open [lo, hi) brackets: at a stop's exact offset that stop's value applies (CSS).
+    if (progress < first.offset) {
+      fromOffset = 0;
       toOffset = first.offset;
+      from = neutral;
       to = first.value as PropValue;
-      if (first.offset > 0) {
-        fromOffset = 0;
-        from = neutral;
-        easing = defaultEasing;
-      } else {
-        fromOffset = first.offset;
-        from = to;
-        easing = first.easing || defaultEasing;
-      }
+      easing = defaultEasing;
     } else if (progress >= last.offset) {
       fromOffset = last.offset;
       from = last.value as PropValue;
@@ -98,7 +93,7 @@ export function interpolateKeyframes(
       let lo = first;
       let hi = last;
       for (let i = 0; i < stops.length - 1; i++) {
-        if (progress >= stops[i].offset && progress <= stops[i + 1].offset) {
+        if (progress >= stops[i].offset && progress < stops[i + 1].offset) {
           lo = stops[i];
           hi = stops[i + 1];
           break;

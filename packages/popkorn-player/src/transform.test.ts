@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { hitTest } from "./runtime/hit-test.js";
 import { transformPoint } from "./scene/matrix.js";
 import { createSceneNode } from "./scene/node.js";
+import { buildMotionPath, parsePath } from "./scene/path-parser.js";
 import { computeLocalMatrix, computeWorldMatrix } from "./scene/transform.js";
 import type { SceneNode } from "./scene/types.js";
 
@@ -234,3 +235,58 @@ test.skipIf(!hasPath2D)(
     expect(hitTest(node, { x: 50, y: 50 })).toBe(node);
   },
 );
+
+// --- offset-path order (CSS Transforms 2: offset outside `transform`) -------
+
+test("offset-rotate:auto pivots an anchor-compensated node around its path anchor", () => {
+  // Lottie-style anchor (20,10): transform: translate(-20px,-10px), origin at the anchor.
+  const node = rect("r", 0, 0, 40, 20);
+  setTransform(node, { tx: -20, ty: -10 });
+  node.transform.transformOrigin = {
+    x: { value: 20, unit: "px" },
+    y: { value: 10, unit: "px" },
+  };
+  node.offsetPath = buildMotionPath(parsePath("M 100 100 L 100 200")); // tangent 90deg
+  node.offsetRotate = { auto: true, angle: 0 };
+  for (const d of [0, 0.25, 0.5, 1]) {
+    node.offsetDistance = d;
+    const m = computeLocalMatrix(node);
+    const anchor = transformPoint(m, 20, 10);
+    expect(anchor.x).toBeCloseTo(100, 6); // the anchor stays on the path
+    expect(anchor.y).toBeCloseTo(100 + 100 * d, 6);
+    // Art is turned by the tangent around that anchor: local +x maps to world +y.
+    const ahead = transformPoint(m, 30, 10);
+    expect(ahead.x).toBeCloseTo(100, 6);
+    expect(ahead.y).toBeCloseTo(anchor.y + 10, 6);
+  }
+});
+
+test("offset is the outermost transform: offset · translate · origin(rotate·scale)", () => {
+  const node = rect("r", 0, 0, 10, 10);
+  setTransform(node, { tx: 5, ty: 0, rotate: 90, sx: 2, sy: 2 });
+  node.offsetPath = buildMotionPath(parsePath("M 0 0 L 0 100"));
+  node.offsetDistance = 0.5;
+  node.offsetRotate = { auto: true, angle: 0 };
+  // Offset R(90) at (0,50), then T(5,0), R(90), S(2): local translate turns with the tangent.
+  const p = transformPoint(computeLocalMatrix(node), 0, 0);
+  expect(p.x).toBeCloseTo(0, 6);
+  expect(p.y).toBeCloseTo(55, 6);
+  const q = transformPoint(computeLocalMatrix(node), 1, 0);
+  // R(90)·R(90)·S(2) sends +x to -x scaled by 2.
+  expect(q.x).toBeCloseTo(-2, 6);
+  expect(q.y).toBeCloseTo(55, 6);
+});
+
+test("hit-test follows the offset-outermost matrix for an anchor-compensated node", () => {
+  const root = createSceneNode("root", "group");
+  const node = rect("r", 0, 0, 40, 20);
+  setTransform(node, { tx: -20, ty: -10 });
+  node.offsetPath = buildMotionPath(parsePath("M 100 100 L 100 200"));
+  node.offsetRotate = { auto: true, angle: 0 };
+  node.interactive = true;
+  node.parent = root;
+  root.children.push(node);
+  // Rotated 90deg about (100,100): the 40x20 box spans x [90,110], y [80,120].
+  expect(hitTest(root, { x: 95, y: 115 })).toBe(node);
+  expect(hitTest(root, { x: 115, y: 95 })).toBe(null);
+});

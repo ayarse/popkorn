@@ -73,6 +73,7 @@ import type {
   AnimatableValue,
   KeyframeData,
   KeyframeTrack,
+  MaskComposite,
   PropertyBinding,
   SceneNode,
   ShapeData,
@@ -83,9 +84,11 @@ import type {
 import {
   BLEND_MODES,
   FILL_RULES,
+  FONT_STYLES,
   STROKE_LINE_CAPS,
   STROKE_LINE_JOINS,
   TEXT_ANCHORS,
+  TEXT_TRANSFORMS,
   TRIM_MODES,
 } from "./types.js";
 import {
@@ -97,6 +100,7 @@ import {
   parseClipPath,
   parseFilter,
   parseMask,
+  parseMaskComposite,
   parseOffsetRotate,
   parsePaint,
 } from "./value-parsers.js";
@@ -190,6 +194,8 @@ const STATE_STRING_PROPERTIES = new Set([
   "content",
   "font-family",
   "font-weight",
+  "font-style",
+  "text-transform",
   "text-anchor",
   "text-align",
 ]);
@@ -199,6 +205,8 @@ const STRING_BINDABLE_PROPERTIES = new Set([
   "content",
   "font-family",
   "font-weight",
+  "font-style",
+  "text-transform",
   "text-anchor",
   "text-align",
   "fill-rule",
@@ -252,6 +260,7 @@ class SceneBuilder {
   private variablesMap: Map<string, Value> = new Map();
   // Authored `mask:` refs, resolved once the whole tree exists.
   private pendingMasks: PendingMask[] = [];
+  private maskComposites = new Map<SceneNode, MaskComposite[]>();
   // Document seed for random(), hashed lazily from the canonical serialization.
   private sheet: StyleSheet | null = null;
   private docSeed: number | null = null;
@@ -279,13 +288,15 @@ class SceneBuilder {
 
     if (this.usedRepeat) assertUniqueIds(root);
 
-    resolveMasks(root, this.pendingMasks);
+    resolveMasks(root, this.pendingMasks, this.maskComposites);
     this.pendingMasks = [];
+    this.maskComposites = new Map();
     unTrapMaskedContent(root);
 
     // Machine pointer-trigger targets must be interactive for the hit-tester.
     root.machines = stylesheet.machines;
     markPointerTargets(root, stylesheet.machines);
+    root.sceneDuration = stylesheet.canvas?.duration ?? null;
 
     return root;
   }
@@ -651,6 +662,22 @@ class SceneBuilder {
             : getStringValue(value) || "normal";
         }
         break;
+      // NOTE: `oblique` draws as italic (canvas fonts have no separate oblique axis here).
+      case "font-style": {
+        const style =
+          isKeywordValue(value) && value.value === "oblique"
+            ? "italic"
+            : oneOf(value, FONT_STYLES);
+        if (node.shapeData.type === "text" && style)
+          node.shapeData.fontStyle = style;
+        break;
+      }
+      case "text-transform": {
+        const tt = oneOf(value, TEXT_TRANSFORMS);
+        if (node.shapeData.type === "text" && tt)
+          node.shapeData.textTransform = tt;
+        break;
+      }
       case "text-anchor": {
         const anchor = oneOf(value, TEXT_ANCHORS);
         if (node.shapeData.type === "text" && anchor)
@@ -707,6 +734,10 @@ class SceneBuilder {
 
       case "mask":
         parseMask(node, value, this.pendingMasks);
+        break;
+
+      case "mask-composite":
+        this.maskComposites.set(node, parseMaskComposite(value));
         break;
 
       // Filter function list; the whole list animates via the registry.
@@ -1089,6 +1120,8 @@ function defaultShapeData(type: ShapeType): ShapeData {
         fontSize: 16,
         fontFamily: "sans-serif",
         fontWeight: "normal",
+        fontStyle: "normal",
+        textTransform: "none",
         anchor: "start",
         letterSpacing: 0,
         lineHeight: 0,

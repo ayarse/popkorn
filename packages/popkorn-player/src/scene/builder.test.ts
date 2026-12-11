@@ -10,7 +10,7 @@ import {
 import { VariableResolver } from "../runtime/variables.js";
 import { buildSceneGraph } from "./builder.js";
 import { resetNodeToBase } from "./node.js";
-import { getShapeBounds } from "./shape-bounds.js";
+import { applyTextTransform, getShapeBounds } from "./shape-bounds.js";
 import { extractTransform } from "./transform-values.js";
 import type {
   CircleData,
@@ -40,6 +40,8 @@ test("text: props mapped with defaults", () => {
     fontSize: 24,
     fontFamily: "sans-serif",
     fontWeight: "normal",
+    fontStyle: "normal",
+    textTransform: "none",
     anchor: "middle",
     letterSpacing: 0,
     lineHeight: 0,
@@ -66,6 +68,44 @@ test("text: font-family / numeric font-weight", () => {
   const sd = t.shapeData as TextData;
   expect(sd.fontFamily).toBe("Georgia");
   expect(sd.fontWeight).toBe("700");
+});
+
+test("text: font-style and text-transform map; oblique draws italic; junk ignored", () => {
+  const sd = (src: string) =>
+    build(`#t { type: text; content: "x"; ${src} }`).children[0]
+      .shapeData as TextData;
+  expect(sd("font-style: italic;").fontStyle).toBe("italic");
+  expect(sd("font-style: oblique;").fontStyle).toBe("italic");
+  expect(sd("font-style: wobbly;").fontStyle).toBe("normal");
+  expect(sd("text-transform: uppercase;").textTransform).toBe("uppercase");
+  expect(sd("text-transform: shout;").textTransform).toBe("none");
+});
+
+test("text: text-transform applies at measure time, content stays authored", () => {
+  const node = (tt: string) =>
+    build(
+      `#t { type: text; content: "don't stop-me now"; text-transform: ${tt}; }`,
+    ).children[0];
+  expect(applyTextTransform("don't stop-me now", "capitalize")).toBe(
+    "Don't Stop-Me Now",
+  );
+  expect(applyTextTransform("ÉCOLE", "lowercase")).toBe("école");
+  expect((node("uppercase").shapeData as TextData).content).toBe(
+    "don't stop-me now",
+  );
+});
+
+test("text: font-style and text-transform are state-overridable", () => {
+  const root = build(
+    '#t { type: text; content: "x"; &:hover { font-style: italic; text-transform: uppercase; } }',
+  );
+  const t = root.children[0];
+  applyStateStyles(t, t.hoverStyles!);
+  const sd = t.shapeData as TextData;
+  expect(sd.fontStyle).toBe("italic");
+  expect(sd.textTransform).toBe("uppercase");
+  resetNodeToBase(t);
+  expect((t.shapeData as TextData).fontStyle).toBe("normal");
 });
 
 test("text: comma font-family stack is preserved (not dropped to empty)", () => {
@@ -1607,4 +1647,26 @@ test("transform-origin: keyword/length/% combos", () => {
       .transform.transformOrigin;
     expect(`${o.x.value}${o.x.unit} ${o.y.value}${o.y.unit}`).toBe(want);
   }
+});
+
+test("mask: a comma list builds layers top-first; mask-composite cycles per CSS", () => {
+  const root = buildSceneGraph(
+    parse(`#a { type: rect; } #b { type: rect; } #c { type: rect; }
+      #m { type: rect; mask-composite: subtract, intersect; mask: #a, #b luminance-invert, #c alpha-invert; }`),
+  );
+  const m = root.children.find((n) => n.id === "m")!;
+  expect(m.maskLayers.map((l) => [l.source.id, l.mode, l.composite])).toEqual([
+    ["a", "alpha", "subtract"],
+    ["b", "luminance-invert", "intersect"],
+    ["c", "alpha-invert", "subtract"],
+  ]);
+  expect(m.mask).toBe(m.maskLayers[0]);
+  expect(root.children.filter((n) => n.isMaskSource).length).toBe(3);
+  // A single-layer mask defaults to add (irrelevant with nothing below).
+  const one = buildSceneGraph(
+    parse("#a { type: rect; } #m { type: rect; mask: #a luminance; }"),
+  );
+  expect(one.children[1].maskLayers.map((l) => [l.mode, l.composite])).toEqual([
+    ["luminance", "add"],
+  ]);
 });

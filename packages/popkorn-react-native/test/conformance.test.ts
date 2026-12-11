@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { registerConformance, LUMA_COEFFICIENTS } from '@popkorn/player';
-import type { ClipObs, ConformanceHarness, ConformanceTrace, PaintObs, MaskObs, NormGradient } from '@popkorn/player';
+import type { ClipObs, ConformanceHarness, ConformanceTrace, GroupObs, PaintObs, MaskObs, NormGradient, TextObs } from '@popkorn/player';
 import type { MaskMode } from '@popkorn/player';
 import { SkiaRenderer } from '../src/skia-renderer';
 
@@ -23,9 +23,9 @@ const SK_BLEND_TO_CSS: Record<number, string> = {
   24: 'multiply', 14: 'screen', 15: 'overlay', 16: 'darken', 17: 'lighten',
   18: 'color-dodge', 19: 'color-burn', 20: 'hard-light', 21: 'soft-light',
   22: 'difference', 23: 'exclusion', 25: 'hue', 26: 'saturation', 27: 'color',
-  28: 'luminosity',
+  28: 'luminosity', 12: 'plus-lighter',
 };
-interface LayerRecord { op: 'saveLayer'; blend?: number; filter?: unknown }
+interface LayerRecord { op: 'saveLayer'; blend?: number; filter?: unknown; alpha?: number }
 
 const SkBlend = { DstIn: 6, DstOut: 8 } as const;
 
@@ -34,6 +34,7 @@ function mockSkia() {
   const layers: LayerRecord[] = [];
   const clips: ClipObs[] = [];
   const lines: number[][] = [];
+  const texts: TextObs[] = [];
 
   const makePaint = () => {
     const p: any = {};
@@ -43,13 +44,13 @@ function mockSkia() {
     p.setStrokeCap = () => p;
     p.setStrokeJoin = () => p;
     p.setStrokeMiter = () => p;
-    p.setAlphaf = () => p;
+    p.setAlphaf = (a: number) => { p.__alpha = a; return p; };
     p.setColor = (c: SkColorMock) => { p.__colorCss = c?.__css; return p; };
     p.setShader = (s: NormGradient) => { p.__shader = s; return p; };
     p.setPathEffect = (e: any) => { p.__dash = e?.__dash; p.__dashOffset = e?.__dashOffset; return p; };
     p.setBlendMode = (b: number) => { p.__blend = b; return p; };
     p.setColorFilter = (f: unknown) => { p.__filter = f; return p; };
-    p.reset = () => { p.__style = undefined; p.__colorCss = undefined; p.__shader = undefined; p.__dash = undefined; p.__dashOffset = undefined; p.__blend = undefined; p.__filter = undefined; return p; };
+    p.reset = () => { p.__style = undefined; p.__colorCss = undefined; p.__shader = undefined; p.__dash = undefined; p.__dashOffset = undefined; p.__blend = undefined; p.__filter = undefined; p.__alpha = undefined; return p; };
     return p;
   };
 
@@ -68,13 +69,13 @@ function mockSkia() {
     save: () => {}, restore: () => {}, concat: () => {},
     clipRect: (rect: { x: number; y: number; w: number; h: number }) => clips.push({ type: 'rect', x: rect.x, y: rect.y, width: rect.w, height: rect.h }),
     clipPath: () => clips.push({ type: 'path' }),
-    saveLayer: (p: any) => layers.push({ op: 'saveLayer', blend: p?.__blend, filter: p?.__filter }),
+    saveLayer: (p: any) => layers.push({ op: 'saveLayer', blend: p?.__blend, filter: p?.__filter, alpha: p?.__alpha }),
     drawRect: (_r: unknown, p: any) => record('drawRect', p),
     drawRRect: (_r: unknown, p: any) => record('drawRRect', p),
     drawOval: (_r: unknown, p: any) => record('drawOval', p),
     drawCircle: (_x: number, _y: number, _r: number, p: any) => record('drawCircle', p),
     drawPath: (_path: unknown, p: any) => record('drawPath', p),
-    drawText: (_t: string, _x: number, _y: number, p: any) => record('drawText', p),
+    drawText: (t: string, _x: number, _y: number, p: any, font: any) => { texts.push({ text: t, italic: font?.__italic === true }); record('drawText', p); },
     drawImageRect: (_img: unknown, _src: unknown, _dest: unknown, _p: any) => draws.push({ op: 'drawImageRect' }),
   };
 
@@ -102,8 +103,8 @@ function mockSkia() {
     ColorFilter: { MakeMatrix: (matrix: number[]) => ({ __matrix: matrix }) },
     // A system font manager + font whose measureText reports a fixed advance,
     // so anchor placement and gradient-box geometry are observable in tests.
-    FontMgr: { System: () => ({ matchFamilyStyle: (_n: string, _s: unknown) => ({ __typeface: true }) }) },
-    Font: (_typeface: unknown, size: number) => ({ __size: size, measureText: (t: string) => ({ width: t.length * size * 0.5 }) }),
+    FontMgr: { System: () => ({ matchFamilyStyle: (_n: string, s: { slant: number }) => ({ __typeface: true, __italic: s.slant === 1 }) }) },
+    Font: (typeface: any, size: number) => ({ __size: size, __italic: typeface?.__italic === true, measureText: (t: string) => ({ width: t.length * size * 0.5 }) }),
     Data: {
       fromBase64: (b64: string) => ({ __b64: b64 }),
       fromURI: (uri: string) => Promise.resolve({ __uri: uri }),
@@ -111,7 +112,7 @@ function mockSkia() {
     Image: { MakeImageFromEncoded: (_data: unknown) => ({ width: () => 4, height: () => 4 }) },
   };
 
-  return { Skia, canvas, draws, layers, clips, lines };
+  return { Skia, canvas, draws, layers, clips, lines, texts };
 }
 
 function skiaMode(blend: number, hasFilter: boolean): MaskMode {
@@ -120,7 +121,7 @@ function skiaMode(blend: number, hasFilter: boolean): MaskMode {
   return invert ? 'alpha-invert' : 'alpha';
 }
 
-function skiaTrace(draws: DrawRecord[], layers: LayerRecord[], clips: ClipObs[], lines: number[][], width: number, height: number): ConformanceTrace {
+function skiaTrace(draws: DrawRecord[], layers: LayerRecord[], clips: ClipObs[], lines: number[][], texts: TextObs[], width: number, height: number): ConformanceTrace {
   const paints: PaintObs[] = draws.map((d) => {
     const kind = d.style === 1 ? 'stroke' : 'fill';
     const base: PaintObs = d.shader ? { kind, gradient: d.shader } : { kind, color: d.colorCss };
@@ -130,22 +131,27 @@ function skiaTrace(draws: DrawRecord[], layers: LayerRecord[], clips: ClipObs[],
     return base;
   });
   // The mask-carrying layer is the one whose paint set a blend mode.
-  const masks: MaskObs[] = layers.filter((l) => l.blend !== undefined).map((l) => ({ mode: skiaMode(l.blend!, l.filter != null) }));
+  const masks: MaskObs[] = layers.filter((l) => l.blend === SkBlend.DstIn || l.blend === SkBlend.DstOut).map((l) => ({ mode: skiaMode(l.blend!, l.filter != null) }));
+  // A group layer is the one whose paint carries an alpha.
+  const groups: GroupObs[] = layers.filter((l) => l.alpha !== undefined).map((l) => {
+    const blend = l.blend !== undefined ? SK_BLEND_TO_CSS[l.blend] : undefined;
+    return blend ? { opacity: l.alpha!, blend: blend as GroupObs['blend'] } : { opacity: l.alpha! };
+  });
   // Skia realizes no CSS filter (the pinned no-filter divergence), so a
   // composite never contributes a filter string.
-  return { paints, masks, clips, filters: [], lines, width, height };
+  return { paints, masks, clips, filters: [], groups, texts, lines, width, height };
 }
 
 const skiaHarness: ConformanceHarness = {
   backend: 'skia',
   run(ops) {
-    const { Skia, canvas, draws, layers, clips, lines } = mockSkia();
+    const { Skia, canvas, draws, layers, clips, lines, texts } = mockSkia();
     const r = new SkiaRenderer(Skia, { width: 20, height: 20 });
     r.setCanvas(canvas);
     r.beginFrame();
     ops(r);
     r.endFrame();
-    return skiaTrace(draws, layers, clips, lines, r.getWidth(), r.getHeight());
+    return skiaTrace(draws, layers, clips, lines, texts, r.getWidth(), r.getHeight());
   },
 };
 

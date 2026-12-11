@@ -6,16 +6,19 @@ import { Canvas2DRenderer } from "./canvas2d.js";
 // Canvas globalCompositeOperation -> CSS blend keyword (source-over == normal,
 // recorded as undefined). Every other gCO value IS the CSS mix-blend-mode name.
 function gcoToBlend(gco: string): BlendMode | undefined {
-  return !gco || gco === "source-over" ? undefined : (gco as BlendMode);
+  if (!gco || gco === "source-over") return undefined;
+  return gco === "lighter" ? "plus-lighter" : (gco as BlendMode);
 }
 
 import type {
   ClipObs,
   ConformanceHarness,
   ConformanceTrace,
+  GroupObs,
   MaskObs,
   NormGradient,
   PaintObs,
+  TextObs,
 } from "./conformance.js";
 import { registerConformance } from "./conformance.js";
 import { resolveGradient } from "./gradient-geometry.js";
@@ -43,7 +46,9 @@ type CanvasEvent =
       dstIndex: string | number;
       gco: string;
       filter: string;
+      alpha: number;
     }
+  | { type: "text"; index: string | number; obs: TextObs }
   | { type: "luma"; index: number }
   | { type: "line"; index: string | number; pt: number[] };
 
@@ -96,6 +101,8 @@ function recCtx(
   log: CanvasEvent[],
 ): any {
   let dash: number[] = [];
+  // save/restore stack for the composite state blits set and must not leak.
+  const stack: [number, string, string][] = [];
   const ctx: any = {
     canvas: { width, height, __index: index },
     fillStyle: "#000000",
@@ -128,8 +135,14 @@ function recCtx(
       if (path && path.__clip)
         log.push({ type: "clip", index, obs: path.__clip });
     },
-    save() {},
-    restore() {},
+    save() {
+      stack.push([ctx.globalAlpha, ctx.globalCompositeOperation, ctx.filter]);
+    },
+    restore() {
+      const top = stack.pop();
+      if (top)
+        [ctx.globalAlpha, ctx.globalCompositeOperation, ctx.filter] = top;
+    },
     setTransform() {},
     transform() {},
     clearRect() {},
@@ -221,7 +234,13 @@ function recCtx(
       if (blend) obs.blend = blend;
       log.push({ type: "paint", index, obs });
     },
-    fillText() {},
+    fillText(text: string) {
+      log.push({
+        type: "text",
+        index,
+        obs: { text, italic: String(ctx.font).startsWith("italic") },
+      });
+    },
     strokeText() {},
     drawImage(src: any) {
       if (src && typeof src.__index === "number") {
@@ -231,6 +250,7 @@ function recCtx(
           dstIndex: index,
           gco: ctx.globalCompositeOperation,
           filter: ctx.filter,
+          alpha: ctx.globalAlpha,
         });
       }
     },
@@ -282,7 +302,24 @@ function canvasTrace(
         e.type === "line" && e.index === "main",
     )
     .map((e) => e.pt);
-  return { paints, masks, clips, filters, lines, width, height };
+  // A group composite is the one blit carrying alpha or a blend (mask/filter blits land at 1, source-over).
+  const groups: GroupObs[] = log
+    .filter(
+      (e): e is Extract<CanvasEvent, { type: "blit" }> =>
+        e.type === "blit" &&
+        !e.gco.startsWith("destination") &&
+        (e.alpha !== 1 || e.gco !== "source-over"),
+    )
+    .map((e) => {
+      const blend = gcoToBlend(e.gco);
+      return blend ? { opacity: e.alpha, blend } : { opacity: e.alpha };
+    });
+  const texts = log
+    .filter(
+      (e): e is Extract<CanvasEvent, { type: "text" }> => e.type === "text",
+    )
+    .map((e) => e.obs);
+  return { paints, masks, clips, filters, groups, texts, lines, width, height };
 }
 
 function canvasMode(luma: boolean, invert: boolean): MaskMode {
@@ -537,11 +574,36 @@ function svgTrace(svg: FakeElement, r: SVGRenderer): ConformanceTrace {
   const lines = findAll(rootG, (e) => e.tagName === "path").flatMap((e) =>
     svgLineEnds(e.getAttribute("d") ?? ""),
   );
+  // A group composite is a <g> carrying opacity or mix-blend-mode.
+  const groups: GroupObs[] = findAll(
+    rootG,
+    (e) =>
+      e.tagName === "g" &&
+      (e.getAttribute("opacity") !== null ||
+        (e.getAttribute("style") ?? "").includes("mix-blend-mode:")),
+  ).map((e) => {
+    const style = e.getAttribute("style") ?? "";
+    const opacity = Number(e.getAttribute("opacity") ?? "1");
+    return style.includes("mix-blend-mode:")
+      ? {
+          opacity,
+          blend: style.split("mix-blend-mode:")[1].trim() as BlendMode,
+        }
+      : { opacity };
+  });
+  const texts: TextObs[] = findAll(rootG, (e) => e.tagName === "text").map(
+    (e) => ({
+      text: e.textContent,
+      italic: e.getAttribute("font-style") === "italic",
+    }),
+  );
   return {
     paints,
     masks,
     clips,
     filters,
+    groups,
+    texts,
     lines,
     width: r.getWidth(),
     height: r.getHeight(),

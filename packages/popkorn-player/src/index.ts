@@ -19,9 +19,11 @@ export type {
   ClipObs,
   ConformanceHarness,
   ConformanceTrace,
+  GroupObs,
   MaskObs,
   NormGradient,
   PaintObs,
+  TextObs,
 } from "./renderer/conformance.js";
 export {
   CONFORMANCE_CASES,
@@ -95,6 +97,8 @@ export {
   resolveTransformOrigin,
 } from "./scene/transform.js";
 export type {
+  BlendMode,
+  FontStyle,
   MaskMode,
   SceneNode,
   ShapeData,

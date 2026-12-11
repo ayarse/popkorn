@@ -214,6 +214,10 @@ function rootBlock(
       decls.push(decl("background", { type: "color", value: cfg.background }));
     if (cfg.overflow !== undefined)
       decls.push(decl("overflow", { type: "keyword", value: cfg.overflow }));
+    if (cfg.duration !== undefined)
+      decls.push(
+        decl("duration", { type: "length", value: cfg.duration, unit: "ms" }),
+      );
   }
   for (const v of vars) decls.push(decl(v.name, v.value));
   return block(":root", { declarations: decls, children: [] }, min, 0);

@@ -130,6 +130,9 @@ export function sceneExportLength(
 ): ExportLength | null {
   const nominal = computeSceneDuration(root);
   const machine = sceneIsUnbounded(root);
+  // An authored `:root { duration }` is the clip length, whatever the animations do.
+  if (!machine && root.sceneDuration !== null)
+    return { fixed: true, ms: root.sceneDuration };
   if (nominal <= 0) {
     if (subtreeReadsTime(root, variables))
       return { fixed: false, suggestedMs: DEFAULT_TIME_EXPORT_MS };

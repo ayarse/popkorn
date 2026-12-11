@@ -3,10 +3,13 @@
 import type { MachineRule } from "@popkorn/parser";
 import { createSceneNode, snapshotNode } from "./node.js";
 import { idMatches } from "./rule-expand.js";
-import type { MaskMode, SceneNode } from "./types.js";
+import type { MaskComposite, MaskMode, SceneNode } from "./types.js";
 
-// An authored `mask:` ref, resolved once the whole tree exists.
-export type PendingMask = { node: SceneNode; sourceId: string; mode: MaskMode };
+// An authored `mask:` layer list, resolved once the whole tree exists.
+export type PendingMask = {
+  node: SceneNode;
+  layers: { sourceId: string; mode: MaskMode }[];
+};
 
 // Flag `on <pointer>(#id)` targets interactive; matches namespaced tails.
 export function markPointerTargets(
@@ -35,10 +38,11 @@ export function markPointerTargets(
   visit(root);
 }
 
-// Resolve `mask:` refs by id; the source then paints only as a mask.
+// Resolve `mask:` refs by id; sources then paint only as masks. `composites` cycles per CSS.
 export function resolveMasks(
   root: SceneNode,
   pendingMasks: PendingMask[],
+  composites: ReadonlyMap<SceneNode, MaskComposite[]> = new Map(),
 ): void {
   if (pendingMasks.length === 0) return;
   const byId = new Map<string, SceneNode>();
@@ -48,15 +52,20 @@ export function resolveMasks(
   };
   index(root);
 
-  for (const { node, sourceId, mode } of pendingMasks) {
-    const source = byId.get(sourceId);
-    if (!source) {
-      throw new Error(
-        `mask on '${node.id}' references unknown node '#${sourceId}'`,
-      );
-    }
-    node.mask = { source, mode };
-    source.isMaskSource = true;
+  for (const { node, layers } of pendingMasks) {
+    const ops = composites.get(node);
+    node.maskLayers = layers.map(({ sourceId, mode }, i) => {
+      const source = byId.get(sourceId);
+      if (!source) {
+        throw new Error(
+          `mask on '${node.id}' references unknown node '#${sourceId}'`,
+        );
+      }
+      source.isMaskSource = true;
+      const composite = ops && ops.length > 0 ? ops[i % ops.length] : "add";
+      return { source, mode, composite };
+    });
+    node.mask = node.maskLayers[0];
   }
 }
 
@@ -65,15 +74,15 @@ export function unTrapMaskedContent(root: SceneNode): void {
   const sources: SceneNode[] = [];
   const collect = (n: SceneNode) => {
     // A source S traps content when a direct child of S is masked by S.
-    if (n.isMaskSource && n.children.some((c) => c.mask?.source === n))
+    if (n.isMaskSource && n.children.some((c) => maskedBy(c, n)))
       sources.push(n);
     n.children.forEach(collect);
   };
   collect(root);
 
   for (const s of sources) {
-    const content = s.children.filter((c) => c.mask?.source === s);
-    const own = s.children.filter((c) => c.mask?.source !== s); // S's own matte shapes
+    const content = s.children.filter((c) => maskedBy(c, s));
+    const own = s.children.filter((c) => !maskedBy(c, s)); // S's own matte shapes
 
     const matte = createSceneNode(`${s.id}-matte`, "group");
     matte.parent = s;
@@ -89,12 +98,17 @@ export function unTrapMaskedContent(root: SceneNode): void {
   }
 }
 
+function maskedBy(node: SceneNode, source: SceneNode): boolean {
+  return node.maskLayers.some((l) => l.source === source);
+}
+
 function repointMaskSource(
   node: SceneNode,
   from: SceneNode,
   to: SceneNode,
 ): void {
-  if (node.mask?.source === from) node.mask.source = to;
+  for (const layer of node.maskLayers)
+    if (layer.source === from) layer.source = to;
   node.children.forEach((c) => {
     repointMaskSource(c, from, to);
   });

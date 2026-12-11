@@ -6,6 +6,9 @@ import {
   AnimationScheduler,
   buildSceneGraph,
   computeLocalMatrix,
+  computeSceneDuration,
+  type Renderer,
+  RenderLoop,
   type SceneNode,
 } from "@popkorn/player";
 import { childrenInPaintOrder } from "../../popkorn-player/src/scene/node.js";
@@ -766,9 +769,7 @@ test("animated stroke opacity drives a keyframed rgba() stroke channel", () => {
   expect(css).toContain("stroke: rgba(0, 0, 255, 0)"); // t=30, faded out
 });
 
-test("masks: any non-'n' mode clips (canvas parity), 'n' is a no-op, none block", () => {
-  // lottie-web's canvas renderer clips to the nonzero union of every mask whose
-  // mode isn't 'none', ignoring add/subtract/intersect/difference.
+test("masks: 'n' is a no-op and contributes no mask layer, none block", () => {
   const masks = [
     { mode: "f", pt: { a: 0, k: tri(0) } },
     { mode: "n", pt: { a: 0, k: tri(20) } },
@@ -781,8 +782,9 @@ test("masks: any non-'n' mode clips (canvas parity), 'n' is a no-op, none block"
     ),
   );
   expect(c.blocked.size).toBe(0);
-  // one clip path (the 'f' mask); the 'n' mask contributes nothing.
-  expect((css.match(/clip-path:\s*path\(/g) || []).length).toBe(1);
+  // one mask layer (the 'f' mask); the 'n' mask contributes nothing.
+  expect(css).toContain("mask: #m-mask-1;");
+  expect(css).not.toContain("#m-mask-2");
 });
 
 test("animated mask (legacy, no `a` flag) drives a keyframed clip-path", () => {
@@ -1681,13 +1683,13 @@ test("a segment straddling comp ip keeps its value and easing (st/ip before 0)",
   }
 });
 
-test("a segment straddling comp op keeps its value and easing up to op", () => {
+test("a segment straddling comp op keeps its whole segment and easing", () => {
   const kfs = [
     { t: 10, s: [0, 0], o: { x: 0.7, y: 0 }, i: { x: 0.3, y: 1 } },
     { t: 40, s: [90, 0] },
   ];
   const css = new Converter().convert(posComp(kfs, 0, 20));
-  expect(firstAnimDuration(css)).toBeCloseTo(10 / 30, 2);
+  expect(firstAnimDuration(css)).toBeCloseTo(30 / 30, 2);
   for (const f of [12, 15, 18, 20]) {
     const want = 90 * lottieEase([0.7, 0, 0.3, 1], (f - 10) / 30);
     expect(Math.abs(xAt(css, "m", f) - want)).toBeLessThan(0.5);
@@ -1718,13 +1720,15 @@ test("a segment crossing comp ip keeps its source keyframes and easing via a neg
   }
 });
 
-test("a segment spanning both comp bounds starts via delay and is cut at op", () => {
+test("a segment spanning both comp bounds starts via delay and runs whole past op", () => {
   const kfs = [
     { t: -10, s: [0, 0], o: { x: 0.7, y: 0 }, i: { x: 0.3, y: 1 } },
     { t: 40, s: [100, 0] },
   ];
   const css = new Converter().convert(posComp(kfs, 0, 20));
-  expect(css).toMatch(/animation: m-k 1s cubic-bezier\([^)]*\) 1 -0\.333s/);
+  expect(css).toMatch(
+    /animation: m-k 1\.666s cubic-bezier\(0\.7, 0, 0\.3, 1\) 1 -0\.333s/,
+  );
   for (const f of [0, 10, 20]) {
     const want = 100 * lottieEase([0.7, 0, 0.3, 1], (f + 10) / 50);
     expect(Math.abs(xAt(css, "m", f) - want)).toBeLessThan(0.5);
@@ -1926,4 +1930,1277 @@ test("layer windows and time-offset floor to the ms, never past their frame", ()
   expect(css).toContain("visible-from: 1.066s");
   expect(css).toContain("visible-until: 1.766s");
   expect(css).toContain("time-offset: 1.066s");
+});
+
+// --- audit fixes ---------------------------------------------------------
+
+const KS0 = {
+  r: { a: 0, k: 0 },
+  p: { a: 0, k: [50, 50] },
+  a: { a: 0, k: [0, 0] },
+  s: { a: 0, k: [100, 100] },
+  o: { a: 0, k: 100 },
+};
+const RECT = (x = 0, w = 40, extra: any = {}) => ({
+  ty: "rc",
+  p: { a: 0, k: [x, 0] },
+  s: { a: 0, k: [w, w] },
+  r: { a: 0, k: 0 },
+  ...extra,
+});
+const FILL = (c = [1, 0, 0]) => ({
+  ty: "fl",
+  c: { a: 0, k: c },
+  o: { a: 0, k: 100 },
+});
+const STROKE = (c = [0, 0, 1], w: any = { a: 0, k: 4 }, extra: any = {}) => ({
+  ty: "st",
+  c: { a: 0, k: c },
+  o: { a: 0, k: 100 },
+  w,
+  ...extra,
+});
+const ANIM = (a: number, b: number, t0 = 0, t1 = 30) => ({
+  a: 1,
+  k: [
+    { t: t0, s: [a], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } },
+    { t: t1, s: [b] },
+  ],
+});
+const shapeDoc = (shapes: any[], layer: any = {}, doc: any = {}) => ({
+  v: "5",
+  fr: 30,
+  ip: 0,
+  op: 30,
+  w: 100,
+  h: 100,
+  layers: [
+    { ty: 4, nm: "L", ind: 1, ip: 0, op: 30, st: 0, ks: KS0, shapes, ...layer },
+  ],
+  ...doc,
+});
+const convert = (doc: any) => {
+  const c = new Converter();
+  const css = c.convert(doc);
+  return { css, warnings: c.warnings, blocked: [...c.blocked] };
+};
+
+/** The scene after a full RenderLoop walk at `ms` (time scoping, windows applied). */
+function sceneAt(css: string, ms: number): SceneNode {
+  const ast = parse(css);
+  const renderer = new Proxy({} as Renderer, {
+    get: (t, k) =>
+      k === "getWidth" || k === "getHeight" ? () => 100 : () => {},
+  });
+  const loop = new RenderLoop(renderer, new AnimationScheduler());
+  loop.setScene(buildSceneGraph(ast));
+  loop.setSceneSize(100, 100);
+  loop.setLoop(false);
+  loop.seek(ms);
+  return loop.getScene()!;
+}
+const findNode = (n: SceneNode, id: string): SceneNode | undefined =>
+  n.id === id ? n : n.children.map((c) => findNode(c, id)).find(Boolean);
+
+test("gradient fill opacity folds into stop alpha, static and animated", () => {
+  const g = (o: any) => ({
+    ty: "gf",
+    t: 1,
+    o,
+    s: { a: 0, k: [0, 0] },
+    e: { a: 0, k: [10, 0] },
+    g: { p: 2, k: { a: 0, k: [0, 1, 0, 0, 1, 0, 0, 1] } },
+  });
+  const stat = convert(shapeDoc([RECT(), g({ a: 0, k: 50 })])).css;
+  expect(stat).toContain("rgba(255, 0, 0, 0.5) 0%, rgba(0, 0, 255, 0.5) 100%");
+  const anim = convert(shapeDoc([RECT(), g(ANIM(100, 0))])).css;
+  expect(anim).toMatch(/0% \{ fill: linear-gradient\([^}]*#ff0000 0%/);
+  expect(anim).toMatch(
+    /100% \{ fill: linear-gradient\([^}]*rgba\(255, 0, 0, 0\) 0%/,
+  );
+});
+
+test("gradient fill rule r:2 emits evenodd", () => {
+  const css = convert(
+    shapeDoc([
+      RECT(),
+      {
+        ty: "gf",
+        t: 1,
+        r: 2,
+        o: { a: 0, k: 100 },
+        s: { a: 0, k: [0, 0] },
+        e: { a: 0, k: [10, 0] },
+        g: { p: 2, k: { a: 0, k: [0, 1, 0, 0, 1, 0, 0, 1] } },
+      },
+    ]),
+  ).css;
+  expect(css).toContain("fill-rule: evenodd");
+});
+
+test("animated stroke width (st and gs) emits a stroke-width channel", () => {
+  const css = convert(shapeDoc([RECT(), STROKE([0, 0, 1], ANIM(2, 10))])).css;
+  expect(css).toMatch(/0% \{ stroke-width: 2px; \}/);
+  expect(css).toMatch(/100% \{ stroke-width: 10px; \}/);
+  const gs = convert(
+    shapeDoc([
+      RECT(),
+      {
+        ty: "gs",
+        t: 1,
+        o: { a: 0, k: 100 },
+        w: ANIM(1, 6),
+        s: { a: 0, k: [0, 0] },
+        e: { a: 0, k: [10, 0] },
+        g: { p: 2, k: { a: 0, k: [0, 1, 0, 0, 1, 0, 0, 1] } },
+      },
+    ]),
+  ).css;
+  expect(gs).toMatch(/100% \{ stroke-width: 6px; \}/);
+});
+
+test("absent lc/lj default to round caps and joins (st and gs)", () => {
+  const css = convert(shapeDoc([RECT(), STROKE()])).css;
+  expect(css).toContain("stroke-linecap: round");
+  expect(css).toContain("stroke-linejoin: round");
+  const butt = convert(
+    shapeDoc([RECT(), STROKE(undefined, undefined, { lc: 1, lj: 1 })]),
+  ).css;
+  expect(butt).not.toContain("stroke-linecap");
+  expect(butt).not.toContain("stroke-linejoin");
+});
+
+test("a fill listed before its stroke paints over it (paint-order: stroke)", () => {
+  expect(convert(shapeDoc([RECT(), FILL(), STROKE()])).css).toContain(
+    "paint-order: stroke",
+  );
+  expect(convert(shapeDoc([RECT(), STROKE(), FILL()])).css).not.toContain(
+    "paint-order",
+  );
+});
+
+test("two strokes in one group emit two nodes, the first stroke on top", () => {
+  const css = convert(
+    shapeDoc([RECT(), STROKE([0, 0, 1]), STROKE([0, 1, 0], { a: 0, k: 8 })]),
+  ).css;
+  const blue = css.indexOf("stroke: #0000ff"),
+    green = css.indexOf("stroke: #00ff00");
+  expect(blue).toBeGreaterThan(0);
+  expect(green).toBeGreaterThan(0);
+  expect(green).toBeLessThan(blue);
+});
+
+test("a style paints only the shapes before it in its scope", () => {
+  const css = convert(
+    shapeDoc([RECT(-20, 20), FILL(), RECT(20, 20, { nm: "after" })]),
+  ).css;
+  const after = css.slice(css.indexOf("#L-after"));
+  expect(after.slice(0, after.indexOf("}"))).toContain("fill: none");
+  expect(css).toContain("fill: #ff0000");
+  // A group before the fill inherits it; one after does not.
+  const g = (nm: string) => ({
+    ty: "gr",
+    nm,
+    it: [RECT(), { ...IDENTITY_TR }],
+  });
+  const gcss = convert(shapeDoc([g("pre"), FILL(), g("post")])).css;
+  const block = (id: string) => {
+    const s = gcss.slice(gcss.indexOf(`#L-${id} {`));
+    return s.slice(0, s.indexOf("}"));
+  };
+  expect(block("pre")).toContain("fill: #ff0000");
+  expect(block("post")).toContain("fill: none");
+});
+
+test("a hidden layer paints nothing but still parents and mattes", () => {
+  const layer = (ind: number, nm: string, extra: any = {}) => ({
+    ty: 4,
+    nm,
+    ind,
+    ip: 0,
+    op: 30,
+    st: 0,
+    ks: KS0,
+    shapes: [RECT(), FILL()],
+    ...extra,
+  });
+  const { css } = convert({
+    fr: 30,
+    ip: 0,
+    op: 30,
+    w: 100,
+    h: 100,
+    layers: [
+      layer(1, "child", { parent: 2 }),
+      layer(2, "hid", { hd: true }),
+      layer(3, "matte", { hd: true, td: 1 }),
+      layer(4, "content", { tt: 1 }),
+    ],
+  });
+  const hid = css.slice(css.indexOf("#hid {"));
+  expect(hid).toContain("transform: translate(50px, 50px)");
+  expect(hid).toContain("#child");
+  expect(css).not.toContain("#hid-s0");
+  expect(css).toContain("mask: #matte alpha");
+  expect(css).toContain("#matte-s0");
+});
+
+test("layer blend modes map to mix-blend-mode; Add is plus-lighter, Hard Mix warns", () => {
+  expect(convert(shapeDoc([RECT(), FILL()], { bm: 3 })).css).toContain(
+    "mix-blend-mode: overlay",
+  );
+  const add = convert(shapeDoc([RECT(), FILL()], { bm: 16 }));
+  expect(add.css).toContain("mix-blend-mode: plus-lighter");
+  expect(add.warnings).toEqual([]);
+  const mix = convert(shapeDoc([RECT(), FILL()], { bm: 17 }));
+  expect(mix.css).not.toContain("mix-blend-mode");
+  expect(mix.warnings.some((w) => w.includes("bm:17"))).toBe(true);
+});
+
+test("tt:0 is no matte: not blocked, and the layer above still paints", () => {
+  const layer = (ind: number, nm: string, extra: any = {}) => ({
+    ty: 4,
+    nm,
+    ind,
+    ip: 0,
+    op: 30,
+    st: 0,
+    ks: KS0,
+    shapes: [RECT(), FILL()],
+    ...extra,
+  });
+  const { css, blocked } = convert({
+    fr: 30,
+    ip: 0,
+    op: 30,
+    w: 100,
+    h: 100,
+    layers: [layer(1, "above"), layer(2, "below", { tt: 0 })],
+  });
+  expect(blocked).toEqual([]);
+  expect(css).not.toContain("mask:");
+  expect(css).toContain("#above-s0");
+});
+
+const rotLayer = (extra: any = {}, kfs = ANIM(0, 90, 60, 90)) => ({
+  ty: 4,
+  nm: "L",
+  ind: 1,
+  ip: 60,
+  op: 90,
+  st: 0,
+  ks: { ...KS0, r: kfs },
+  shapes: [RECT(), FILL()],
+  ...extra,
+});
+
+test("root ip != 0: windows, delays and timing share one clock", () => {
+  const css = convert({
+    fr: 30,
+    ip: 30,
+    op: 120,
+    w: 100,
+    h: 100,
+    layers: [rotLayer({ op: 80 })],
+  }).css;
+  // Root frame f is scene time (f - 30) / 30.
+  expect(findNode(sceneAt(css, 500), "L")!.hidden).toBe(true);
+  const at = (f: number) =>
+    findNode(sceneAt(css, ((f - 30) / 30) * 1000), "L")!;
+  expect(at(60).hidden).toBe(false);
+  expect(at(75).transform.rotate).toBeCloseTo(45, 1);
+  expect(at(79).hidden).toBe(false);
+  expect(at(81).hidden).toBe(true);
+});
+
+test("root ip != 0 inside a precomp: st, sr and time remap", () => {
+  const pc = (extra: any) => ({
+    fr: 30,
+    ip: 30,
+    op: 200,
+    w: 100,
+    h: 100,
+    assets: [
+      { id: "c", layers: [rotLayer({ ip: 10, op: 200 }, ANIM(0, 90, 0, 60))] },
+    ],
+    layers: [
+      {
+        ty: 0,
+        nm: "P",
+        ind: 2,
+        refId: "c",
+        ip: 0,
+        op: 200,
+        w: 100,
+        h: 100,
+        ks: {},
+        ...extra,
+      },
+    ],
+  });
+  const rotAt = (css: string, f: number) =>
+    findNode(sceneAt(css, ((f - 30) / 30) * 1000), "P-L")!;
+  // st 30: asset frame = root frame - 30.
+  const st = convert(pc({ st: 30 })).css;
+  expect(rotAt(st, 60).transform.rotate).toBeCloseTo(45, 1);
+  expect(rotAt(st, 39).hidden).toBe(true);
+  expect(rotAt(st, 41).hidden).toBe(false);
+  // sr 2: asset frame = (root frame - st) / 2.
+  const sr = convert(pc({ st: 0, sr: 2 })).css;
+  expect(rotAt(sr, 60).transform.rotate).toBeCloseTo(45, 1);
+  // tm: root frames 30..90 remap to asset seconds 0..2.
+  const tm = convert(pc({ st: 30, tm: ANIM(0, 2, 30, 90) })).css;
+  expect(rotAt(tm, 60).transform.rotate).toBeCloseTo(45, 1);
+});
+
+test("two keyframes at the same time jump instantly", () => {
+  const o = {
+    a: 1,
+    k: [
+      { t: 0, s: [100], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } },
+      { t: 15, s: [50], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } },
+      { t: 15, s: [0], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } },
+      { t: 30, s: [100] },
+    ],
+  };
+  const css = convert(shapeDoc([RECT(), FILL()], { ks: { ...KS0, o } })).css;
+  const opAt = (f: number) => {
+    const n = findNode(buildSceneGraph(parse(css)), "L")!;
+    new AnimationScheduler().sampleNode(n, (f / 30) * 1000);
+    return n.opacity;
+  };
+  expect(opAt(14.9)).toBeCloseTo(50.33 / 100, 2);
+  expect(opAt(15)).toBeCloseTo(0, 2);
+  expect(opAt(22.5)).toBeCloseTo(0.5, 2);
+});
+
+/** Signed shoelace area over the endpoints of the `k`-th subpath of a `d`. */
+function subpathArea(d: string, k: number): number {
+  const sub = d.split("M").filter(Boolean)[k];
+  const nums = sub.replace(/[A-Z]/g, " ").trim().split(/\s+/).map(Number);
+  const pts: number[][] = [[nums[0], nums[1]]];
+  const cmds = sub.trim().split(/(?=[LCZ])/);
+  for (const c of cmds.slice(1)) {
+    const v = c.slice(1).trim().split(/\s+/).map(Number);
+    if (v.length >= 2) pts.push(v.slice(-2));
+  }
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i],
+      [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return a / 2;
+}
+
+test("d:3 reverses rect and polystar winding in merged paths; absent d unchanged", () => {
+  const css = convert(
+    shapeDoc([RECT(0, 60), RECT(0, 20, { d: 3 }), FILL()]),
+  ).css;
+  const d = css.match(/d: '([^']+)'/)![1];
+  expect(Math.sign(subpathArea(d, 0))).toBe(-Math.sign(subpathArea(d, 1)));
+  const same = convert(shapeDoc([RECT(0, 60), RECT(0, 20), FILL()])).css;
+  const d2 = same.match(/d: '([^']+)'/)![1];
+  expect(Math.sign(subpathArea(d2, 0))).toBe(Math.sign(subpathArea(d2, 1)));
+  const star = (extra: any) => ({
+    ty: "sr",
+    sy: 2,
+    pt: { a: 0, k: 5 },
+    p: { a: 0, k: [0, 0] },
+    r: { a: 0, k: 20 },
+    or: { a: 0, k: 10 },
+    os: { a: 0, k: 0 },
+    ...extra,
+  });
+  const s = convert(shapeDoc([RECT(0, 60), star({ d: 3 }), FILL()])).css;
+  const ds = s.match(/d: '([^']+)'/)![1];
+  expect(Math.sign(subpathArea(ds, 0))).toBe(-Math.sign(subpathArea(ds, 1)));
+});
+
+test("group transform skew axis (sa) is honoured like a layer's", () => {
+  const sk = { sk: { a: 0, k: 30 }, sa: { a: 0, k: 45 } };
+  const layer = convert(
+    shapeDoc([RECT(), FILL()], { ks: { ...KS0, ...sk } }),
+  ).css;
+  const group = convert(
+    shapeDoc([
+      { ty: "gr", nm: "g", it: [RECT(), FILL(), { ...IDENTITY_TR, ...sk }] },
+    ]),
+  ).css;
+  const tf = (css: string, id: string) =>
+    css.slice(css.indexOf(`#${id} {`)).match(/transform: ([^;]+);/)![1];
+  expect(tf(group, "L-g").replace(/translate\([^)]*\) ?/, "")).toBe(
+    tf(layer, "L").replace(/translate\([^)]*\) ?/, ""),
+  );
+  expect(tf(group, "L-g")).toContain("skewX");
+});
+
+test("animated rect roundness drives rx/ry keyframes", () => {
+  const css = convert(shapeDoc([RECT(0, 40, { r: ANIM(0, 10) }), FILL()])).css;
+  expect(css).toMatch(/100% \{ rx: 10px; ry: 10px; \}/);
+});
+
+test("unsupported layer/text features warn instead of dropping silently", () => {
+  const w = (doc: any, re: RegExp) =>
+    expect(convert(doc).warnings.some((x) => re.test(x))).toBe(true);
+  const animP = {
+    ...KS0,
+    p: {
+      a: 1,
+      k: [
+        { t: 0, s: [0, 0] },
+        { t: 30, s: [50, 50] },
+      ],
+    },
+  };
+  const ao = convert(shapeDoc([RECT(), FILL()], { ao: 1, ks: animP }));
+  expect(ao.warnings).toEqual([]);
+  expect(ao.css).toContain("offset-rotate: auto");
+  const splitP = {
+    ...KS0,
+    p: { s: true, x: ANIM(0, 50, 0, 30), y: ANIM(0, 50, 0, 20) },
+  };
+  w(shapeDoc([RECT(), FILL()], { ao: 1, ks: splitP }), /auto-orient/);
+  expect(convert(shapeDoc([RECT(), FILL()], { ao: 1 })).warnings).toEqual([]);
+  w(shapeDoc([RECT(), FILL()], { sy: [{ ty: 1 }] }), /layer styles/);
+  w(
+    shapeDoc([RECT(), FILL()], {
+      ef: [
+        {
+          ty: 29,
+          ef: [
+            { nm: "Blurriness", v: { a: 0, k: 10 } },
+            { nm: "Blur Dimensions", v: { a: 0, k: 2 } },
+          ],
+        },
+      ],
+    }),
+    /one-axis Gaussian Blur/,
+  );
+  const fonts = {
+    list: [
+      { fName: "F", fFamily: "Arial", fStyle: "Bold Italic", fWeight: "" },
+    ],
+  };
+  const text = (s: any) =>
+    textComp({ s: 20, f: "F", t: "Hi", fc: [1, 0, 0], ...s }, {}, fonts);
+  const t1 = convert(text({ ca: 1, sz: [80, 40], ps: [0, 0], j: 3 }));
+  expect(t1.css).toContain('content: "HI"');
+  expect(t1.css).toContain("font-weight: 700");
+  expect(t1.css).toContain("font-style: italic");
+  for (const re of [/text box/, /justified/])
+    expect(t1.warnings.some((x) => re.test(x))).toBe(true);
+  expect(t1.warnings.some((x) => /italic/.test(x))).toBe(false);
+  w(text({ ca: 2 }), /small caps/);
+});
+
+test("comp length becomes :root duration, so windows and static tails loop at op", () => {
+  const win = (ind: number, nm: string, ip: number, op: number) => ({
+    ty: 4,
+    nm,
+    ind,
+    ip,
+    op,
+    st: 0,
+    ks: KS0,
+    shapes: [RECT(), FILL()],
+  });
+  const css = convert({
+    fr: 30,
+    ip: 0,
+    op: 60,
+    w: 100,
+    h: 100,
+    layers: [win(1, "a", 0, 30), win(2, "b", 30, 60)],
+  }).css;
+  expect(computeSceneDuration(buildSceneGraph(parse(css)))).toBe(2000);
+  // Looping playback wraps at op: 2.5s shows the [0, 30) layer again.
+  const renderer = new Proxy({} as Renderer, {
+    get: (t, k) =>
+      k === "getWidth" || k === "getHeight" ? () => 100 : () => {},
+  });
+  const loop = new RenderLoop(renderer, new AnimationScheduler());
+  loop.setScene(buildSceneGraph(parse(css)));
+  loop.setSceneSize(100, 100);
+  loop.setLoop(true);
+  loop.seek(2500);
+  expect(findNode(loop.getScene()!, "a")!.hidden).toBe(false);
+  expect(findNode(loop.getScene()!, "b")!.hidden).toBe(true);
+  for (const [file, frames] of [
+    ["Shapes.json", 386],
+    ["lottie-logo.json", 179],
+  ] as const) {
+    const doc = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../../../examples/lottie", file),
+        "utf8",
+      ),
+    );
+    const ms = computeSceneDuration(buildSceneGraph(parse(convert(doc).css)));
+    expect(Math.abs(ms - (frames / doc.fr) * 1000)).toBeLessThanOrEqual(1);
+  }
+});
+
+test("a segment crossing op keeps its whole curve, overshoot included", () => {
+  const bz = [0.3, 1.8, 0.7, 1];
+  const kfs = [
+    { t: 0, s: [0, 0], o: { x: bz[0], y: bz[1] }, i: { x: bz[2], y: bz[3] } },
+    { t: 60, s: [100, 0] },
+  ];
+  const css = new Converter().convert(posComp(kfs, 0, 30));
+  for (const f of [10, 20, 29])
+    expect(xAt(css, "m", f)).toBeCloseTo(100 * lottieEase(bz, f / 60), 1);
+});
+
+test("auto-orient follows the position path tangent and keeps the anchor on the path", () => {
+  const LIN = { o: { x: [0], y: [0] }, i: { x: [1], y: [1] } };
+  const curved = [
+    { t: 0, s: [10, 80], to: [30, -60], ti: [-20, 40], ...LIN },
+    { t: 15, s: [60, 20], to: [20, -40], ti: [0, -30], ...LIN },
+    { t: 30, s: [90, 70] },
+  ];
+  const straight = [
+    { t: 0, s: [10, 80], ...LIN },
+    { t: 15, s: [60, 20], ...LIN },
+    { t: 30, s: [90, 70] },
+  ];
+  const ctrl = (k: any[], j: number) => {
+    const a = k[j].s,
+      b = k[j + 1].s,
+      to = k[j].to ?? [0, 0],
+      ti = k[j].ti ?? [0, 0];
+    return [a, [a[0] + to[0], a[1] + to[1]], [b[0] + ti[0], b[1] + ti[1]], b];
+  };
+  const bez = (c: number[][], u: number) =>
+    [0, 1].map(
+      (i) =>
+        (1 - u) ** 3 * c[0][i] +
+        3 * (1 - u) ** 2 * u * c[1][i] +
+        3 * (1 - u) * u * u * c[2][i] +
+        u ** 3 * c[3][i],
+    );
+  for (const [kfs, r] of [
+    [curved, { a: 0, k: 25 }],
+    [straight, ANIM(0, 90, 0, 30)],
+  ] as const) {
+    const pts: number[][] = [];
+    for (let j = 0; j < kfs.length - 1; j++)
+      for (let i = 0; i <= 400; i++)
+        pts.push(bez(ctrl(kfs as any[], j), i / 400));
+    const { css, warnings } = convert(
+      shapeDoc([RECT(), FILL()], {
+        ao: 1,
+        ks: { ...KS0, a: { a: 0, k: [10, 5] }, r, p: { a: 1, k: kfs } },
+      }),
+    );
+    expect(warnings.some((w) => w.includes("auto-orient"))).toBe(false);
+    expect(css).toContain("offset-rotate: auto");
+    for (const f of [0, 4, 9, 14, 16, 22, 29]) {
+      const node = findNode(sceneAt(css, (f / 30) * 1000), "L")!;
+      const m = computeLocalMatrix(node);
+      // The anchor (10, 5) lands on the path.
+      const px = m[0] * 10 + m[1] * 5 + m[2],
+        py = m[3] * 10 + m[4] * 5 + m[5];
+      let best = 0,
+        bd = Infinity;
+      pts.forEach((q, i) => {
+        const d = Math.hypot(q[0] - px, q[1] - py);
+        if (d < bd) (bd = d), (best = i);
+      });
+      expect(bd).toBeLessThan(0.5);
+      // Heading minus own rotation equals the path tangent there.
+      const q0 = pts[Math.max(best - 2, 0)],
+        q1 = pts[Math.min(best + 2, pts.length - 1)];
+      const tangent = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]);
+      const rot = (node.transform.rotate * Math.PI) / 180;
+      const heading = Math.atan2(m[3], m[0]) - rot;
+      const diff = Math.atan2(
+        Math.sin(heading - tangent),
+        Math.cos(heading - tangent),
+      );
+      expect(Math.abs(diff)).toBeLessThan(0.05);
+    }
+  }
+});
+
+test("animated polystar points and roundness emit channels; polygons skip inner ones", () => {
+  const sr = (sy: number) => ({
+    ty: "sr",
+    nm: "S",
+    sy,
+    pt: ANIM(3, 8),
+    p: { a: 0, k: [0, 0] },
+    r: { a: 0, k: 0 },
+    or: { a: 0, k: 20 },
+    ir: { a: 0, k: 10 },
+    os: ANIM(0, 50),
+    is: ANIM(0, 40),
+  });
+  const star = convert(shapeDoc([sr(1), FILL()]));
+  expect(star.warnings.some((w) => w.includes("polystar"))).toBe(false);
+  const sd = findNode(sceneAt(star.css, 500), "L-S")!.shapeData as any;
+  expect(sd.sides).toBeCloseTo(5.5, 1);
+  expect(sd.outerRoundness).toBeCloseTo(25, 1);
+  expect(sd.innerRoundness).toBeCloseTo(20, 1);
+  // The static decls hold the same scale as the keyframes.
+  const sd0 = findNode(sceneAt(star.css, 0), "L-S")!.shapeData as any;
+  expect([sd0.sides, sd0.outerRoundness, sd0.innerRoundness]).toEqual([
+    3, 0, 0,
+  ]);
+  const poly = convert(shapeDoc([sr(2), FILL()])).css;
+  expect(poly).not.toContain("inner-roundness");
+  const pd = findNode(sceneAt(poly, 500), "L-S")!.shapeData as any;
+  expect(pd.type).toBe("polygon");
+  expect(pd.sides).toBeCloseTo(5.5, 1);
+});
+
+test("a precomp layer's own transform and parented children stay on the parent clock", () => {
+  const doc = (extra: any, withChild = false) => ({
+    fr: 30,
+    ip: 0,
+    op: 90,
+    w: 100,
+    h: 100,
+    assets: [
+      { id: "c", layers: [rotLayer({ ip: 0, op: 200 }, { a: 0, k: 0 })] },
+    ],
+    layers: [
+      ...(withChild
+        ? [
+            {
+              ...rotLayer({ ip: 0, op: 90 }, ANIM(0, 90, 0, 60)),
+              nm: "K",
+              ind: 3,
+              parent: 2,
+            },
+          ]
+        : []),
+      {
+        ty: 0,
+        nm: "P",
+        ind: 2,
+        refId: "c",
+        ip: 0,
+        op: 90,
+        w: 100,
+        h: 100,
+        ks: { ...KS0, r: ANIM(0, 60, 0, 60) },
+        ...extra,
+      },
+    ],
+  });
+  const at = (css: string, id: string, f: number) =>
+    findNode(sceneAt(css, (f / 30) * 1000), id)!;
+  for (const extra of [
+    { st: 30 },
+    { sr: 2 },
+    { st: 30, tm: ANIM(0, 1, 30, 60) },
+  ]) {
+    const css = convert(doc(extra)).css;
+    // Layer keyframes are in parent frames: rotation 30deg at parent frame 30.
+    expect(at(css, "P", 30).transform.rotate).toBeCloseTo(30, 1);
+    const kid = convert(doc(extra, true)).css;
+    expect(at(kid, "P", 30).transform.rotate).toBeCloseTo(30, 1);
+    expect(at(kid, "K", 30).transform.rotate).toBeCloseTo(45, 1);
+  }
+});
+
+test("an outer fill paints under a nested group that has its own fill", () => {
+  const half = { ...FILL([1, 0, 0]), o: { a: 0, k: 50 } };
+  const G = {
+    ty: "gr",
+    nm: "G",
+    it: [RECT(), half, { ...IDENTITY_TR, p: { a: 0, k: [10, 0] } }],
+  };
+  const { css } = convert(shapeDoc([G, FILL([0, 0, 1])]));
+  const scene = sceneAt(css, 0);
+  const L = findNode(scene, "L")!;
+  const order = childrenInPaintOrder(L).map((n) => n.id);
+  // The blue copy sits behind the group, under the group's translate.
+  expect(order).toEqual(["L-G-under-xf", "L-G"]);
+  expect(css).toMatch(/#L-G-under \{[^}]*fill: #0000ff/);
+  expect(findNode(scene, "L-G-under-xf")!.transform.translateX).toBe(10);
+  // No outer fill below the group: nothing extra.
+  expect(convert(shapeDoc([G])).css).not.toContain("-under");
+});
+
+test("auto-orient on straight keyframes with overshooting easing keeps the exact translate and warns", () => {
+  const bz = [0.3, 1.8, 0.7, 1];
+  const E = { o: { x: [bz[0]], y: [bz[1]] }, i: { x: [bz[2]], y: [bz[3]] } };
+  const kfs = [
+    { t: 0, s: [10, 50], ...E },
+    { t: 30, s: [60, 50], ...E },
+    { t: 60, s: [60, 90] },
+  ];
+  const { css, warnings } = convert(
+    shapeDoc(
+      [RECT(), FILL()],
+      { ao: 1, op: 60, ks: { ...KS0, p: { a: 1, k: kfs } } },
+      { op: 60 },
+    ),
+  );
+  expect(css).not.toContain("offset-path");
+  expect(warnings.some((w) => w.includes("auto-orient"))).toBe(true);
+  const m = computeLocalMatrix(findNode(sceneAt(css, 500), "L")!);
+  expect(m[2]).toBeCloseTo(10 + 50 * lottieEase(bz, 0.5), 1);
+});
+
+// --- layer masks (masksProperties) through a real RenderLoop -----------------
+
+/** Alpha at comp points after one frame: paints source-over, compositeMask multiplies by (inverted) coverage. */
+function coverageAt(css: string, pts: number[][], ms = 0): number[] {
+  return pts.map(([px, py]) => {
+    const stack = [0];
+    let m = [1, 0, 0, 0, 1, 0];
+    const saved: number[][] = [];
+    let alpha = 1;
+    let filled = false;
+    let rule = "nonzero";
+    const over = (s: number) => {
+      const c = stack[stack.length - 1];
+      stack[stack.length - 1] = c + s - c * s;
+    };
+    // Probe point in the current local space (inverse of the 2x3 transform).
+    const local = () => {
+      const [a, c, e, b, d, f] = m;
+      const det = a * d - b * c;
+      const x = px - e,
+        y = py - f;
+      return [(d * x - c * y) / det, (a * y - b * x) / det];
+    };
+    const inPoly = (polys: number[][][]) => {
+      const [x, y] = local();
+      let w = 0;
+      for (const poly of polys)
+        for (let i = 0; i < poly.length; i++) {
+          const [x0, y0] = poly[i],
+            [x1, y1] = poly[(i + 1) % poly.length];
+          const side = (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0);
+          if (y0 <= y && y1 > y && side > 0) w++;
+          else if (y1 <= y && y0 > y && side < 0) w--;
+        }
+      return rule === "evenodd" ? w % 2 !== 0 : w !== 0;
+    };
+    const paint = (polys: number[][][]) => {
+      if (filled && inPoly(polys)) over(alpha);
+    };
+    const r: any = {
+      getWidth: () => 100,
+      getHeight: () => 100,
+      save: () => saved.push(m),
+      restore: () => {
+        m = saved.pop() ?? m;
+      },
+      setTransform: (t: number[]) => {
+        m = t.slice(0, 6);
+      },
+      transform: (t: number[]) => {
+        const [a, c, e, b, d, f] = m;
+        m = [
+          a * t[0] + c * t[3],
+          a * t[1] + c * t[4],
+          a * t[2] + c * t[5] + e,
+          b * t[0] + d * t[3],
+          b * t[1] + d * t[4],
+          b * t[2] + d * t[5] + f,
+        ];
+      },
+      setOpacity: (a: number) => {
+        alpha = a;
+      },
+      setFill: (c: unknown) => {
+        filled = c != null;
+      },
+      setFillRule: (f: string) => {
+        rule = f;
+      },
+      drawRect: (x: number, y: number, w: number, h: number) =>
+        paint([
+          [
+            [x, y],
+            [x + w, y],
+            [x + w, y + h],
+            [x, y + h],
+          ],
+        ]),
+      drawPath: (cmds: any[]) => {
+        const polys: number[][][] = [];
+        let cur: number[][] = [];
+        let last = [0, 0];
+        for (const c of cmds) {
+          if (c.type === "M") {
+            if (cur.length) polys.push(cur);
+            cur = [];
+          }
+          if (c.type === "Z") continue;
+          last = [c.x ?? last[0], c.y ?? last[1]];
+          cur.push(last);
+        }
+        if (cur.length) polys.push(cur);
+        paint(polys);
+      },
+      compositeMask: (mode: string, content: () => void, mask: () => void) => {
+        stack.push(0);
+        content();
+        const c = stack.pop()!;
+        stack.push(0);
+        mask();
+        const k = stack.pop()!;
+        over(c * (mode.endsWith("invert") ? 1 - k : k));
+      },
+    };
+    const renderer = new Proxy(r, {
+      get: (t, k: string) =>
+        k in t
+          ? t[k]
+          : /^(composite|cache|supports|filtersUse|beginNode|endNode|when)/.test(
+                k,
+              )
+            ? undefined
+            : () => {},
+    }) as Renderer;
+    const loop = new RenderLoop(renderer, new AnimationScheduler());
+    loop.setScene(buildSceneGraph(parse(css)));
+    loop.setSceneSize(100, 100);
+    loop.setLoop(false);
+    loop.seek(ms);
+    return Math.round(stack[0] * 1000) / 1000;
+  });
+}
+
+/** A rectangular Lottie mask over layer-space [x0, y0]..[x1, y1]. */
+const rectMask = (
+  mode: string,
+  [x0, y0, x1, y1]: number[],
+  extra: Record<string, unknown> = {},
+) => ({
+  mode,
+  inv: false,
+  o: { a: 0, k: 100 },
+  x: { a: 0, k: 0 },
+  pt: {
+    a: 0,
+    k: {
+      c: true,
+      v: [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+      ],
+      i: [
+        [0, 0],
+        [0, 0],
+        [0, 0],
+        [0, 0],
+      ],
+      o: [
+        [0, 0],
+        [0, 0],
+        [0, 0],
+        [0, 0],
+      ],
+    },
+  },
+  ...extra,
+});
+
+const RED_80 = [
+  {
+    ty: "rc",
+    p: { a: 0, k: [0, 0] },
+    s: { a: 0, k: [80, 80] },
+    r: { a: 0, k: 0 },
+  },
+  { ty: "fl", c: { a: 0, k: [1, 0, 0] }, o: { a: 0, k: 100 } },
+];
+// Comp-space probes along y=50 (layer origin at 50,50, content spans 10..90).
+const PROBE_X = [5, 15, 35, 45, 55, 65, 85, 95];
+const probes = (y = 50) => PROBE_X.map((x) => [x, y]);
+
+/** Lottie's in-order mask fold at a layer-space point (spec helpers/#mask; first s/i starts from full). */
+function lottieFold(masks: any[], x: number, y: number): number {
+  let cov: number | null = null;
+  for (const m of masks) {
+    if (m.mode === "n") continue;
+    const [[x0, y0], , [x1, y1]] = m.pt.k.v;
+    const p = x >= x0 && x <= x1 && y >= y0 && y <= y1 ? 1 : 0;
+    const c = (m.inv ? 1 - p : p) * (m.o.k / 100);
+    const C: number = cov ?? (m.mode === "a" ? 0 : 1);
+    cov = m.mode === "s" ? C * (1 - c) : m.mode === "i" ? C * c : C + c - C * c;
+  }
+  return cov ?? 1;
+}
+
+/** Expected alpha per probe: content (80x80 at the centre) times the Lottie fold. */
+const expected = (masks: any[], y = 50, scale = 1) =>
+  probes(y).map(([x, yy]) => {
+    const lx = x - 50,
+      ly = yy - 50;
+    const inside = Math.abs(lx) < 40 && Math.abs(ly) < 40 ? 1 : 0;
+    return Math.round(inside * scale * lottieFold(masks, lx, ly) * 1000) / 1000;
+  });
+
+const maskCases: [string, any[]][] = [
+  [
+    "add + subtract",
+    [rectMask("a", [-40, -40, 40, 40]), rectMask("s", [-10, -10, 10, 10])],
+  ],
+  [
+    "add + intersect",
+    [rectMask("a", [-40, -40, 0, 40]), rectMask("i", [-20, -40, 40, 40])],
+  ],
+  ["lone subtract", [rectMask("s", [-10, -10, 10, 10])]],
+  ["lone intersect", [rectMask("i", [-10, -10, 10, 10])]],
+  ["inverted add", [rectMask("a", [-10, -10, 10, 10], { inv: true })]],
+  ["opacity 50", [rectMask("a", [-20, -40, 20, 40], { o: { a: 0, k: 50 } })]],
+  [
+    "inverted add at opacity 50",
+    [rectMask("a", [-20, -40, 20, 40], { inv: true, o: { a: 0, k: 50 } })],
+  ],
+  [
+    "inverted subtract at opacity 50",
+    [
+      rectMask("a", [-40, -40, 40, 40]),
+      rectMask("s", [-20, -40, 20, 40], { inv: true, o: { a: 0, k: 50 } }),
+    ],
+  ],
+  [
+    "add, subtract, intersect",
+    [
+      rectMask("a", [-40, -40, 20, 40]),
+      rectMask("s", [-25, -40, -2, 40]),
+      rectMask("i", [-30, -40, 40, 40]),
+    ],
+  ],
+  [
+    "none is skipped, subtract after it",
+    [rectMask("n", [-40, -40, 40, 40]), rectMask("s", [0, -40, 40, 40])],
+  ],
+];
+
+for (const [name, masks] of maskCases)
+  test(`layer mask fold matches Lottie: ${name}`, () => {
+    const { css, blocked } = convert(shapeLayer(RED_80, masks));
+    expect(blocked).toEqual([]);
+    expect(css).toContain("mask:");
+    expect(css).not.toContain("clip-path");
+    expect(coverageAt(css, probes())).toEqual(expected(masks));
+  });
+
+test("layer mask: subtract maps to an inverted intersect, list reversed (fx/11)", () => {
+  const masks = [
+    rectMask("a", [-40, -40, 40, 40]),
+    rectMask("s", [-10, -10, 10, 10]),
+    rectMask("i", [-30, -30, 30, 30]),
+  ];
+  const { css } = convert(shapeLayer(RED_80, masks));
+  expect(css).toContain("mask: #m-mask-3, #m-mask-2 alpha-invert, #m-mask-1;");
+  expect(css).toContain("mask-composite: intersect, intersect;");
+});
+
+test("layer mask: layer opacity applies once, not again through the sources", () => {
+  const masks = [
+    rectMask("a", [-40, -40, 40, 40]),
+    rectMask("s", [-10, -10, 10, 10]),
+  ];
+  const doc = shapeLayer(RED_80, masks);
+  doc.layers[0].ks.o = { a: 0, k: 50 };
+  const { css } = convert(doc);
+  expect(coverageAt(css, probes())).toEqual(expected(masks, 50, 0.5));
+});
+
+test("layer mask: animated path and animated opacity drive the sources", () => {
+  const hole = rectMask("s", [-10, -10, 10, 10]);
+  const moved = rectMask("s", [10, -10, 30, 10]);
+  hole.pt = {
+    a: 1,
+    k: [
+      { t: 0, s: [hole.pt.k], o: { x: 0, y: 0 }, i: { x: 1, y: 1 } },
+      { t: 30, s: [moved.pt.k] },
+    ],
+  } as any;
+  const fade = rectMask("a", [-40, -40, 40, 40], {
+    inv: false,
+    o: {
+      a: 1,
+      k: [
+        { t: 0, s: [100], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } },
+        { t: 30, s: [0] },
+      ],
+    },
+  });
+  const { css, blocked } = convert(shapeLayer(RED_80, [fade, hole]));
+  expect(blocked).toEqual([]);
+  // Frame 0: hole at the centre, full opacity.
+  expect(
+    coverageAt(
+      css,
+      [
+        [50, 50],
+        [70, 50],
+        [30, 50],
+      ],
+      0,
+    ),
+  ).toEqual([0, 1, 1]);
+  // Frame 15: hole spans 0..20 (layer), opacity 0.5.
+  expect(
+    coverageAt(
+      css,
+      [
+        [48, 50],
+        [55, 50],
+        [75, 50],
+        [30, 50],
+      ],
+      500,
+    ),
+  ).toEqual([0.5, 0, 0.5, 0.5]);
+});
+
+test("layer mask + track matte on the same layer: both multiply, neither clobbers the other", () => {
+  const masks = [
+    rectMask("a", [-40, -40, 40, 40]),
+    rectMask("s", [-10, -10, 10, 10]),
+  ];
+  const content = shapeLayer(RED_80, masks).layers[0];
+  const matte = {
+    ...shapeLayer([
+      {
+        ty: "rc",
+        p: { a: 0, k: [-20, 0] },
+        s: { a: 0, k: [40, 100] },
+        r: { a: 0, k: 0 },
+      },
+      { ty: "fl", c: { a: 0, k: [1, 1, 1] }, o: { a: 0, k: 100 } },
+    ]).layers[0],
+    nm: "matte",
+    ind: 1,
+    td: 1,
+  };
+  const doc = {
+    ...shapeLayer([]),
+    layers: [matte, { ...content, ind: 2, tt: 1 }],
+  };
+  const { css, blocked } = convert(doc);
+  expect(blocked).toEqual([]);
+  // Matte keeps layer x in [-40, 0]; the subtract cuts [-10, 10].
+  expect(coverageAt(css, probes())).toEqual(
+    PROBE_X.map((x) => (x > 10 && x < 40 ? 1 : 0)),
+  );
+});
+
+test("layer mask on a precomp masks its content, not its transform-parented children", () => {
+  const inner = shapeLayer(RED_80).layers[0];
+  const child = {
+    ...shapeLayer([
+      {
+        ty: "rc",
+        p: { a: 0, k: [0, 0] },
+        s: { a: 0, k: [10, 10] },
+        r: { a: 0, k: 0 },
+      },
+      { ty: "fl", c: { a: 0, k: [0, 0, 1] }, o: { a: 0, k: 100 } },
+    ]).layers[0],
+    nm: "child",
+    ind: 2,
+    parent: 1,
+    ks: { ...inner.ks, p: { a: 0, k: [30, 20] } },
+  };
+  const masks = [rectMask("s", [0, 0, 50, 100])];
+  const doc = {
+    ...shapeLayer([]),
+    assets: [{ id: "c", w: 100, h: 100, layers: [inner] }],
+    layers: [
+      child,
+      {
+        ty: 0,
+        nm: "pre",
+        ind: 1,
+        refId: "c",
+        w: 100,
+        h: 100,
+        ip: 0,
+        op: 30,
+        st: 0,
+        ks: {
+          r: { a: 0, k: 0 },
+          p: { a: 0, k: [50, 50] },
+          a: { a: 0, k: [50, 50] },
+          s: { a: 0, k: [100, 100] },
+          o: { a: 0, k: 100 },
+        },
+        masksProperties: masks,
+      },
+    ],
+  };
+  const { css, blocked } = convert(doc);
+  expect(blocked).toEqual([]);
+  // Content (comp 10..90) survives only right of x=50; the child (25..35, 15..25) sits in the cut and still paints.
+  expect(coverageAt(css, probes())).toEqual([0, 0, 0, 0, 1, 1, 1, 0]);
+  expect(
+    coverageAt(css, [
+      [30, 20],
+      [30, 40],
+    ]),
+  ).toEqual([1, 0]);
+});
+
+test("all-add masks keep the union clip-path, byte for byte", () => {
+  const masks = [
+    rectMask("a", [-40, -40, 0, 0]),
+    rectMask("a", [0, 0, 40, 40]),
+  ];
+  const { css } = convert(shapeLayer(RED_80, masks));
+  expect(css).not.toContain("mask:");
+  expect(css).toContain(
+    "clip-path: path('M -40 -40 C -40 -40 0 -40 0 -40 C 0 -40 0 0 0 0 C 0 0 -40 0 -40 0 C -40 0 -40 -40 -40 -40 Z') path('M 0 0 C 0 0 40 0 40 0 C 40 0 40 40 40 40 C 40 40 0 40 0 40 C 0 40 0 0 0 0 Z');",
+  );
+});
+
+test("mask modes l/d/f warn and map to add/intersect/exclude", () => {
+  const masks = [
+    rectMask("a", [-40, -40, 40, 40]),
+    rectMask("d", [-20, -40, 40, 40]),
+    rectMask("f", [0, -40, 20, 40]),
+  ];
+  const { css, warnings } = convert(shapeLayer(RED_80, masks));
+  expect(css).toContain("mask-composite: exclude, intersect;");
+  expect(warnings.some((w) => w.includes("mask mode 'd'"))).toBe(true);
+  // a∩d = [-20, 40]; xor f [0, 20] -> [-20, 0) ∪ (20, 40].
+  expect(coverageAt(css, probes())).toEqual([0, 0, 1, 1, 0, 0, 1, 0]);
+});
+
+test("layer mask on a solid: the rect is masked, its animated opacity kept", () => {
+  const doc = shapeLayer([], [rectMask("s", [30, 0, 50, 80])]);
+  Object.assign(doc.layers[0], {
+    ty: 1,
+    sw: 80,
+    sh: 80,
+    sc: "#ff0000",
+    shapes: undefined,
+    ks: {
+      ...doc.layers[0].ks,
+      a: { a: 0, k: [40, 40] },
+      o: {
+        a: 1,
+        k: [
+          { t: 0, s: [100], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } },
+          { t: 30, s: [0] },
+        ],
+      },
+    },
+  });
+  const { css, blocked } = convert(doc);
+  expect(blocked).toEqual([]);
+  // Solid spans comp 10..90; the subtract cuts layer x 30..50 = comp 40..60.
+  expect(
+    coverageAt(
+      css,
+      [
+        [35, 50],
+        [50, 50],
+        [65, 50],
+      ],
+      0,
+    ),
+  ).toEqual([1, 0, 1]);
+  expect(
+    coverageAt(
+      css,
+      [
+        [35, 50],
+        [50, 50],
+      ],
+      500,
+    ),
+  ).toEqual([0.5, 0]);
+});
+
+/** A precomp layer (asset `c` = the 80x80 red rect) at the comp centre. */
+const precompLayer = (extra: Record<string, unknown> = {}) => ({
+  ty: 0,
+  nm: "pre",
+  ind: 1,
+  refId: "c",
+  w: 100,
+  h: 100,
+  ip: 0,
+  op: 30,
+  st: 0,
+  ks: {
+    r: { a: 0, k: 0 },
+    p: { a: 0, k: [50, 50] },
+    a: { a: 0, k: [50, 50] },
+    s: { a: 0, k: [100, 100] },
+    o: { a: 0, k: 100 },
+  },
+  ...extra,
+});
+const PRE_ASSETS = [
+  { id: "c", w: 100, h: 100, layers: [shapeLayer(RED_80).layers[0]] },
+];
+const whiteLayer = (extra: Record<string, unknown>) => ({
+  ...shapeLayer([
+    {
+      ty: "rc",
+      p: { a: 0, k: [0, 0] },
+      s: { a: 0, k: [100, 100] },
+      r: { a: 0, k: 0 },
+    },
+    { ty: "fl", c: { a: 0, k: [1, 1, 1] }, o: { a: 0, k: 100 } },
+  ]).layers[0],
+  ...extra,
+});
+
+test("a matte source with layer masks mattes through its masked shape (shape and precomp)", () => {
+  const cut = [rectMask("s", [-50, -50, 0, 50])];
+  const preCut = [rectMask("s", [0, 0, 50, 100])];
+  for (const src of [
+    { ...shapeLayer(RED_80, cut).layers[0], ind: 1, td: 1 },
+    precompLayer({ td: 1, masksProperties: preCut }),
+  ]) {
+    const doc = {
+      ...shapeLayer([]),
+      assets: PRE_ASSETS,
+      layers: [src, whiteLayer({ nm: "content", ind: 2, tt: 1 })],
+    };
+    const { css, blocked } = convert(doc);
+    expect(blocked).toEqual([]);
+    // The matte is the red rect (10..90) minus the left half.
+    expect(coverageAt(css, probes())).toEqual([0, 0, 0, 0, 1, 1, 1, 0]);
+  }
+});
+
+test("a precomp with both a track matte and layer masks applies both", () => {
+  const doc = {
+    ...shapeLayer([]),
+    assets: PRE_ASSETS,
+    layers: [
+      whiteLayer({
+        nm: "matte",
+        ind: 2,
+        td: 1,
+        shapes: [
+          {
+            ty: "rc",
+            p: { a: 0, k: [-25, 0] },
+            s: { a: 0, k: [50, 100] },
+            r: { a: 0, k: 0 },
+          },
+          { ty: "fl", c: { a: 0, k: [1, 1, 1] }, o: { a: 0, k: 100 } },
+        ],
+      }),
+      precompLayer({
+        ind: 3,
+        tt: 1,
+        masksProperties: [rectMask("s", [30, 0, 40, 100])],
+      }),
+    ],
+  };
+  const { css, blocked } = convert(doc);
+  expect(blocked).toEqual([]);
+  // Matte keeps comp x < 50, the mask cuts 30..40, content spans 10..90.
+  expect(coverageAt(css, probes())).toEqual([0, 1, 0, 1, 0, 0, 0, 0]);
 });

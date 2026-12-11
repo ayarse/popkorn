@@ -154,6 +154,9 @@ function keyframesOf(p: any): Kf[] | null {
  * previous keyframe's `e` (else its `s`). Scalar `s`/`e` are wrapped. Null or
  * zero spatial tangents are left for hasSpatialTangents to treat as absent.
  */
+// Frames between the two halves of a same-time keyframe pair.
+const JUMP_EPS = 1e-3;
+
 export function normalizeKfs(raw: any[]): Kf[] {
   const sorted = raw
     .filter((k) => k && typeof k === "object")
@@ -178,6 +181,12 @@ export function normalizeKfs(raw: any[]): Kf[] {
       ti: k.ti ?? undefined,
     });
   }
+  // Keyframes sharing a time are an instant jump: the earlier one becomes a hold a hair before.
+  for (let i = out.length - 2; i >= 0; i--)
+    if (out[i].t >= out[i + 1].t) {
+      out[i].t = out[i + 1].t - JUMP_EPS;
+      out[i].h = 1;
+    }
   return out;
 }
 
@@ -211,7 +220,7 @@ export function splitProp(p: any): Prop {
  * Do the two axes of a split position/scale genuinely need per-axis timing?
  * True when their keyframe grids differ, or (same grid) any per-segment easing
  * or hold differs. When false the axes are interchangeable and the cleaner
- * combined translate()/scale() is exact — so we only split when __KEEP_MASKRS__.
+ * combined translate()/scale() is exact — so we only split when they diverge.
  */
 export function axesDiverge(x: Prop, y: Prop): boolean {
   const xk = x.kfs,
@@ -311,6 +320,9 @@ type Sample = Partial<{
   outerRadius: number;
   innerRadius: number;
   starRotation: number;
+  sides: number;
+  outerRoundness: number;
+  innerRoundness: number;
   d: string;
   clipPath: string; // full clip-path list value, e.g. `path('…') path('…')`
 }>;
@@ -343,35 +355,38 @@ interface LayerCtx {
   origParent: Map<number, number>; // ind -> Lottie parent ind (tree edges only)
   outerByInd: Map<number, Rule>; // ind -> the layer's outermost rule
   ghosts: { rule: Rule; of: number; for: number }[];
+  consumedSrc: Set<number>; // inds used as a track-matte source
 }
 
-/** Paint style inherited from an enclosing group down to descendant shapes. */
-interface InheritedStyle {
-  fill: string | null;
-  stroke: string | null;
-  strokeCh: ((t: number) => Sample) | null;
-  strokeKfs: Kf[] | null;
-  strokeWidth: number | null;
-  lineCap: string | null;
-  lineJoin: string | null;
+/** A keyframed style channel (its own @keyframes). */
+type Track = { kfs: Kf[]; sample: (t: number) => Sample };
+/** One `fl`/`gf` paint; `idx` is its position in the item list. */
+interface FillStyle {
+  idx: number;
+  color: string;
+  ch: Track | null;
+  rule: number | null;
+}
+/** One `st`/`gs` paint and its outline parameters. */
+interface StrokeStyle {
+  idx: number;
+  color: string;
+  ch: Track | null;
+  width: number | null;
+  widthCh: Track | null;
+  lineCap: string;
+  lineJoin: string;
   miterLimit: number | null;
   dashArray: number[] | null;
   dashOffset: number;
+}
+/** Paint style inherited from an enclosing group down to descendant shapes. */
+interface InheritedStyle {
+  fill: FillStyle | null;
+  stroke: StrokeStyle | null;
   trim: TrimInfo | null;
 }
-const EMPTY_STYLE: InheritedStyle = {
-  fill: null,
-  stroke: null,
-  strokeCh: null,
-  strokeKfs: null,
-  strokeWidth: null,
-  lineCap: null,
-  lineJoin: null,
-  miterLimit: null,
-  dashArray: null,
-  dashOffset: 0,
-  trim: null,
-};
+const EMPTY_STYLE: InheritedStyle = { fill: null, stroke: null, trim: null };
 
 /**
  * A solid-color channel driven by the union of a color track and an opacity
@@ -578,6 +593,8 @@ export class Converter {
   private compStack = new Set<string>();
   fr = 60;
   ip = 0;
+  // Frame (in the current comp's frames) at which this scope's local clock reads 0.
+  private origin = 0;
   // Playback window [ip, op] (frames) of the comp currently being built, used to
   // clamp animation windows to what lottie-web actually renders. Set per comp in
   // buildLayerList (save/restore around precomp recursion).
@@ -612,6 +629,7 @@ export class Converter {
     normalizeDoc(lottie);
     this.fr = lottie.fr || 60;
     this.ip = lottie.ip || 0;
+    this.origin = this.ip;
     const op = lottie.op || 0;
     const w = lottie.w || 800;
     const h = lottie.h || 600;
@@ -680,6 +698,8 @@ export class Converter {
     out.push(`:root {`);
     out.push(`  width: ${num(w)}px;`);
     out.push(`  height: ${num(h)}px;`);
+    // Comp length, so a static tail or window-only comp loops at op like Lottie.
+    if (op > this.ip) out.push(`  duration: ${this.frameSec(op - this.ip)}s;`);
     out.push(...rootVars);
     out.push(...pathVars);
     out.push(...easingVars);
@@ -808,7 +828,7 @@ export class Converter {
     const consumedSrc = new Set<number>();
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i];
-      if (l.tt === undefined) continue;
+      if (!hasMatte(l)) continue;
       const srcInd = typeof l.tp === "number" ? l.tp : layers[i - 1]?.ind;
       if (typeof srcInd === "number") consumedSrc.add(srcInd);
     }
@@ -873,6 +893,7 @@ export class Converter {
       origParent,
       outerByInd: new Map(),
       ghosts: [],
+      consumedSrc,
     };
     const buildLayer = (l: any): Rule | null => {
       try {
@@ -895,7 +916,7 @@ export class Converter {
     // on the content rule; the source rule is marked maskSource at build time.
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i];
-      if (l.tt === undefined) continue;
+      if (!hasMatte(l)) continue;
       const mode = MASK_MODE[l.tt];
       if (!mode) {
         this.blocked.add(`track mask mode tt:${l.tt}`);
@@ -945,6 +966,18 @@ export class Converter {
           this.warnOnce(
             `animated Gaussian Blur on '${name}' baked to its first value`,
           );
+        // Blur Dimensions: 1 = both axes; horizontal/vertical-only has no CSS blur().
+        const dims = prop(
+          (
+            (e.ef || []).find((s: any) => s && s.nm === "Blur Dimensions") ||
+            (e.ef || [])[1]
+          )?.v,
+        );
+        const dv = dims?.at(0)[0] ?? 1;
+        if (dims?.animated || (dv !== 1 && dv !== 0))
+          this.warnOnce(
+            `one-axis Gaussian Blur on '${name}' blurred in both dimensions`,
+          );
         const px = (p.at(0)[0] ?? 0) * 0.3;
         if (px > 0) parts.push(`blur(${num(px)}px)`);
       } else if (e.ty === 25) {
@@ -972,7 +1005,31 @@ export class Converter {
     return parts.length ? `filter: ${parts.join(" ")}` : null;
   }
 
+  /** Layer blend mode `bm` -> `mix-blend-mode`, or null for normal/unmappable. */
+  private blendDecl(l: any): string | null {
+    const bm = l.bm;
+    if (!bm) return null;
+    const mode = BLEND_MODES[bm];
+    if (mode) return `mix-blend-mode: ${mode}`;
+    this.warnOnce(`blend mode bm:${bm} is not supported; drawn as normal`);
+    return null;
+  }
+
   private buildLayerRule(l: any, ctx: LayerCtx): Rule {
+    // A hidden layer paints nothing but still parents; a matte source keeps its content.
+    if (l.hd === true && !ctx.consumedSrc.has(l.ind))
+      return this.buildLayerRule(
+        {
+          ...l,
+          ty: 3,
+          hd: false,
+          tm: undefined,
+          masksProperties: undefined,
+          ef: undefined,
+          bm: undefined,
+        },
+        ctx,
+      );
     const {
       childrenOf,
       prefix,
@@ -990,7 +1047,11 @@ export class Converter {
     const st = l.st || 0;
 
     this.scanBlocked(l);
-    const mask = this.maskClip(l);
+    const lm = this.maskClip(l);
+    const mask = lm && "base" in lm ? lm : null;
+    const stack = lm && "stack" in lm ? lm.stack : null;
+    if (Array.isArray(l.sy) && l.sy.length)
+      this.warnOnce("layer styles (sy) are not supported and were ignored");
 
     // Layer visibility window narrower than the comp -> emit visible-from/until
     // (scene-local seconds) so the player skips the node outside it. Sticker
@@ -1013,11 +1074,17 @@ export class Converter {
       own: Rule = rule,
     ): Rule => {
       if (visFrom != null)
-        own.decls.push(`visible-from: ${this.frameSec(visFrom)}s`);
+        own.decls.push(
+          `visible-from: ${this.frameSec(visFrom - this.origin)}s`,
+        );
       if (visUntil != null)
-        own.decls.push(`visible-until: ${this.frameSec(visUntil)}s`);
+        own.decls.push(
+          `visible-until: ${this.frameSec(visUntil - this.origin)}s`,
+        );
       const filterDecl = this.effectFilterDecl(l);
       if (filterDecl) rule.decls.push(filterDecl);
+      const blend = this.blendDecl(l);
+      if (blend) own.decls.push(blend);
       if (typeof l.ind === "number") {
         ruleByInd.set(l.ind, maskTarget);
         ctx.outerByInd.set(l.ind, rule);
@@ -1080,7 +1147,7 @@ export class Converter {
       };
       // st is applied as time-offset (below), which scopes the whole subtree, so
       // pass 0 here to avoid also folding it into the group's own delay.
-      this.applyTransform(l.ks, group, 0);
+      this.applyTransform(l.ks, group, 0, { ao: l.ao === 1 });
       // Precomps clip to their comp box (per spec; harmless when content fits).
       // A layer mask is the tighter clip and shares the single `clip-path` slot,
       // so prefer it — never emit both (the second would clobber the first).
@@ -1092,7 +1159,7 @@ export class Converter {
       // the expanded comp content in an inner wrapper and keep the children as
       // plain transform siblings of it (record() points the post-hoc matte here).
       const emitsClip = !!mask || !!(cw && ch);
-      const isolate = childRules.length > 0 && emitsClip;
+      const isolate = (childRules.length > 0 && emitsClip) || !!stack;
       const content: Rule = isolate
         ? {
             id: this.uniqueId(`${id}-content`),
@@ -1112,14 +1179,28 @@ export class Converter {
       // timeline, so it subsumes st/sr; otherwise st -> time-offset and sr
       // stretch -> time-scale (1/sr, since Lottie sr=2 plays at half speed).
       const remapDecl = this.timeRemapDecl(l);
+      const timeDecls: string[] = [];
       if (remapDecl) {
-        group.decls.push(remapDecl);
+        timeDecls.push(remapDecl);
       } else {
-        if (st) group.decls.push(`time-offset: ${this.frameSec(st)}s`);
+        if (st) timeDecls.push(`time-offset: ${this.frameSec(st)}s`);
         if (typeof l.sr === "number" && l.sr !== 1 && l.sr > 0) {
-          group.decls.push(`time-scale: ${num(1 / l.sr, 4)}`);
+          timeDecls.push(`time-scale: ${num(1 / l.sr, 4)}`);
         }
       }
+      // Time scoping wraps only the comp content; own keyframes, mask and children keep the parent clock.
+      const timed: Rule =
+        timeDecls.length &&
+        (group.channels.length || content.channels.length || childRules.length)
+          ? {
+              id: this.uniqueId(`${id}-time`),
+              type: "group",
+              decls: timeDecls,
+              channels: [],
+              children: [],
+            }
+          : content;
+      if (timed === content) content.decls.push(...timeDecls);
 
       // Asset layers time in the asset's own frame space; map the precomp's
       // visible window [ip, op] (parent frames) through st/sr into that space so
@@ -1136,18 +1217,31 @@ export class Converter {
       const lop = Math.min(typeof l.op === "number" ? l.op : compOp, compOp);
       const aip = remapDecl ? 0 : (lip - st) / sr;
       const aop = remapDecl ? Number.POSITIVE_INFINITY : (lop - st) / sr;
+      // Content clock: (parent clock − st)/sr reads 0 at asset frame origin/sr; a remap outputs asset seconds.
+      const parentOrigin = this.origin;
+      this.origin = remapDecl ? 0 : parentOrigin / sr;
       this.compStack.add(l.refId);
       const assetRules = this.buildLayerList(asset.layers, id, aip, aop);
       this.compStack.delete(l.refId);
+      this.origin = parentOrigin;
+      timed.children.push(...assetRules);
+      if (timed !== content) content.children.push(timed);
+      let inner = content;
       if (content !== group) {
-        content.children.push(...assetRules);
         this.finalizeAnim(content);
-        group.children.push(content, ...childRules);
+        if (stack) {
+          // Layer masks wrap the clip/matte scope; children stay outside both.
+          inner = this.maskedGroup(group, id, [content]);
+          this.attachMaskStack(group, inner, stack, id);
+          this.finalizeAnim(inner);
+        }
+        group.children.push(inner, ...childRules);
       } else {
-        group.children.push(...assetRules, ...childRules);
+        group.children.push(...childRules);
       }
       this.finalizeAnim(group);
-      return record(group, content);
+      // A matte consumer must see the layer masks; this layer's own matte stays inside them.
+      return record(group, stack && !hasMatte(l) ? inner : content);
     }
 
     if (l.ty === 2) {
@@ -1170,8 +1264,8 @@ export class Converter {
       this.imageUses.push({ decls: img.decls, assetId: l.refId, uri });
       if (asset.w) img.decls.push(`width: ${num(asset.w)}px`);
       if (asset.h) img.decls.push(`height: ${num(asset.h)}px`);
-      if (childRules.length === 0) {
-        this.applyTransform(l.ks, img, st);
+      if (childRules.length === 0 && !stack) {
+        this.applyTransform(l.ks, img, st, { ao: l.ao === 1 });
         if (mask) this.applyMask(img, mask);
         this.finalizeAnim(img);
         return record(img);
@@ -1184,7 +1278,10 @@ export class Converter {
         channels: [],
         children: [],
       };
-      this.applyTransform(l.ks, group, st, { skipOpacity: true });
+      this.applyTransform(l.ks, group, st, {
+        skipOpacity: true,
+        ao: l.ao === 1,
+      });
       if (mask) this.applyMask(group, mask);
       // The image keeps only its own opacity (parenting never inherits it).
       const own: Rule = {
@@ -1194,10 +1291,11 @@ export class Converter {
         channels: [],
         children: [],
       };
-      this.applyTransform(l.ks, own, st);
+      this.applyTransform(l.ks, own, st, { ao: l.ao === 1 });
       img.decls.push(...own.decls.filter((d) => d.startsWith("opacity:")));
       img.channels = own.channels.filter((c) => c.priority === 2);
       img.id = this.uniqueId(id + "-image");
+      if (stack) this.attachMaskStack(group, img, stack, id);
       this.finalizeAnim(img);
       group.children.push(img, ...childRules);
       this.finalizeAnim(group);
@@ -1220,8 +1318,8 @@ export class Converter {
         `height: ${num(l.sh)}px`,
       );
       if (l.sc) rect.decls.push(`fill: ${l.sc}`);
-      this.applyTransform(l.ks, rect, st);
-      if (childRules.length === 0) {
+      this.applyTransform(l.ks, rect, st, { ao: l.ao === 1 });
+      if (childRules.length === 0 && !stack) {
         if (mask) this.applyMask(rect, mask);
         this.finalizeAnim(rect);
         return record(rect);
@@ -1237,11 +1335,16 @@ export class Converter {
         channels: [],
         children: [],
       };
-      this.applyTransform(l.ks, group, st, { skipOpacity: true });
+      this.applyTransform(l.ks, group, st, {
+        skipOpacity: true,
+        ao: l.ao === 1,
+      });
       if (mask) this.applyMask(group, mask);
       rect.id = this.uniqueId(id + "-rect");
       rect.decls = rect.decls.filter((d) => !d.startsWith("transform"));
-      rect.channels = [];
+      rect.channels = rect.channels.filter((c) => c.priority === 2);
+      if (stack) this.attachMaskStack(group, rect, stack, id);
+      this.finalizeAnim(rect);
       group.children.push(rect, ...childRules);
       this.finalizeAnim(group);
       return record(group, group, rect);
@@ -1249,8 +1352,8 @@ export class Converter {
 
     if (l.ty === 5) {
       const text = this.buildTextRule(l, id);
-      this.applyTransform(l.ks, text, st);
-      if (childRules.length === 0) {
+      this.applyTransform(l.ks, text, st, { ao: l.ao === 1 });
+      if (childRules.length === 0 && !stack) {
         if (mask) this.applyMask(text, mask);
         this.finalizeAnim(text);
         return record(text);
@@ -1265,11 +1368,16 @@ export class Converter {
         channels: [],
         children: [],
       };
-      this.applyTransform(l.ks, wrap, st, { skipOpacity: true });
+      this.applyTransform(l.ks, wrap, st, {
+        skipOpacity: true,
+        ao: l.ao === 1,
+      });
       if (mask) this.applyMask(wrap, mask);
       text.id = this.uniqueId(id + "-text");
       text.decls = text.decls.filter((d) => !d.startsWith("transform"));
-      text.channels = [];
+      text.channels = text.channels.filter((c) => c.priority === 2);
+      if (stack) this.attachMaskStack(wrap, text, stack, id);
+      this.finalizeAnim(text);
       wrap.children.push(text, ...childRules);
       this.finalizeAnim(wrap);
       return record(wrap, wrap, text);
@@ -1286,12 +1394,21 @@ export class Converter {
     // A null draws nothing and Lottie parenting inherits transform only (never
     // opacity), so a null's opacity affects nothing — dropping it stops a
     // 0/animated control null from wrongly dimming its parented children.
-    this.applyTransform(l.ks, group, st, { skipOpacity: l.ty === 3 });
+    this.applyTransform(l.ks, group, st, {
+      skipOpacity: l.ty === 3,
+      ao: l.ao === 1,
+    });
     if (mask) this.applyMask(group, mask);
 
     if (l.ty === 4 && Array.isArray(l.shapes)) {
       const shapeChildren = this.processItems(l.shapes, id, EMPTY_STYLE);
-      group.children.push(...shapeChildren);
+      if (stack) {
+        // Own shapes are masked; parented children and the sources are not.
+        const masked = this.maskedGroup(group, id, shapeChildren);
+        this.attachMaskStack(group, masked, stack, id);
+        this.finalizeAnim(masked);
+        group.children.push(masked);
+      } else group.children.push(...shapeChildren);
     }
     group.children.push(...childRules);
     this.finalizeAnim(group);
@@ -1356,12 +1473,22 @@ export class Converter {
       this.warnOnce("multi-line text collapsed to its first line");
       str = str.split(/[\r\n]/)[0];
     }
+    // All caps stays baked into content: the exporter reads content, not text-transform.
+    if (s.ca === 1) str = str.toUpperCase();
+    else if (s.ca === 2)
+      this.warnOnce("text small caps (ca) is not supported and was ignored");
+    if (Array.isArray(s.sz) || Array.isArray(s.ps))
+      this.warnOnce("text box (sz/ps) is not supported; drawn as point text");
     rule.decls.push(`content: ${this.cssString(str)}`, `x: 0`, `y: 0`);
 
     if (typeof s.s === "number") rule.decls.push(`font-size: ${num(s.s)}px`);
 
     const anchor = { 0: "start", 1: "end", 2: "middle" }[s.j as number];
     if (anchor && anchor !== "start") rule.decls.push(`text-anchor: ${anchor}`);
+    if (typeof s.j === "number" && s.j >= 3 && s.j <= 6)
+      this.warnOnce(
+        "justified text (j 3-6) is not supported; drawn left-aligned",
+      );
 
     // Fill (s.fc) and/or stroke (s.sc/s.sw). A stroke-only doc must NOT get a
     // synthesized fill, or it would paint solid where Lottie draws only outline.
@@ -1383,6 +1510,10 @@ export class Converter {
         `font-family: ${generic ? family.toLowerCase() : this.cssString(family)}`,
       );
     }
+    const style = typeof font?.fStyle === "string" ? font.fStyle : "";
+    const weight = fontWeight(font?.fWeight, style);
+    if (weight && weight !== 400) rule.decls.push(`font-weight: ${weight}`);
+    if (/italic|oblique/i.test(style)) rule.decls.push("font-style: italic");
 
     if (s.tr) this.warnOnce("text tracking is not supported and was ignored");
     if (typeof s.lh === "number")
@@ -1412,7 +1543,8 @@ export class Converter {
     }
     const moved = new Map<number, number | null>();
     // Paints nothing at its own slot: null, non-drawable, or a track-matte source.
-    const neutral = (l: any) => !this.isConvertible(l) || l.ty === 3 || !!l.td;
+    const neutral = (l: any) =>
+      !this.isConvertible(l) || l.ty === 3 || !!l.td || l.hd === true;
     const win = (l: any): [number, number] => [
       Math.max(typeof l.ip === "number" ? l.ip : compIp, compIp),
       Math.min(typeof l.op === "number" ? l.op : compOp, compOp),
@@ -1500,12 +1632,10 @@ export class Converter {
     return node;
   }
 
-  /** Ghosts copy their ancestor's transform/time decls and share its transform anims. */
+  /** Ghosts copy their ancestor's transform decls and share its transform anims; time scoping stays on its content. */
   private fillGhosts(ctx: LayerCtx) {
     const isXf = (d: string) =>
-      /^(transform|transform-origin|offset-[a-z]+|time-offset|time-scale|time-remap):/.test(
-        d,
-      );
+      /^(transform|transform-origin|offset-[a-z]+):/.test(d);
     for (const { rule, of, for: forInd } of ctx.ghosts) {
       const real = ctx.outerByInd.get(of);
       const target = ctx.outerByInd.get(forInd);
@@ -1546,7 +1676,7 @@ export class Converter {
       const kf = kfs[i];
       const out = first(kf.s);
       if (out === undefined || isNaN(out)) continue;
-      let stop = `${num(kf.t / this.fr, 3)}s ${num(out, 3)}s`;
+      let stop = `${num((kf.t - this.origin) / this.fr, 3)}s ${num(out, 3)}s`;
       // Departing-keyframe easing governs the segment to the next stop.
       if (i < kfs.length - 1) {
         const e = tmEasing(kf);
@@ -1558,45 +1688,54 @@ export class Converter {
   }
 
   /**
-   * Layer masks (masksProperties) -> a `clip-path` with one path() per mask,
-   * unioned. Modelled on lottie-web's *canvas* renderer (Popkorn's target),
-   * whose CVMaskElement clips to the nonzero union of every mask whose mode
-   * isn't 'none' — it ignores add/subtract/intersect/difference entirely — so
-   * any non-'n' mode is treated as an additive clip. An animated mask shape
-   * drives a keyframed clip-path: each frame the union is re-sampled, so the
-   * clip morphs with the mask (Popkorn animates the path() command list, exactly
-   * as it morphs a shape's `d`). Inverted or reduced-opacity masks still block.
-   * Mask expansion (x != 0) is ignored with a warning.
+   * Layer masks (masksProperties) whose active masks are all plain add -> a
+   * `clip-path` with one path() per mask, unioned (nonzero). An animated mask
+   * shape drives a keyframed clip-path: each frame the union is re-sampled, so
+   * the clip morphs with the mask (Popkorn animates the path() command list,
+   * exactly as it morphs a shape's `d`). Mask expansion (x != 0) is ignored
+   * with a warning.
    *
    * Returns the static `clip-path` base decl plus, when any mask animates, a
    * channel whose sample re-unions every mask at frame t (static masks stay
    * constant). The base is sampled at the earliest animated keyframe, matching
    * how an animated shape's `d` base is its first keyframe.
+   *
+   * Any subtract/intersect/difference, inverted or semi-opaque mask instead
+   * returns a stack for maskLayers (`mask` + `mask-composite` over sources).
    */
-  private maskClip(l: any): { base: string; channel: Channel | null } | null {
+  private maskClip(l: any): LayerMask | null {
     const masks = l.masksProperties;
     if (!Array.isArray(masks) || masks.length === 0) return null;
+    const active = masks.filter((m: any) => m && m.mode !== "n");
+    for (const m of active) {
+      if (!m.pt) {
+        this.blocked.add("mask missing shape");
+        return null;
+      }
+      if (m.mode === "l" || m.mode === "d" || m.mode === "f")
+        this.warnOnce(
+          `mask mode '${m.mode}' approximated as ${MASK_OP[m.mode]} (exact for hard-edged masks)`,
+        );
+    }
+    // A missing mode draws as add in lottie-web (schema says "i"; thorvg leaves it unset).
+    const cheap = active.every((m: any) => {
+      const o = prop(m.o);
+      return (
+        (m.mode === "a" || m.mode === undefined) &&
+        !m.inv &&
+        !(o && (o.animated || (o.at(0)[0] ?? 100) < 100))
+      );
+    });
+    if (!cheap) {
+      for (const m of active) this.warnExpansion(l, m);
+      return { stack: active };
+    }
     const samplers: ((t: number) => string)[] = [];
     const animKfs: Kf[] = [];
     for (const m of masks) {
       if (m.mode === "n") continue; // 'none': contributes nothing, blocks nothing
-      if (m.inv) {
-        this.blocked.add("inverted mask (inv)");
-        return null;
-      }
-      const o = prop(m.o);
-      if (o && (o.animated || (o.at(0)[0] ?? 100) < 100)) {
-        this.blocked.add("mask opacity < 100");
-        return null;
-      }
       const pt = m.pt;
-      if (!pt) {
-        this.blocked.add("mask missing shape");
-        return null;
-      }
-      const x = prop(m.x);
-      if (x && Math.abs(x.at(0)[0] ?? 0) > 1e-6)
-        this.warnOnce(`mask expansion on '${l.nm || l.ind}' ignored`);
+      this.warnExpansion(l, m);
       if (isAnimatedShape(pt)) {
         const kfs = pathKfs({ ks: pt });
         animKfs.push(...kfs);
@@ -1646,13 +1785,106 @@ export class Converter {
     if (mask.channel) rule.channels.push(mask.channel);
   }
 
+  private warnExpansion(l: any, m: any) {
+    const x = prop(m.x);
+    if (x && Math.abs(x.at(0)[0] ?? 0) > 1e-6)
+      this.warnOnce(`mask expansion on '${l.nm || l.ind}' ignored`);
+  }
+
+  /**
+   * Lottie mask stack -> hidden path sources + `mask`/`mask-composite` decls.
+   * Lottie folds in array order (C = op(C, c)), CSS top-first, so the list is
+   * reversed. Subtract C·(1−c) is an inverted layer intersected; the bottom
+   * layer stands alone, so a leading subtract is just its inverse and a leading
+   * intersect is the mask itself (no full-coverage base needed). `inv` flips the
+   * mode at full opacity; below it the source paints the complement so opacity
+   * scales (1 − p), as Lottie's coverage (1 − p)·o requires.
+   */
+  private maskLayers(
+    stack: any[],
+    id: string,
+  ): { sources: Rule[]; decls: string[] } {
+    const sources: Rule[] = [];
+    const layers: string[] = [];
+    const ops: string[] = [];
+    for (let k = 0; k < stack.length; k++) {
+      const m = stack[k];
+      const src: Rule = {
+        id: this.uniqueId(`${id}-mask-${k + 1}`),
+        type: "path",
+        decls: [],
+        channels: [],
+        children: [],
+      };
+      const o = prop(m.o);
+      const full = !o || (!o.animated && (o.at(0)[0] ?? 100) >= 100);
+      const complement = !!m.inv && !full;
+      // NOTE: the complement is evenodd, so a self-overlapping inverted mask path loses its nonzero fill.
+      const dOf = (shp: any) =>
+        complement ? `${HUGE_RECT} ${shapeToPath(shp)}` : shapeToPath(shp);
+      if (isAnimatedShape(m.pt)) {
+        const kfs = pathKfs({ ks: m.pt });
+        src.decls.push(`d: '${dOf(shapeAt(kfs, kfs[0].t))}'`);
+        src.channels.push({
+          priority: 6,
+          kfs,
+          sample: (t) => ({ d: dOf(shapeAt(kfs, t)) }),
+        });
+      } else src.decls.push(`d: '${dOf(m.pt.k)}'`);
+      src.decls.push("fill: #ffffff");
+      if (complement) src.decls.push("fill-rule: evenodd");
+      if (o && !full) {
+        const t0 = o.animated && o.kfs ? o.kfs[0].t : 0;
+        src.decls.push(`opacity: ${num((o.at(t0)[0] ?? 100) / 100, 3)}`);
+        if (o.animated && o.kfs)
+          src.channels.push({
+            priority: 2,
+            kfs: o.kfs,
+            sample: (t) => ({ opacity: (o.at(t)[0] ?? 100) / 100 }),
+          });
+      }
+      this.finalizeAnim(src);
+      sources.push(src);
+      const op = MASK_OP[m.mode] ?? "add";
+      const invert = (!!m.inv && full) !== (op === "subtract");
+      layers.push(`#${src.id}${invert ? " alpha-invert" : ""}`);
+      ops.push(op === "subtract" ? "intersect" : op);
+    }
+    const decls = [`mask: ${layers.reverse().join(", ")}`];
+    // One op per layer over the layers below it; the bottom (first) mask's op is unused.
+    if (ops.length > 1)
+      decls.push(`mask-composite: ${ops.slice(1).reverse().join(", ")}`);
+    return { sources, decls };
+  }
+
+  /** Sources go under the transform-only node `xf`; the stack masks `target`. */
+  private attachMaskStack(xf: Rule, target: Rule, stack: any[], id: string) {
+    const { sources, decls } = this.maskLayers(stack, id);
+    target.decls.push(...decls);
+    xf.children.unshift(...sources);
+  }
+
+  /** A group holding `children` that takes `from`'s own opacity, so sources under `from` see none of it. */
+  private maskedGroup(from: Rule, id: string, children: Rule[]): Rule {
+    const g: Rule = {
+      id: this.uniqueId(`${id}-masked`),
+      type: "group",
+      decls: from.decls.filter((d) => d.startsWith("opacity:")),
+      channels: from.channels.filter((c) => c.priority === 2),
+      children,
+    };
+    from.decls = from.decls.filter((d) => !d.startsWith("opacity:"));
+    from.channels = from.channels.filter((c) => c.priority !== 2);
+    return g;
+  }
+
   // --- transform (ks / tr) -> decls + channels ----------------------------
 
   private applyTransform(
     ks: any,
     rule: Rule,
     _st: number,
-    opts: { skipOpacity?: boolean } = {},
+    opts: { skipOpacity?: boolean; ao?: boolean } = {},
   ) {
     if (!ks) return;
     const o = opts.skipOpacity ? null : prop(ks.o);
@@ -1678,45 +1910,45 @@ export class Converter {
     if (ax !== 0 || ay !== 0)
       rule.decls.push(`transform-origin: ${num(ax)}px ${num(ay)}px`);
 
-    // Position: motion path when the animated position carries spatial tangents.
-    let positionHandled = false;
-    if (p && p.animated && p.kfs && hasSpatialTangents(p.kfs)) {
-      // NOTE: auto-orient is passed as false (fixed orientation) here on purpose.
-      // The real auto-orient flag is the LAYER's `l.ao` (not `ks.ao`, which is
-      // always undefined — a latent bug), so this never emits offset-rotate:auto.
-      // That's currently the SAFER behavior: enabling it exposes a player bug —
-      // computeLocalMatrix (scene/transform.ts) applies the node translate BEFORE
-      // the offset transform, so offset-rotate pivots around the pre-offset
-      // origin instead of the placed path anchor. For an anchor-compensated layer
-      // (translate = -anchor, e.g. Mail Box's flying envelope) that swings the art
-      // right off its path. TODO to enable auto-orient: make the offset transform
-      // the OUTERMOST transform in computeLocalMatrix (CSS-correct: offset applies
-      // after the element's own transform), then flip this to `l.ao === 1`.
-      this.applyMotionPath(p.kfs, rule, ax, ay, false, r);
-      positionHandled = true;
-    }
-
     // Split position whose axes carry their own keyframe times/easing: emit
     // translateX and translateY as independent channels so each axis follows its
     // true curve. Lottie stores separate bezier tangents per axis; the combined
     // translate() can only carry one, so one axis's easing would bleed onto the
     // other (visible as an off-time bounce). Only when the axes actually diverge.
-    if (!positionHandled && ks.p && ks.p.s === true) {
-      const px = prop(ks.p.x),
-        py = prop(ks.p.y);
-      if (px && py && px.animated && py.animated && axesDiverge(px, py)) {
-        rule.channels.push({
-          priority: 5,
-          kfs: px.kfs!,
-          sample: (t) => ({ txx: (px.at(t)[0] || 0) - ax }),
-        });
-        rule.channels.push({
-          priority: 5,
-          kfs: py.kfs!,
-          sample: (t) => ({ txy: (py.at(t)[0] || 0) - ay }),
-        });
-        positionHandled = true;
-      }
+    const px = ks.p?.s === true ? prop(ks.p.x) : null,
+      py = ks.p?.s === true ? prop(ks.p.y) : null;
+    const diverge = !!(px?.animated && py?.animated && axesDiverge(px, py));
+
+    // Position: motion path when it carries spatial tangents or the layer auto-orients.
+    let positionHandled = false;
+    const spatial = !!p?.kfs && hasSpatialTangents(p.kfs);
+    // A path can't overshoot past a vertex the way a straight lerp does.
+    const overshoots = p?.kfs?.some((k) =>
+      kfBezier(k)?.some((v, i) => i % 2 === 1 && (v < 0 || v > 1)),
+    );
+    const orient =
+      !!opts.ao && !!p?.animated && !diverge && (spatial || !overshoots);
+    if (opts.ao && p?.animated && !orient)
+      this.warnOnce(
+        "auto-orient (ao) without a usable motion path (per-axis timing or overshooting easing); orientation stays fixed",
+      );
+    if (p && p.animated && p.kfs && (orient || spatial)) {
+      this.applyMotionPath(p.kfs, rule, ax, ay, orient);
+      positionHandled = true;
+    }
+
+    if (!positionHandled && px && py && diverge) {
+      rule.channels.push({
+        priority: 5,
+        kfs: px.kfs!,
+        sample: (t) => ({ txx: (px.at(t)[0] || 0) - ax }),
+      });
+      rule.channels.push({
+        priority: 5,
+        kfs: py.kfs!,
+        sample: (t) => ({ txy: (py.at(t)[0] || 0) - ay }),
+      });
+      positionHandled = true;
     }
 
     // Static transform pieces.
@@ -1912,7 +2144,6 @@ export class Converter {
     ax: number,
     ay: number,
     autoOrient: boolean,
-    r: Prop | null,
   ) {
     const verts = kfs.map((k) => asArr(k.s));
     // Build the offset path: tangents are RELATIVE to each keyframe's point.
@@ -1947,15 +2178,13 @@ export class Converter {
 
     rule.decls.push(`offset-path: path('${dStr}')`);
     // Lottie only auto-orients along the path when ao:1; otherwise fix orientation.
+    // NOTE: lottie-web's heading drops to 0 where position stalls; the path tangent holds here.
     rule.decls.push(`offset-rotate: ${autoOrient ? "auto" : "0deg"}`);
     // offset-path coords are absolute comp coords; keep only anchor compensation.
     if (ax !== 0 || ay !== 0)
       rule.decls.push(`transform: translate(${num(-ax)}px, ${num(-ay)}px)`);
 
-    // Arc-length fraction at an arbitrary time. At a vertex this returns that
-    // vertex's exact `frac`; between vertices (e.g. a synthetic clamp boundary
-    // inserted mid-segment) it interpolates in time so a track truncated part
-    // way along its path holds a point *on* the path, not the previous vertex.
+    // Arc-length fraction at a keyframe time; the last of same-time keyframes wins.
     const fracAt = (t: number) => {
       if (t <= kfs[0].t) return frac[0];
       if (t >= kfs[kfs.length - 1].t) return frac[frac.length - 1];
@@ -1970,12 +2199,122 @@ export class Converter {
       kfs,
       sample: (t) => ({ offsetDistance: fracAt(t) }),
     });
-    // rotation still applies statically or via its own channel (handled by caller path).
-    void r;
   }
 
   // --- shape items --------------------------------------------------------
 
+  /** A `fl` item as a fill paint; color and/or opacity may animate. */
+  private fillStyle(it: any, idx: number): FillStyle | null {
+    const c = prop(it.c);
+    const o = prop(it.o);
+    const rule = it.r === 1 || it.r === 2 ? it.r : null;
+    // Color and/or opacity animate: sample the color on the union of both grids, opacity in alpha.
+    if ((c && c.animated && c.kfs) || (o && o.animated && o.kfs)) {
+      const built = colorOpacityChannel(c, o, "fill");
+      return {
+        idx,
+        color: built.base,
+        ch: { kfs: built.kfs, sample: built.ch },
+        rule,
+      };
+    }
+    if (!c) return null;
+    const op = o ? (o.at(0)[0] ?? 100) / 100 : 1;
+    return { idx, color: lottieColor(c.at(0), op), ch: null, rule };
+  }
+
+  /** A `gf` item as a fill paint; animated stops/geometry/opacity drive one gradient channel. */
+  private gradientFillStyle(it: any, idx: number): FillStyle | null {
+    const o = prop(it.o);
+    const opAt = (t: number) => (o ? (o.at(t)[0] ?? 100) / 100 : 1);
+    const stops: Prop | null =
+      it.g?.k?.a === 1
+        ? { animated: true, kfs: it.g.k.k as Kf[], at: () => [] }
+        : null;
+    const kfs = unionKfs([
+      stops,
+      prop(it.s),
+      prop(it.e),
+      prop(it.h),
+      prop(it.a),
+      o,
+    ]);
+    const color = this.buildGradient(it, opAt(kfs.length ? kfs[0].t : 0));
+    if (!color) return null;
+    return {
+      idx,
+      color,
+      ch: kfs.length
+        ? {
+            kfs,
+            sample: (t) => ({
+              fill: this.gradientCssAt(it, t, opAt(t)) ?? color,
+            }),
+          }
+        : null,
+      rule: it.r === 1 || it.r === 2 ? it.r : null,
+    };
+  }
+
+  /** A `st`/`gs` item as a stroke paint; caps/joins default to round (Lottie's 2). */
+  private strokeStyle(it: any, idx: number): StrokeStyle | null {
+    let color: string | null = null;
+    let ch: Track | null = null;
+    if (it.ty === "gs") {
+      // Gradient stroke: `stroke: <gradient>`; static opacity folds into stop alpha.
+      const gso = prop(it.o);
+      color = this.buildGradient(it, gso ? (gso.at(0)[0] ?? 100) / 100 : 1);
+      if (it.g && it.g.k && it.g.k.a === 1)
+        this.warnOnce("animated gradient stroke stops baked to first value");
+      if (gso && gso.animated)
+        this.warnOnce("animated gradient stroke opacity baked to first value");
+    } else {
+      const c = prop(it.c);
+      const o = prop(it.o);
+      if ((c && c.animated && c.kfs) || (o && o.animated && o.kfs)) {
+        const built = colorOpacityChannel(c, o, "stroke");
+        color = built.base;
+        ch = { kfs: built.kfs, sample: built.ch };
+      } else if (c) {
+        color = lottieColor(c.at(0), o ? (o.at(0)[0] ?? 100) / 100 : 1);
+      }
+    }
+    if (!color) return null;
+    const w = prop(it.w);
+    // Dash pattern: `d` is a list of { n: 'd'|'g'|'o', v }; animated dashes bake to t0.
+    let dashArray: number[] | null = null;
+    let dashOffset = 0;
+    if (Array.isArray(it.d)) {
+      const dashes: number[] = [];
+      for (const el of it.d) {
+        const v = prop(el.v);
+        const val = v ? (v.at(0)[0] ?? 0) : 0;
+        if (el.n === "o") dashOffset = val;
+        else dashes.push(val);
+        if (v && v.animated)
+          this.warnOnce("animated stroke dash baked to first value");
+      }
+      if (dashes.length) dashArray = dashes;
+    }
+    return {
+      idx,
+      color,
+      ch,
+      width: w ? (w.at(0)[0] ?? 0) : null,
+      widthCh:
+        w?.animated && w.kfs
+          ? { kfs: w.kfs, sample: (t) => ({ strokeWidth: w.at(t)[0] ?? 0 }) }
+          : null,
+      lineCap: it.lc === 1 ? "butt" : it.lc === 3 ? "square" : "round",
+      lineJoin: it.lj === 1 ? "miter" : it.lj === 3 ? "bevel" : "round",
+      miterLimit: typeof it.ml === "number" ? it.ml : null,
+      dashArray,
+      dashOffset,
+    };
+  }
+
+  /** One shape scope: each style paints the shapes before it, index 0 on top; adjacent styles share a node. */
+  // NOTE: shapes a nested group leaves unfilled take outer styles in the group's own node, not at the outer style's depth.
   private processItems(
     items: any[],
     prefix: string,
@@ -1984,163 +2323,24 @@ export class Converter {
     // Hidden items (hd:true) contribute neither geometry nor paint style.
     items = items.filter((it) => !(it && it.hd === true));
 
-    // Resolve this level's paint style (nearest fill/stroke wins). Stroke color
-    // AND its width/cap/dash all inherit together — a stroke defined on an outer
-    // group (a Lottie `st` sibling of nested shape groups, e.g. one 16px outline
-    // over every tail segment) styles the descendants' paths; inheriting only
-    // the color left them at the default 1px, so segment outlines read as thin
-    // light seams instead of the intended thick divider.
-    let fill: string | null = inherited.fill;
-    let fillCh: ((t: number) => Sample) | null = null;
-    let fillKfs: Kf[] | null = null;
-    let stroke: string | null = inherited.stroke;
-    let strokeCh: ((t: number) => Sample) | null = inherited.strokeCh;
-    let strokeKfs: Kf[] | null = inherited.strokeKfs;
-    let strokeWidth: number | null = inherited.strokeWidth;
-    let lineCap: string | null = inherited.lineCap;
-    let lineJoin: string | null = inherited.lineJoin;
-    let miterLimit: number | null = inherited.miterLimit;
-    let dashArray: number[] | null = inherited.dashArray;
-    let dashOffset = inherited.dashOffset;
-    let gradientFill: string | null = null;
-    // Multiple `fl` in a group = stacked layers of the SAME geometry, painted
-    // first-on-top (Lottie order). Collected here; the first (top) fill becomes
-    // this level's primary paint, the rest are emitted as under-layer copies.
-    const fills: {
-      color: string | null;
-      ch: ((t: number) => Sample) | null;
-      kfs: Kf[] | null;
-      rule: number | null;
-    }[] = [];
-    let fillRule: number | null = null;
+    const fills: FillStyle[] = [];
+    let strokes: StrokeStyle[] = [];
     let trim: TrimInfo | null = null;
-
-    // A stroke inherited from an ancestor group (rather than defined by an `st`
-    // at this level) sits BELOW this level's fills in Lottie's paint order — it's
-    // an outer outline the nearer fills paint over, so only its exposed edge (the
-    // seam between adjacent filled shapes) shows. Emit `paint-order: stroke` for
-    // those so the player draws the stroke behind the fill instead of on top (a
-    // 16px outline over every small segment otherwise reads as a thick ribbon).
-    const hasLocalStroke = items.some((it) => it.ty === "st" || it.ty === "gs");
-
-    for (const it of items) {
+    items.forEach((it, idx) => {
       switch (it.ty) {
-        case "fl": {
-          const c = prop(it.c);
-          const o = prop(it.o);
-          const op = o && !o.animated ? (o.at(0)[0] ?? 100) / 100 : 1;
-          let color: string | null = null,
-            ch: ((t: number) => Sample) | null = null,
-            kfs: Kf[] | null = null;
-          // Color and/or opacity animate: sample the color on the union of both
-          // keyframe grids, folding opacity into alpha. (Animated opacity alone
-          // was previously baked to fully-opaque — the pulse silently vanished.)
-          if ((c && c.animated && c.kfs) || (o && o.animated && o.kfs)) {
-            const built = colorOpacityChannel(c, o, "fill");
-            color = built.base;
-            ch = built.ch;
-            kfs = built.kfs;
-          } else if (c) {
-            color = lottieColor(c.at(0), op);
-          }
-          fills.push({
-            color,
-            ch,
-            kfs,
-            rule: it.r === 1 || it.r === 2 ? it.r : null,
-          });
-          break;
-        }
-        case "st": {
-          const c = prop(it.c);
-          const w = prop(it.w);
-          const o = prop(it.o);
-          const op = o && !o.animated ? (o.at(0)[0] ?? 100) / 100 : 1;
-          // Stroke opacity (`o`) lives on its own track like a fill's: static <100
-          // folds into the color's alpha; animated color and/or opacity drives a
-          // stroke channel (registry animates `stroke` as a color kind).
-          if ((c && c.animated && c.kfs) || (o && o.animated && o.kfs)) {
-            const built = colorOpacityChannel(c, o, "stroke");
-            stroke = built.base;
-            strokeCh = built.ch;
-            strokeKfs = built.kfs;
-          } else if (c) {
-            stroke = lottieColor(c.at(0), op);
-          }
-          if (w) strokeWidth = w.at(0)[0] ?? 0;
-          lineCap = it.lc === 2 ? "round" : it.lc === 3 ? "square" : "butt";
-          lineJoin = it.lj === 2 ? "round" : it.lj === 3 ? "bevel" : "miter";
-          miterLimit = typeof it.ml === "number" ? it.ml : null;
-          // Dash pattern: `d` is a list of { n: 'd'|'g'|'o', v } — dash/gap build
-          // the array (in order), offset is separate. Animated dashes bake to t0.
-          if (Array.isArray(it.d)) {
-            const dashes: number[] = [];
-            for (const el of it.d) {
-              const v = prop(el.v);
-              const val = v ? (v.at(0)[0] ?? 0) : 0;
-              if (el.n === "o") dashOffset = val;
-              else dashes.push(val); // 'd' (dash) and 'g' (gap)
-              if (v && v.animated)
-                this.warnOnce("animated stroke dash baked to first value");
-            }
-            if (dashes.length) dashArray = dashes;
-          }
-          break;
-        }
-        case "gs": {
-          // Gradient stroke: a stroked outline painted with a gradient, NOT a
-          // fill. The player supports `stroke: <gradient>` (strokeGradient); the
-          // outline width/cap/join come off the `gs` exactly like a plain `st`.
-          // Animated width/stops bake to their first value (matching `st`).
-          // Static stroke opacity (`o`<100) folds into every stop's alpha; an
-          // animated `o` bakes to its first value (a per-stop opacity channel
-          // would need a gradient-string channel — worth a follow-up, not this).
-          const gso = prop(it.o);
-          const gsop = gso ? (gso.at(0)[0] ?? 100) / 100 : 1;
-          stroke = this.buildGradient(it, gsop);
-          const w = prop(it.w);
-          if (w) strokeWidth = w.at(0)[0] ?? 0;
-          lineCap = it.lc === 2 ? "round" : it.lc === 3 ? "square" : "butt";
-          lineJoin = it.lj === 2 ? "round" : it.lj === 3 ? "bevel" : "miter";
-          miterLimit = typeof it.ml === "number" ? it.ml : null;
-          if (it.g && it.g.k && it.g.k.a === 1)
-            this.warnOnce(
-              "animated gradient stroke stops baked to first value",
-            );
-          if (gso && gso.animated)
-            this.warnOnce(
-              "animated gradient stroke opacity baked to first value",
-            );
-          break;
-        }
+        case "fl":
         case "gf": {
-          gradientFill = this.buildGradient(it);
-          // Animated stops OR geometry (s/e center-endpoint, h/a highlight) -> a
-          // fill channel of gradient() strings per keyframe (Popkorn interpolates
-          // them; see registry 'gradient'). Drive it off the union of every
-          // animated input's keyframe grid so the sampled gradient matches each
-          // contributing track at its own keyframes.
-          const gradTracks = [
-            it.g && it.g.k && it.g.k.a === 1 ? (it.g.k.k as Kf[]) : null,
-            prop(it.s)?.animated ? prop(it.s)!.kfs : null,
-            prop(it.e)?.animated ? prop(it.e)!.kfs : null,
-            prop(it.h)?.animated ? prop(it.h)!.kfs : null,
-            prop(it.a)?.animated ? prop(it.a)!.kfs : null,
-          ].filter((k): k is Kf[] => !!k && k.length > 0);
-          if (gradTracks.length) {
-            const times = [
-              ...new Set(gradTracks.flatMap((k) => k.map((kf) => kf.t))),
-            ].sort((a, b) => a - b);
-            fillKfs = times.map((t) => {
-              const src = gradTracks
-                .map((tk) => tk.find((kf) => kf.t === t))
-                .find(Boolean);
-              return { t, i: src?.i, o: src?.o, h: src?.h };
-            });
-            fillCh = (t) => ({
-              fill: this.gradientCssAt(it, t) ?? gradientFill!,
-            });
-          }
+          const f =
+            it.ty === "fl"
+              ? this.fillStyle(it, idx)
+              : this.gradientFillStyle(it, idx);
+          if (f) fills.push(f);
+          break;
+        }
+        case "st":
+        case "gs": {
+          const st = this.strokeStyle(it, idx);
+          if (st) strokes.push(st);
           break;
         }
         case "tm": {
@@ -2198,121 +2398,79 @@ export class Converter {
           if (it.ty in BLOCKED_MODIFIERS)
             this.blocked.add(BLOCKED_MODIFIERS[it.ty]);
       }
-    }
-    // The top (first) fill is this level's primary paint — inherited by nested
-    // groups and used by merged/single drawables; the rest paint below it.
-    if (fills.length) {
-      fill = fills[0].color;
-      fillCh = fills[0].ch;
-      fillKfs = fills[0].kfs;
-      if (fills[0].rule) fillRule = fills[0].rule;
-    }
+    });
 
-    // A stroke that reaches into nested `gr` children styles their descendant
-    // fills in Lottie as ONE stroke of the combined paths, painted BELOW every
-    // fill — the fills cover its interior so only the outer edge (the silhouette
-    // seam) shows. Reproducing it per-segment (each fill carrying its own stroke
-    // on top) draws a heavy seam at every interior boundary. When the covered
-    // paths share this level's space (all intervening group transforms identity),
-    // hoist the stroke into one stroke-only node behind the fills, and leave the
-    // fills unstroked. (Otherwise fall through to per-node paint-order: stroke.)
+    const strokeDecls = (rule: Rule, s: StrokeStyle, paintOrder: boolean) => {
+      rule.decls.push(`stroke: ${s.color}`);
+      if (paintOrder) rule.decls.push(`paint-order: stroke`);
+      if (s.width != null) rule.decls.push(`stroke-width: ${num(s.width)}px`);
+      if (s.lineCap !== "butt") rule.decls.push(`stroke-linecap: ${s.lineCap}`);
+      if (s.lineJoin !== "miter")
+        rule.decls.push(`stroke-linejoin: ${s.lineJoin}`);
+      if (s.miterLimit != null && s.miterLimit !== 4)
+        rule.decls.push(`stroke-miterlimit: ${num(s.miterLimit)}`);
+      if (s.dashArray)
+        rule.decls.push(
+          `stroke-dasharray: ${s.dashArray.map((d) => `${num(d)}px`).join(" ")}`,
+        );
+      if (s.dashOffset)
+        rule.decls.push(`stroke-dashoffset: ${num(s.dashOffset)}px`);
+    };
+
+    // A single group-level stroke reaching into nested groups strokes their shapes
+    // as ONE outline below every fill, so only the silhouette shows. When the
+    // covered paths share this scope's space, hoist it into one stroke-only node
+    // behind the fills (per-shape strokes on top would seam every boundary).
     let hoistStroke: Rule | null = null;
     if (
-      hasLocalStroke &&
-      stroke &&
-      strokeWidth != null &&
+      strokes.length === 1 &&
+      strokes[0].width != null &&
       items.some((it) => it.ty === "gr")
     ) {
-      const covered = collectStrokeableDraws(items);
+      const st = strokes[0];
+      const covered = collectStrokeableDraws(items, st.idx);
       if (covered && covered.length > 1) {
         const node = this.buildMergedPath(
           covered,
           this.uniqueId(prefix + "-stroke"),
-          fillRule,
+          fills[0]?.rule ?? null,
         );
         if (node) {
-          node.decls.push(
-            "fill: none",
-            `stroke: ${stroke}`,
-            `stroke-width: ${num(strokeWidth)}px`,
-          );
-          if (lineCap && lineCap !== "butt")
-            node.decls.push(`stroke-linecap: ${lineCap}`);
-          if (lineJoin && lineJoin !== "miter")
-            node.decls.push(`stroke-linejoin: ${lineJoin}`);
-          if (miterLimit != null && miterLimit !== 4)
-            node.decls.push(`stroke-miterlimit: ${num(miterLimit)}`);
-          if (dashArray)
-            node.decls.push(
-              `stroke-dasharray: ${dashArray.map((d) => `${num(d)}px`).join(" ")}`,
-            );
-          if (dashOffset)
-            node.decls.push(`stroke-dashoffset: ${num(dashOffset)}px`);
-          if (strokeCh && strokeKfs)
-            node.channels.push({
-              priority: 1,
-              kfs: strokeKfs,
-              sample: strokeCh,
-            });
+          node.decls.push("fill: none");
+          strokeDecls(node, st, false);
+          if (st.ch) node.channels.push({ priority: 1, ...st.ch });
+          if (st.widthCh) node.channels.push({ priority: 1, ...st.widthCh });
           this.finalizeAnim(node);
           hoistStroke = node;
-          // The fills below now paint unstroked; the hoisted node is the stroke.
-          stroke = null;
-          strokeCh = null;
-          strokeKfs = null;
-          strokeWidth = null;
-          lineCap = null;
-          lineJoin = null;
-          miterLimit = null;
-          dashArray = null;
-          dashOffset = 0;
+          strokes = [];
         }
       }
     }
 
-    const effectiveFill = gradientFill ?? fill;
-    // A trim applies to preceding sibling shapes in Lottie, which may be a
-    // sibling `gr` group rather than a drawable in this same items array —
-    // inherit it down so descendants of that group still pick it up.
+    // A trim applies to preceding shapes, possibly inside a sibling group: inherit it down.
     const effectiveTrim = trim ?? inherited.trim;
-    const style: InheritedStyle = {
-      fill: effectiveFill,
-      stroke,
-      strokeCh,
-      strokeKfs,
-      trim: effectiveTrim,
-      strokeWidth,
-      lineCap,
-      lineJoin,
-      miterLimit,
-      dashArray,
-      dashOffset,
-    };
+    // Outer styles reach this scope only where it has no style of that kind (nearest wins).
+    const outerFill = fills.length ? null : inherited.fill;
+    const outerStroke = strokes.length || hoistStroke ? null : inherited.stroke;
+    const after = <T extends { idx: number }>(list: T[], pos: number) =>
+      list.find((s) => s.idx > pos) ?? null;
 
-    // `layer` overrides the fill for one stacked under-layer of a multi-fill
-    // group; omitted, the level's primary (gradient or top) fill is used.
-    const applyStyle = (rule: Rule, layer?: (typeof fills)[number]) => {
-      const layerFill = layer ? layer.color : effectiveFill;
-      if (layerFill) rule.decls.push(`fill: ${layerFill}`);
-      else rule.decls.push(`fill: none`);
-      if (stroke) rule.decls.push(`stroke: ${stroke}`);
-      if (stroke && !hasLocalStroke) rule.decls.push(`paint-order: stroke`);
-      if (strokeWidth != null)
-        rule.decls.push(`stroke-width: ${num(strokeWidth)}px`);
-      if (lineCap && lineCap !== "butt")
-        rule.decls.push(`stroke-linecap: ${lineCap}`);
-      if (lineJoin && lineJoin !== "miter")
-        rule.decls.push(`stroke-linejoin: ${lineJoin}`);
-      if (miterLimit != null && miterLimit !== 4)
-        rule.decls.push(`stroke-miterlimit: ${num(miterLimit)}`);
-      if (dashArray)
-        rule.decls.push(
-          `stroke-dasharray: ${dashArray.map((d) => `${num(d)}px`).join(" ")}`,
-        );
-      if (dashOffset)
-        rule.decls.push(`stroke-dashoffset: ${num(dashOffset)}px`);
-      if ((layer ? layer.rule : fillRule) === 2)
-        rule.decls.push(`fill-rule: evenodd`);
+    // `copy` marks an extra node over the same shapes, so trim bookkeeping counts it once.
+    const applyStyle = (
+      rule: Rule,
+      fill: FillStyle | null,
+      stroke: StrokeStyle | null,
+      copy: boolean,
+    ) => {
+      rule.decls.push(fill ? `fill: ${fill.color}` : `fill: none`);
+      if (stroke) {
+        // An outer stroke sits below this scope's fills; a local fill listed first paints over its stroke.
+        const local = strokes.includes(stroke);
+        const fillOver =
+          !local || (!!fill && fills.includes(fill) && fill.idx < stroke.idx);
+        strokeDecls(rule, stroke, fillOver);
+      }
+      if (fill?.rule === 2) rule.decls.push(`fill-rule: evenodd`);
       if (effectiveTrim) {
         if (!effectiveTrim.startCh)
           rule.decls.push(`trim-start: ${num(effectiveTrim.start)}%`);
@@ -2324,93 +2482,46 @@ export class Converter {
           );
         if (effectiveTrim.sequential) {
           rule.decls.push("trim-mode: sequential");
-          if (!layer && ++effectiveTrim.uses === 2)
+          if (!copy && ++effectiveTrim.uses === 2)
             this.warnOnce(
               "trim individually (m:2) across separate shapes trims each shape on its own",
             );
         }
-        if (effectiveTrim.startCh)
-          rule.channels.push({
-            priority: 1,
-            kfs: effectiveTrim.startCh.kfs,
-            sample: effectiveTrim.startCh.sample,
-          });
-        if (effectiveTrim.endCh)
-          rule.channels.push({
-            priority: 1,
-            kfs: effectiveTrim.endCh.kfs,
-            sample: effectiveTrim.endCh.sample,
-          });
-        if (effectiveTrim.offsetCh)
-          rule.channels.push({
-            priority: 1,
-            kfs: effectiveTrim.offsetCh.kfs,
-            sample: effectiveTrim.offsetCh.sample,
-          });
+        for (const tc of [
+          effectiveTrim.startCh,
+          effectiveTrim.endCh,
+          effectiveTrim.offsetCh,
+        ])
+          if (tc) rule.channels.push({ priority: 1, ...tc });
       }
-      const lch = layer ? layer.ch : fillCh,
-        lkfs = layer ? layer.kfs : fillKfs;
-      if (lch && lkfs)
-        rule.channels.push({ priority: 1, kfs: lkfs, sample: lch });
-      if (strokeCh && strokeKfs)
-        rule.channels.push({ priority: 1, kfs: strokeKfs, sample: strokeCh });
+      if (fill?.ch) rule.channels.push({ priority: 1, ...fill.ch });
+      if (stroke?.ch) rule.channels.push({ priority: 1, ...stroke.ch });
+      if (stroke?.widthCh)
+        rule.channels.push({ priority: 1, ...stroke.widthCh });
     };
 
-    const out: Rule[] = [];
+    // Paint-order sort keys: Lottie item index, top first.
+    const placed: { pos: number; rule: Rule }[] = [];
     let dcount = 0;
 
-    // Merge-paths (mm) unions the drawables preceding it into one path. Canvas2D
-    // nonzero fill of multiple subpaths in a single path IS visual union, so no
-    // player feature is needed — just concatenate subpaths. A single-input merge
-    // is a visual no-op for ANY mode (it passes straight through the loop below);
-    // multi-input merges only union (modes 1/2). Modes 3/4/5 stay blocked.
-    // Known limitation: a STROKE on a merged path shows interior seams (fills are
-    // unioned, strokes are not — Canvas draws every subpath's outline).
-    let mergeSet: Set<any> | null = null;
+    // Merge-paths (mm) unions the drawables before it; nonzero fill of one
+    // compound path is that union, so they join the sibling compound path below.
+    // Multi-input modes 3/4/5 stay blocked. Strokes still show interior seams.
     const mmIdx = items.findIndex((it) => it.ty === "mm");
+    let merged = false;
     if (mmIdx >= 0) {
       const mode = items[mmIdx].mm;
-      const drawables = items
-        .slice(0, mmIdx)
-        .filter(
-          (it) =>
-            it.ty === "rc" ||
-            it.ty === "el" ||
-            it.ty === "sh" ||
-            it.ty === "sr",
-        );
-      if (drawables.length > 1) {
-        if (mode === 1 || mode === 2) {
-          mergeSet = new Set(drawables);
-          const merged = this.buildMergedPath(
-            drawables,
-            this.uniqueId(prefix + "-merge"),
-            fillRule,
-          );
-          if (merged) {
-            if (stroke)
-              this.warnOnce(
-                "stroke on a merged path shows interior seams (fills are unioned, strokes are not)",
-              );
-            applyStyle(merged);
-            this.finalizeAnim(merged);
-            out.push(merged);
-          }
-        } else {
-          this.blocked.add(`merge mode ${mode} (mm)`); // subtract/intersect/exclude
-        }
+      const n = items.slice(0, mmIdx).filter(isDrawable).length;
+      if (n > 1) {
+        if (mode === 1 || mode === 2) merged = true;
+        else this.blocked.add(`merge mode ${mode} (mm)`);
       }
     }
 
-    // Sibling drawables in a group all share this level's single fill and are
-    // painted by Lottie as ONE nonzero region — so an inner, opposite-wound
-    // contour cuts a hole (e.g. an outline drawn as outer + inner path). Emitting
-    // them as separate solid fills loses that hole (the outline fills in solid),
-    // so >1 drawable is merged into one path just like an explicit `mm` union.
-    const siblingDraws: any[] = [];
-    let drawIdx = -1;
-    for (const it of items) {
-      if (mergeSet && mergeSet.has(it)) continue;
+    // Sibling drawables under one style are ONE nonzero region (an opposite-wound
+    // inner contour cuts a hole), so >1 drawable merges into one path.
+    const draws: { it: any; idx: number }[] = [];
+    items.forEach((it, idx) => {
       if (it.ty === "gr") {
         const gid = this.uniqueId(
           prefix + "-" + (it.nm ? it.nm : `g${dcount++}`),
@@ -2424,58 +2535,163 @@ export class Converter {
         };
         const tr = (it.it || []).find((x: any) => x.ty === "tr");
         if (tr) this.applyTransform(trToKs(tr), grp, 0);
+        const style: InheritedStyle = {
+          fill: after(fills, idx) ?? outerFill,
+          stroke: hoistStroke
+            ? null
+            : (after(strokes, idx) ?? inherited.stroke),
+          trim: effectiveTrim,
+        };
         grp.children.push(...this.processItems(it.it || [], gid, style));
         this.finalizeAnim(grp);
-        out.push(grp);
-      } else if (
-        it.ty === "rc" ||
-        it.ty === "el" ||
-        it.ty === "sh" ||
-        it.ty === "sr"
-      ) {
-        if (drawIdx < 0) drawIdx = out.length;
-        siblingDraws.push(it);
-      }
-    }
-    // >1 `fl` stacks copies of the same geometry, one per fill, in Lottie order
-    // (first ends up on top after the reverse below); a single/absent fill emits
-    // one node with the level's primary paint.
-    const paintLayers: ((typeof fills)[number] | undefined)[] =
-      fills.length > 1 ? fills : [undefined];
-    const emit = (make: () => Rule | null) => {
-      paintLayers.forEach((layer, i) => {
-        const node = make();
-        if (!node) return;
-        applyStyle(node, layer);
-        this.finalizeAnim(node);
-        out.splice(drawIdx + i, 0, node);
-      });
+        placed.push({ pos: idx, rule: grp });
+        const under = effectiveTrim
+          ? null
+          : this.outerFillUnder(it, gid, after(fills, idx), tr);
+        if (under) placed.push(under);
+      } else if (isDrawable(it)) draws.push({ it, idx });
+    });
+    const baseName = new Map<any, string>();
+    const nameOf = (it: any) => {
+      if (!baseName.has(it))
+        baseName.set(it, prefix + "-" + (it.nm ? it.nm : `s${dcount++}`));
+      return baseName.get(it)!;
     };
-    if (siblingDraws.length === 1) {
-      const it = siblingDraws[0];
-      const base = prefix + "-" + (it.nm ? it.nm : `s${dcount++}`);
-      // A trim keys off the outline's start point, so el/rc keep Lottie's as a path.
-      const asPath =
-        effectiveTrim && stroke && (it.ty === "el" || it.ty === "rc");
-      emit(() =>
-        asPath
-          ? this.buildMergedPath([it], this.uniqueId(base), fillRule)
-          : this.buildDrawable(it, base),
-      );
-    } else if (siblingDraws.length > 1) {
-      emit(() =>
-        this.buildMergedPath(
-          siblingDraws,
-          this.uniqueId(prefix + "-shapes"),
-          fillRule,
-        ),
-      );
+
+    // Group consecutive local styles that cover the same shapes into one node.
+    const styles = [...fills, ...strokes].sort((a, b) => a.idx - b.idx);
+    const nodes: {
+      pos: number;
+      fill: FillStyle | null;
+      stroke: StrokeStyle | null;
+      shapes: any[];
+    }[] = [];
+    for (const s of styles) {
+      const shapes = draws.filter((d) => d.idx < s.idx).map((d) => d.it);
+      const isFill = fills.includes(s as FillStyle);
+      const last = nodes[nodes.length - 1];
+      if (
+        last &&
+        last.shapes.length === shapes.length &&
+        (isFill ? !last.fill : !last.stroke)
+      ) {
+        if (isFill) last.fill = s as FillStyle;
+        else last.stroke = s as StrokeStyle;
+      } else
+        nodes.push({
+          pos: s.idx,
+          fill: isFill ? (s as FillStyle) : null,
+          stroke: isFill ? null : (s as StrokeStyle),
+          shapes,
+        });
     }
-    // A hoisted group stroke paints beneath every fill: last in Lottie (top-first)
-    // order so it lands first (behind) after the reverse below.
-    if (hoistStroke) out.push(hoistStroke);
+    // Outer styles cover every shape here: the bottom local node, plus any trailing shapes.
+    const lastStyle = styles.length ? styles[styles.length - 1].idx : -1;
+    const bottom = nodes[nodes.length - 1];
+    if (bottom) {
+      bottom.fill ??= outerFill;
+      bottom.stroke ??= outerStroke;
+    }
+    const trailing = draws.filter((d) => d.idx > lastStyle).map((d) => d.it);
+    const tFill = inherited.fill,
+      tStroke = hoistStroke ? null : inherited.stroke;
+    // Unstyled trailing shapes still emit (as fill: none), so they paint nothing.
+    if (trailing.length)
+      nodes.push({
+        pos: items.length + 1,
+        fill: tFill,
+        stroke: tStroke,
+        shapes: trailing,
+      });
+
+    if (merged && nodes.some((n) => n.stroke))
+      this.warnOnce(
+        "stroke on a merged path shows interior seams (fills are unioned, strokes are not)",
+      );
+    let emitted = 0;
+    for (const n of nodes) {
+      if (!n.shapes.length) continue;
+      let node: Rule | null;
+      if (n.shapes.length === 1) {
+        const it = n.shapes[0];
+        // A trim keys off the outline's start point, so el/rc keep Lottie's as a path.
+        const asPath =
+          effectiveTrim &&
+          n.stroke &&
+          (it.ty === "el" || it.ty === "rc" || (it.ty === "sr" && it.d === 3));
+        node = asPath
+          ? this.buildMergedPath(
+              [it],
+              this.uniqueId(nameOf(it)),
+              n.fill?.rule ?? null,
+            )
+          : this.buildDrawable(it, nameOf(it));
+      } else
+        node = this.buildMergedPath(
+          n.shapes,
+          this.uniqueId(prefix + "-shapes"),
+          n.fill?.rule ?? null,
+        );
+      if (!node) continue;
+      applyStyle(node, n.fill, n.stroke, emitted++ > 0);
+      this.finalizeAnim(node);
+      placed.push({ pos: n.pos, rule: node });
+    }
+    // A hoisted group stroke paints beneath every fill.
+    if (hoistStroke) placed.push({ pos: items.length, rule: hoistStroke });
     // Lottie paints shape items top-first; Popkorn paints first-behind -> reverse.
-    return out.reverse();
+    return placed
+      .sort((a, b) => a.pos - b.pos)
+      .map((p) => p.rule)
+      .reverse();
+  }
+
+  /** A local fill below a self-filled nested group, painted under its shapes at the fill's depth. */
+  // NOTE: overlap with the fill's own node paints twice (one compound path in Lottie).
+  private outerFillUnder(
+    g: any,
+    gid: string,
+    fill: FillStyle | null,
+    tr: any,
+  ): { pos: number; rule: Rule } | null {
+    const its: any[] = (g.it || []).filter((x: any) => x && x.hd !== true);
+    let lastFill = its.length - 1;
+    while (
+      lastFill >= 0 &&
+      its[lastFill].ty !== "fl" &&
+      its[lastFill].ty !== "gf"
+    )
+      lastFill--;
+    // Gradient points live in the outer space, so a transformed group can't carry them.
+    if (
+      !fill ||
+      lastFill < 0 ||
+      (fill.color.includes("gradient(") && !isIdentityTr(tr))
+    )
+      return null;
+    const covered = collectStrokeableDraws(its, lastFill);
+    if (!covered?.length) return null;
+    const node = this.buildMergedPath(
+      covered,
+      this.uniqueId(`${gid}-under`),
+      fill.rule,
+    );
+    if (!node) return null;
+    node.decls.push(`fill: ${fill.color}`);
+    if (fill.rule === 2) node.decls.push("fill-rule: evenodd");
+    if (fill.ch) node.channels.push({ priority: 1, ...fill.ch });
+    this.finalizeAnim(node);
+    if (isIdentityTr(tr)) return { pos: fill.idx + 0.5, rule: node };
+    const wrap: Rule = {
+      id: this.uniqueId(`${gid}-under-xf`),
+      type: "group",
+      decls: [],
+      channels: [],
+      children: [node],
+    };
+    this.applyTransform(trToKs(tr), wrap, 0, { skipOpacity: true });
+    this.finalizeAnim(wrap);
+    return { pos: fill.idx + 0.5, rule: wrap };
   }
 
   private buildDrawable(it: any, rawId: string): Rule | null {
@@ -2501,6 +2717,19 @@ export class Converter {
       );
       const r = rnd ? rnd.at(0)[0] || 0 : 0;
       if (r) rule.decls.push(`rx: ${num(r)}px`, `ry: ${num(r)}px`);
+      if (rnd?.animated && rnd.kfs)
+        rule.channels.push({
+          priority: 3,
+          kfs: rnd.kfs,
+          sample: (t) => {
+            const ss = s!.at(t);
+            const v = Math.max(
+              0,
+              Math.min(rnd.at(t)[0] || 0, ss[0] / 2, ss[1] / 2),
+            );
+            return { rx: v, ry: v };
+          },
+        });
       if ((p && p.animated) || (s && s.animated)) {
         const pk = p && p.animated ? p.kfs! : [];
         const sk = s && s.animated ? s.kfs! : [];
@@ -2565,8 +2794,8 @@ export class Converter {
     }
     if (it.ty === "sr") {
       // Polystar: sy 1 = star, 2 = polygon. pt=sides, or/ir=radii, r=rotation
-      // (deg), os/is=roundness (%), p=center. sides is static; radii/rotation/
-      // center animate. Geometry is synthesized into a path downstream.
+      // (deg), os/is=roundness (%), p=center; all animate. Geometry is
+      // synthesized into a path downstream.
       const star = it.sy !== 2;
       const rule: Rule = {
         id,
@@ -2583,7 +2812,7 @@ export class Converter {
         os = prop(it.os),
         is = prop(it.is);
       const pv = p ? p.at(0) : [0, 0];
-      rule.decls.push(`sides: ${num(pt ? pt.at(0)[0] : 5, 0)}`);
+      rule.decls.push(`sides: ${num(pt ? pt.at(0)[0] : 5)}`);
       rule.decls.push(`outer-radius: ${num(or ? or.at(0)[0] : 0)}px`);
       if (star) rule.decls.push(`inner-radius: ${num(ir ? ir.at(0)[0] : 0)}px`);
       rule.decls.push(`cx: ${num(pv[0])}px`, `cy: ${num(pv[1])}px`);
@@ -2593,6 +2822,18 @@ export class Converter {
         isv = is ? is.at(0)[0] : 0;
       if (osv) rule.decls.push(`outer-roundness: ${num(osv)}%`);
       if (star && isv) rule.decls.push(`inner-roundness: ${num(isv)}%`);
+      // Polygons ignore inner radius/roundness (AE); the player floors fractional sides.
+      for (const [v, key, pri] of [
+        [pt, "sides", 2],
+        [os, "outerRoundness", 1],
+        [star ? is : null, "innerRoundness", 1],
+      ] as const)
+        if (v?.animated && v.kfs)
+          rule.channels.push({
+            priority: pri,
+            kfs: v.kfs,
+            sample: (t) => ({ [key]: v.at(t)[0] ?? 0 }),
+          });
       if (or && or.animated && or.kfs)
         rule.channels.push({
           priority: 5,
@@ -2789,8 +3030,8 @@ export class Converter {
     // subtree and is emitted as `time-offset` on the group, never folded in here.
     // Clamp each channel to the comp's [ip, op] window; AE often leaves keyframes
     // outside the work area that never play. A segment crossing ip is kept whole
-    // and started part-way via a negative delay; one crossing op is cut there
-    // (sampled, eased). A track entirely outside collapses to a static pose.
+    // and started part-way via a negative delay; one crossing op is kept whole too
+    // (playback ends at :root duration). A track entirely outside collapses to a static pose.
     const lo = this.clampIp,
       hi = this.clampOp;
     const anims: AnimSpec[] = [];
@@ -2810,13 +3051,10 @@ export class Converter {
         // Keep from the last keyframe at or before ip: its segment is live at ip.
         let k = 0;
         while (k + 1 < times.length && times[k + 1] <= lo) k++;
-        const inRange = times.slice(k).filter((t) => t <= hi);
-        // NOTE: an explicit scene length would let op keep whole segments too.
-        if (
-          times.some((t) => t > hi) &&
-          (inRange.length === 0 || inRange[inRange.length - 1] < hi)
-        )
-          inRange.push(hi);
+        // Keep through the first keyframe at or after op: :root duration ends playback there.
+        let m = k;
+        while (m < times.length - 1 && times[m] < hi) m++;
+        const inRange = times.slice(k, m + 1);
         times =
           inRange.length && inRange[inRange.length - 1] <= lo ? [lo] : inRange;
       }
@@ -2836,20 +3074,20 @@ export class Converter {
         const t = times[i];
         const block: AnimSpec["blocks"][number] = {
           offset: (span > 0 ? (t - t0) / span : 0) * 100,
-          decls: declsFromSample(ch.sample(easedSampleTime(ch.kfs, t))),
+          decls: declsFromSample(ch.sample(t)),
         };
         if (i < times.length - 1) {
-          const easing = this.clippedSegmentEasing(ch, t, times[i + 1]);
+          const easing = this.segmentEasing(ch, t);
           if (easing) block.easing = easing;
         }
         blocks.push(block);
       }
       let durationSec = span / this.fr,
-        delaySec = (t0 - this.ip) / this.fr;
+        delaySec = (t0 - this.origin) / this.fr;
       if (t0 < lo) {
         // Emitted times are ms-rounded; anchor the end so a negative delay keeps it exact.
         const ms = (v: number) => Math.round(v * 1000) / 1000;
-        const endSec = ms((tN - this.ip) / this.fr);
+        const endSec = ms((tN - this.origin) / this.fr);
         delaySec = ms(delaySec);
         durationSec = endSec - delaySec;
       }
@@ -2864,25 +3102,6 @@ export class Converter {
 
     rule.channels = [];
     if (anims.length) rule.anims = anims;
-  }
-
-  /** Easing for emitted segment [ta, tb], which may be a clamp-cut piece of a source segment. */
-  private clippedSegmentEasing(
-    ch: Channel,
-    ta: number,
-    tb: number,
-  ): string | null {
-    const kfs = ch.kfs;
-    const j = sourceSegment(kfs, ta);
-    if (j < 0) return this.segmentEasing(ch, ta);
-    const a = kfs[j],
-      b = kfs[j + 1];
-    if (a.t === ta && b.t === tb) return this.segmentEasing(ch, ta);
-    const easing = this.segmentEasing(ch, a.t);
-    const bz = kfBezier(a);
-    if (!easing || !bz) return easing;
-    const span = b.t - a.t;
-    return subBezierEasing(bz, (ta - a.t) / span, (tb - a.t) / span);
   }
 
   /** Per-segment easing from a channel's departing keyframe at time t. */
@@ -2948,6 +3167,11 @@ function declsFromSample(s: Sample): string[] {
     out.push(`inner-radius: ${num(s.innerRadius)}px`);
   if (s.starRotation !== undefined)
     out.push(`rotation: ${num(s.starRotation)}deg`);
+  if (s.sides !== undefined) out.push(`sides: ${num(s.sides)}`);
+  if (s.outerRoundness !== undefined)
+    out.push(`outer-roundness: ${num(s.outerRoundness)}%`);
+  if (s.innerRoundness !== undefined)
+    out.push(`inner-roundness: ${num(s.innerRoundness)}%`);
   if (s.d !== undefined) out.push(`d: '${s.d}'`);
   if (s.clipPath !== undefined) out.push(`clip-path: ${s.clipPath}`);
   return out;
@@ -3130,7 +3354,8 @@ function drawableToDAt(it: any, t: number): string {
     const p = prop(it.p),
       s = prop(it.s),
       rnd = prop(it.r);
-    return rectToD(p!.at(t), s!.at(t), rnd ? rnd.at(t)[0] || 0 : 0);
+    const d = rectToD(p!.at(t), s!.at(t), rnd ? rnd.at(t)[0] || 0 : 0);
+    return it.d === 3 ? reverseD(d) : d;
   }
   if (it.ty === "el") {
     const p = prop(it.p),
@@ -3139,8 +3364,38 @@ function drawableToDAt(it: any, t: number): string {
       sv = s!.at(t);
     return ellipseToD(pv[0], pv[1], sv[0] / 2, sv[1] / 2, it.d === 3);
   }
-  if (it.ty === "sr") return polystarToD(it, t);
+  if (it.ty === "sr") {
+    const d = polystarToD(it, t);
+    return it.d === 3 ? reverseD(d) : d;
+  }
   return "";
+}
+
+/** The same closed outline traversed the other way, from the same start point. */
+function reverseD(d: string): string {
+  const cmds = parsePath(d) as any[];
+  if (!cmds.length || cmds[0].type !== "M") return d;
+  const p0 = { x: cmds[0].x, y: cmds[0].y };
+  const segs = cmds.slice(1).filter((c) => c.type !== "Z");
+  let prev = p0;
+  const pts = segs.map((c) => {
+    const from = prev;
+    prev = { x: c.x, y: c.y };
+    return { c, from };
+  });
+  if (prev.x !== p0.x || prev.y !== p0.y)
+    pts.push({ c: { type: "L", x: p0.x, y: p0.y }, from: prev });
+  const out: any[] = [{ type: "M", x: p0.x, y: p0.y }];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const { c, from } = pts[i];
+    if (c.type === "C")
+      out.push({ type: "C", x1: c.x2, y1: c.y2, x2: c.x1, y2: c.y1, ...from });
+    else if (c.type === "Q")
+      out.push({ type: "Q", x1: c.x1, y1: c.y1, ...from });
+    else out.push({ type: "L", ...from });
+  }
+  out.push({ type: "Z" });
+  return commandsToD(out);
 }
 
 /** True if a drawable's geometry animates (so a merge must sample per keyframe). */
@@ -3165,7 +3420,12 @@ function drawableKfs(it: any): Kf[] {
 
 /** A group `tr` item has the same shape as a layer `ks`. */
 function trToKs(tr: any): any {
-  return { o: tr.o, r: tr.r, p: tr.p, a: tr.a, s: tr.s, sk: tr.sk };
+  return { o: tr.o, r: tr.r, p: tr.p, a: tr.a, s: tr.s, sk: tr.sk, sa: tr.sa };
+}
+
+/** A geometry item (rect, ellipse, path, polystar). */
+function isDrawable(it: any): boolean {
+  return it.ty === "rc" || it.ty === "el" || it.ty === "sh" || it.ty === "sr";
 }
 
 /** A group transform that neither moves, rotates, scales nor skews its contents. */
@@ -3193,9 +3453,8 @@ function isIdentityTr(tr: any): boolean {
  * any intervening group transform is non-identity — then the paths don't share
  * one coordinate space and can't be unioned into a single stroke node here.
  */
-function collectStrokeableDraws(items: any[]): any[] | null {
-  const stIdx = items.map((it) => it.ty).lastIndexOf("st");
-  const scope = stIdx >= 0 ? items.slice(0, stIdx) : items;
+function collectStrokeableDraws(items: any[], stIdx: number): any[] | null {
+  const scope = items.slice(0, stIdx);
   const out: any[] = [];
   let ok = true;
   const walk = (its: any[]) => {
@@ -3222,6 +3481,66 @@ function collectStrokeableDraws(items: any[]): any[] | null {
   return ok ? out : null;
 }
 
+/** Numeric font weight from a Lottie font's `fWeight`, else its `fStyle` words. */
+function fontWeight(fWeight: unknown, style: string): number | null {
+  const n = Number(fWeight);
+  if (fWeight !== "" && fWeight != null && Number.isFinite(n) && n > 0)
+    return n;
+  const s = style.toLowerCase().replace(/[\s_-]/g, "");
+  const words: [RegExp, number][] = [
+    [/thin|hairline/, 100],
+    [/(extra|ultra)light/, 200],
+    [/light/, 300],
+    [/medium/, 500],
+    [/(semi|demi)bold/, 600],
+    [/(extra|ultra)bold/, 800],
+    [/black|heavy/, 900],
+    [/bold/, 700],
+  ];
+  for (const [re, w] of words) if (re.test(s)) return w;
+  return null;
+}
+
+/** Lottie blend mode (bm) -> CSS mix-blend-mode; 17 Hard Mix has no player equivalent. */
+const BLEND_MODES: Record<number, string> = {
+  1: "multiply",
+  2: "screen",
+  3: "overlay",
+  4: "darken",
+  5: "lighten",
+  6: "color-dodge",
+  7: "color-burn",
+  8: "hard-light",
+  9: "soft-light",
+  10: "difference",
+  11: "exclusion",
+  12: "hue",
+  13: "saturation",
+  14: "color",
+  15: "luminosity",
+  16: "plus-lighter",
+};
+
+/** A layer matted by another; `tt: 0` means no matte. */
+function hasMatte(l: any): boolean {
+  return l.tt !== undefined && l.tt !== null && l.tt !== 0;
+}
+
+/** Lottie layer-mask mode -> CSS mask-composite (l/d/f per thorvg's max/min/|a−b| at hard edges). */
+const MASK_OP: Record<string, string> = {
+  a: "add",
+  s: "subtract",
+  i: "intersect",
+  l: "add",
+  d: "intersect",
+  f: "exclude",
+};
+
+/** Covers any layer-space extent; the complement of an inverted mask is cut from it. */
+const HUGE_RECT = "M -100000 -100000 H 100000 V 100000 H -100000 Z";
+
+type LayerMask = { base: string; channel: Channel | null } | { stack: any[] };
+
 /** Lottie track-mask type (tt) -> Popkorn mask mode. */
 const MASK_MODE: Record<number, string> = {
   1: "alpha",
@@ -3246,89 +3565,11 @@ function assetSrc(asset: any): string {
  * 'linear'. First-seen wins on ties (deterministic given block order). This
  * value goes in the `animation:` shorthand; keyframes matching it drop their
  * own `animation-timing-function` (player: `prev.easing || defaultEasing`). */
-/** Index j of the non-empty keyframe segment [kfs[j].t, kfs[j+1].t) holding t, or -1. */
-function sourceSegment(kfs: Kf[], t: number): number {
-  for (let j = kfs.length - 2; j >= 0; j--)
-    if (kfs[j].t <= t && t < kfs[j + 1].t) return j;
-  return -1;
-}
-
 /** A keyframe's departing cubic-bezier [x1, y1, x2, y2], or null for holds/missing tangents. */
 function kfBezier(kf: Kf): number[] | null {
   if (kf.h === 1 || !kf.o || !kf.i) return null;
   const bz = [first(kf.o.x), first(kf.o.y), first(kf.i.x), first(kf.i.y)];
   return bz.some((v) => v === undefined || isNaN(v)) ? null : bz;
-}
-
-function cubicAt(p1: number, p2: number, s: number): number {
-  const r = 1 - s;
-  return 3 * r * r * s * p1 + 3 * r * s * s * p2 + s * s * s;
-}
-
-/** Curve parameter s where the timing bezier's x equals u (x is monotone for x1, x2 in [0, 1]). */
-function bezierParamAtX(bz: number[], u: number): number {
-  const x1 = Math.min(Math.max(bz[0], 0), 1),
-    x2 = Math.min(Math.max(bz[2], 0), 1);
-  let lo = 0,
-    hi = 1;
-  for (let k = 0; k < 50; k++) {
-    const m = (lo + hi) / 2;
-    if (cubicAt(x1, x2, m) < u) lo = m;
-    else hi = m;
-  }
-  return (lo + hi) / 2;
-}
-
-/**
- * The frame whose LINEAR sample equals the eased value at frame t: channel
- * samplers interpolate linearly between their keyframes, so a clamp boundary
- * cut mid-segment is sampled at the eased progress (or held, for `h` keys).
- */
-function easedSampleTime(kfs: Kf[], t: number): number {
-  const j = sourceSegment(kfs, t);
-  if (j < 0 || kfs[j].t === t) return t;
-  const a = kfs[j],
-    span = kfs[j + 1].t - a.t;
-  if (a.h === 1) return a.t;
-  const bz = kfBezier(a);
-  if (!bz) return t;
-  // NOTE: overshooting easing (y outside [0, 1]) clamps at a cut boundary.
-  const y = cubicAt(bz[1], bz[3], bezierParamAtX(bz, (t - a.t) / span));
-  return a.t + span * Math.min(Math.max(y, 0), 1);
-}
-
-/** The [u0, u1] (time-fraction) piece of a timing bezier, renormalized to a cubic-bezier(). */
-function subBezierEasing(bz: number[], u0: number, u1: number): string {
-  const s0 = u0 <= 0 ? 0 : bezierParamAtX(bz, u0),
-    s1 = u1 >= 1 ? 1 : bezierParamAtX(bz, u1);
-  const pts = [
-    [0, 0],
-    [bz[0], bz[1]],
-    [bz[2], bz[3]],
-    [1, 1],
-  ];
-  const lerp = (p: number[], q: number[], s: number) => [
-    p[0] + (q[0] - p[0]) * s,
-    p[1] + (q[1] - p[1]) * s,
-  ];
-  // de Casteljau: keep [0, s1], then the tail of that from s0/s1.
-  const split = (p: number[][], s: number, keepLeft: boolean) => {
-    const a = lerp(p[0], p[1], s),
-      b = lerp(p[1], p[2], s),
-      c = lerp(p[2], p[3], s);
-    const d = lerp(a, b, s),
-      e = lerp(b, c, s);
-    const m = lerp(d, e, s);
-    return keepLeft ? [p[0], a, d, m] : [m, e, c, p[3]];
-  };
-  let q = s1 < 1 ? split(pts, s1, true) : pts;
-  if (s0 > 0) q = split(q, s1 > 0 ? s0 / s1 : 0, false);
-  const dx = q[3][0] - q[0][0],
-    dy = q[3][1] - q[0][1];
-  if (dx <= 1e-9 || Math.abs(dy) <= 1e-9) return "linear";
-  const nx = (p: number[]) => Math.min(Math.max((p[0] - q[0][0]) / dx, 0), 1);
-  const ny = (p: number[]) => (p[1] - q[0][1]) / dy;
-  return `cubic-bezier(${num(nx(q[1]), 3)}, ${num(ny(q[1]), 3)}, ${num(nx(q[2]), 3)}, ${num(ny(q[2]), 3)})`;
 }
 
 function modalEasing(blocks: AnimSpec["blocks"]): string {
