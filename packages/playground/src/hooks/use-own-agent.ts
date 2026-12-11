@@ -5,6 +5,7 @@ import { isToolError } from "@/lib/agent-defs";
 import { loadAgentExamples } from "@/lib/agent-examples";
 import { executeToolAsync, type ToolContext } from "@/lib/agent-tools";
 import { track } from "@/lib/analytics";
+import type { ExportTarget } from "@/lib/export-target";
 import { handleTabFrame } from "./tab-frame";
 
 export type OwnAgentStatus = "idle" | "waiting" | "connected" | "disconnected";
@@ -41,6 +42,8 @@ function writeStoredId(id: string) {
 export async function liveToolContext(
   sourceRef: { current: string },
   applyRef: { current: (css: string) => void },
+  targetRef?: { current: ExportTarget },
+  selectionRef?: { current: string | null },
 ): Promise<ToolContext> {
   return {
     getSource: () => sourceRef.current,
@@ -48,6 +51,8 @@ export async function liveToolContext(
       sourceRef.current = next;
       applyRef.current(next);
     },
+    getExportTarget: () => targetRef?.current ?? "lottie",
+    getSelection: () => selectionRef?.current ?? null,
     examples: await loadAgentExamples(),
     renderFrames: async (src, args) =>
       (await import("@/lib/frame-sheet")).renderFrameSheet(src, args),
@@ -62,6 +67,8 @@ export async function liveToolContext(
 export function useOwnAgent(
   source: string,
   onApplySource: (css: string) => void,
+  exportTarget: ExportTarget = "lottie",
+  selectedSelector: string | null = null,
 ) {
   // NOTE: no agent-liveness signal — "connected" persists after the agent
   // exits; a last-activity timestamp is the upgrade path.
@@ -83,6 +90,10 @@ export function useOwnAgent(
   sourceRef.current = source;
   const applyRef = useRef(onApplySource);
   applyRef.current = onApplySource;
+  const targetRef = useRef<ExportTarget>(exportTarget);
+  targetRef.current = exportTarget;
+  const selectionRef = useRef<string | null>(selectedSelector);
+  selectionRef.current = selectedSelector;
 
   // Signed in, the account's id wins over this browser's: one URL everywhere.
   const { user } = useUser();
@@ -118,7 +129,12 @@ export function useOwnAgent(
 
     ws.onmessage = async (e) => {
       if (typeof e.data !== "string") return;
-      const ctx = await liveToolContext(sourceRef, applyRef);
+      const ctx = await liveToolContext(
+        sourceRef,
+        applyRef,
+        targetRef,
+        selectionRef,
+      );
       const frame = await handleTabFrame(e.data, {
         execute: (name, args) => executeToolAsync(name, args, ctx),
         isError: isToolError,

@@ -33,10 +33,10 @@ export function Landing({
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         <BrandMark />
         <Link
-          to="/"
+          to="/workspace"
           className={buttonVariants({ size: "sm", className: "ml-auto" })}
         >
-          Open the playground
+          Open workspace
         </Link>
       </header>
       <main className="flex-1 overflow-auto">
@@ -46,16 +46,17 @@ export function Landing({
           <div className="mt-8">{children}</div>
           <section className="mt-12 border-t border-border pt-8">
             <h2 className="text-xl font-semibold">
-              The Lottie is the export. The CSS is the source.
+              Your AI writes a short readable file. Popkorn turns it into a
+              Lottie.
             </h2>
             <p className="mt-3 text-sm text-muted-foreground">
-              Every animation here starts as a Popkorn scene: a short text file
-              written in CSS, with <code>@keyframes</code>,{" "}
-              <code>transform</code> and <code>offset-path</code>. You can read
-              it, diff it in a pull request, edit it by hand, or ask an AI to
-              change it. Export Lottie when a project needs it, or play the
-              scene directly on web and native mobile with the Popkorn player
-              and skip the conversion.
+              Popkorn is free and open source (MIT). Under the hood, every
+              animation is stored as a short CSS-shaped file with{" "}
+              <code>@keyframes</code>, <code>transform</code> and{" "}
+              <code>offset-path</code>, so your AI agent can write or edit it
+              reliably without breaking raw Lottie JSON. Export Lottie, MP4, or
+              GIF when you ship, or embed the Popkorn player directly if you
+              want hover states and state machines.
             </p>
             <p className="mt-3 text-sm">
               <Link
@@ -63,19 +64,23 @@ export function Landing({
                 params={{ section: "introduction" }}
                 className="underline"
               >
-                What is Popkorn?
+                Introduction
               </Link>
               {" · "}
               <Link
                 to="/docs/{-$section}"
-                params={{ section: "coming-from-lottie-and-rive" }}
+                params={{ section: "exporting-to-lottie" }}
                 className="underline"
               >
-                Coming from Lottie
+                Exporting to Lottie
+              </Link>
+              {" · "}
+              <Link to="/lottie-mcp" className="underline">
+                Lottie MCP
               </Link>
               {" · "}
               <Link to="/community" className="underline">
-                Gallery
+                Community
               </Link>
             </p>
           </section>

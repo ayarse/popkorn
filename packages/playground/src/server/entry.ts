@@ -9,6 +9,10 @@ const SITEMAP = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${[
   "/",
+  "/ai-lottie-generator",
+  "/ai-lottie-editor",
+  "/lottie-mcp",
+  "/svg-to-lottie",
   "/community",
   ...DOCS.map((d) => `/docs/${d.key}`),
   ...exampleIndex.map((e) => `/examples/${e.key}`),
@@ -18,6 +22,36 @@ ${[
 </urlset>`;
 
 const ROBOTS = `User-agent: *\nDisallow: /mcp/\nDisallow: /pk/\nSitemap: ${SITE}/sitemap.xml\n`;
+
+const LLMS_TXT = `# Popkorn
+
+> Free, open-source (MIT) browser workspace for making and editing vector animations with AI, exporting to Lottie JSON, MP4, GIF, or the zero-dependency Popkorn player.
+
+Popkorn puts a short, readable CSS-shaped intermediate language between your AI agent and Lottie JSON. Connect your own MCP client (Claude Code, Codex, Antigravity, or any streamable-HTTP MCP client) to your open workspace tab at ${SITE}: no account or API key required.
+
+## Core workflows
+
+- Generate: connect an MCP agent in the Copilot panel, describe a vector animation, inspect rendered frames live, tweak on the canvas and timeline, and export Lottie (.json), MP4, or GIF.
+- Edit an existing Lottie: import a Lottie JSON or SVG in the browser (nothing is uploaded), prompt targeted changes in readable source, check live Lottie export warnings, and export back to Lottie.
+- Embed natively (optional): when a scene uses :hover, transition, input() bindings, or @machine state machines, embed it directly with @popkorn/player (web) or @popkorn/react-native (Skia).
+
+## Key pages
+
+- Workspace: ${SITE}/workspace
+- AI Lottie generator: ${SITE}/ai-lottie-generator
+- AI Lottie editor: ${SITE}/ai-lottie-editor
+- Lottie MCP guide: ${SITE}/lottie-mcp
+- SVG to Lottie converter: ${SITE}/svg-to-lottie
+- Community gallery: ${SITE}/community
+
+## Documentation
+
+${DOCS.map((d) => `- ${d.label}: ${SITE}/docs/${d.key} - ${d.description}`).join("\n")}
+
+## Source
+
+- GitHub (MIT): https://github.com/ayarse/popkorn
+`;
 
 export { CopilotSession } from "./copilot-session";
 
@@ -64,6 +98,13 @@ export default {
     }
     if (pathname === "/robots.txt") {
       return Promise.resolve(new Response(ROBOTS));
+    }
+    if (pathname === "/llms.txt") {
+      return Promise.resolve(
+        new Response(LLMS_TXT, {
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        }),
+      );
     }
     if (pathname === "/pk/s.js" || pathname === "/pk/api/send") {
       return proxyUmami(request, pathname);

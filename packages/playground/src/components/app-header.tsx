@@ -8,7 +8,6 @@ import {
   Images,
   Menu,
   Send,
-  Sparkles,
   Upload,
 } from "lucide-react";
 import { useState } from "react";
@@ -59,8 +58,6 @@ export function AppHeader({
   onDismissImport,
   onImport,
   onShare,
-  copilotOpen,
-  onToggleCopilot,
 }: {
   currentExample: string | null;
   onSelectExample: (key: string) => void;
@@ -69,8 +66,6 @@ export function AppHeader({
   onDismissImport: () => void;
   onImport: () => void;
   onShare: () => void;
-  copilotOpen: boolean;
-  onToggleCopilot: () => void;
 }) {
   const isMobile = useIsMobile();
   // Keyed on the scene id so opening another scene re-arms the button.
@@ -103,7 +98,7 @@ export function AppHeader({
       <BrandMark
         suffix={
           <span className="ml-1.5 hidden text-[13px] font-normal text-muted-foreground sm:inline">
-            Playground
+            Workspace
           </span>
         }
       />
@@ -220,17 +215,6 @@ export function AppHeader({
         >
           <Upload className="size-3.5" />
           <span className="hidden sm:inline">Import Lottie/SVG</span>
-        </Button>
-        <Button
-          data-tour="copilot"
-          variant="outline"
-          aria-pressed={copilotOpen}
-          size="sm"
-          className="gap-1.5"
-          onClick={onToggleCopilot}
-        >
-          <Sparkles className="size-3.5" />
-          <span className="hidden sm:inline">Copilot</span>
         </Button>
         {/* Owning a scene means editing it, not republishing it — the save,
             retag and delete controls live in the player toolbar. */}

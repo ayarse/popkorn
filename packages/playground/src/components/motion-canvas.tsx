@@ -25,6 +25,8 @@ export interface MotionCanvasProps {
   className?: string;
   /** Additional styles */
   style?: React.CSSProperties;
+  /** Optional slotted controls (e.g. slot="controls-end") */
+  children?: React.ReactNode;
 }
 
 /**
@@ -42,6 +44,7 @@ export function MotionCanvas({
   onError,
   className,
   style,
+  children,
 }: MotionCanvasProps) {
   const playerRef = useRef<PopkornPlayer>(null);
 
@@ -97,7 +100,9 @@ export function MotionCanvas({
       background={backgroundColor}
       className={className}
       style={{ width: "100%", ...style }}
-    />
+    >
+      {children}
+    </popkorn-player>
   );
 }
 

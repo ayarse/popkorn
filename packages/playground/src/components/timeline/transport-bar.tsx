@@ -3,11 +3,11 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
-import { TimeInput, TimeReadout } from "./playhead";
+import { InlineScrubber, TimeInput, TimeReadout } from "./playhead";
 import { ZOOM_MAX, ZOOM_MIN } from "./scale";
 import type { Clock } from "./use-player-timeline";
 
-/** Always-visible bar: collapse, transport, current time, edit error, zoom. */
+/** Always-visible bar: collapse, transport, current time, scrub/zoom, edit error. */
 export function TransportBar({
   expanded,
   onToggleExpanded,
@@ -34,19 +34,28 @@ export function TransportBar({
   onZoom: (zoom: number) => void;
 }) {
   return (
-    <div className="flex h-9 items-center gap-2 px-2">
+    <div
+      className={cn(
+        "flex h-9 items-center gap-1.5 px-2",
+        expanded && "border-b border-border/60",
+      )}
+    >
       <Button
         variant="ghost"
-        size="icon"
+        size="sm"
         onClick={onToggleExpanded}
         aria-label={expanded ? "Collapse timeline" : "Expand timeline"}
+        className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
       >
         {expanded ? (
-          <ChevronDown className="size-4" />
+          <ChevronDown className="size-3.5" />
         ) : (
-          <ChevronUp className="size-4" />
+          <ChevronUp className="size-3.5" />
         )}
+        <span>Timeline</span>
       </Button>
+
+      <div className="h-4 w-px bg-border/60" />
 
       <Button
         variant="ghost"
@@ -54,15 +63,29 @@ export function TransportBar({
         onClick={onTogglePlay}
         disabled={disabled}
         aria-label={paused ? "Play" : "Pause"}
+        className="size-7"
       >
-        {paused ? <Play className="size-4" /> : <Pause className="size-4" />}
+        {paused ? (
+          <Play className="size-3.5" />
+        ) : (
+          <Pause className="size-3.5" />
+        )}
       </Button>
 
-      <div className="flex items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground">
+      <div className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground">
         <TimeInput clock={clock} disabled={disabled} onSeek={onSeek} />
         <span>ms</span>
         <TimeReadout clock={clock} displayEnd={displayEnd} />
       </div>
+
+      {!expanded && !disabled && (
+        <InlineScrubber
+          clock={clock}
+          displayEnd={displayEnd}
+          disabled={disabled}
+          onSeek={onSeek}
+        />
+      )}
 
       {editErr && (
         <Alert

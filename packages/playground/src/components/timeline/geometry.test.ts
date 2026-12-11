@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { animSpan, MIN_DURATION, trimStart } from "./geometry";
+import {
+  animSpan,
+  MIN_DURATION,
+  normalizeTimelineTime,
+  trimStart,
+} from "./geometry";
 
 describe("timeline geometry", () => {
   test("left-cap trim keeps the end fixed at the minimum duration", () => {
@@ -28,5 +33,28 @@ describe("timeline geometry", () => {
       end: 1150,
       faded: false,
     });
+  });
+
+  test("normalizeTimelineTime wraps perpetual scenes and clamps machine scenes", () => {
+    // Perpetual all-infinite scene (duration = Infinity, no machines) wraps per cycle
+    expect(normalizeTimelineTime(7039, Infinity, 5000, false, false)).toBe(
+      2039,
+    );
+    expect(normalizeTimelineTime(5000, Infinity, 5000, false, false)).toBe(0);
+    // Paused seek right at displayEnd stays at displayEnd instead of wrapping to 0
+    expect(normalizeTimelineTime(5000, Infinity, 5000, true, false)).toBe(5000);
+    // Paused after free-running past displayEnd still wraps cleanly
+    expect(normalizeTimelineTime(12300, Infinity, 5000, true, false)).toBe(
+      2300,
+    );
+    // State-machine scene clamps at displayEnd instead of running to infinity
+    expect(normalizeTimelineTime(18500, Infinity, 2000, false, true)).toBe(
+      2000,
+    );
+    // Bounded scene clamps within [0, displayEnd]
+    expect(normalizeTimelineTime(1500, 3000, 3000, false, false)).toBe(1500);
+    expect(normalizeTimelineTime(4000, 3000, 3000, false, false)).toBe(3000);
+    // Zero-duration scenes stay at 0
+    expect(normalizeTimelineTime(9000, Infinity, 0, false, false)).toBe(0);
   });
 });

@@ -1,6 +1,12 @@
 import type { PopkornPlayer, TimelineTrack } from "@popkorn/player";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { animAnchor, animSpan, type MachineState, toggle } from "./geometry";
+import {
+  animAnchor,
+  animSpan,
+  type MachineState,
+  normalizeTimelineTime,
+  toggle,
+} from "./geometry";
 
 /** The live playhead time, read and subscribed to outside React state. */
 export interface Clock {
@@ -24,6 +30,22 @@ function createClock() {
   };
 }
 
+function computeDisplayEnd(
+  duration: number,
+  tracks: TimelineTrack[],
+  machineStates: MachineState[],
+): number {
+  let d = Number.isFinite(duration) ? duration : 0;
+  for (const t of tracks)
+    for (const a of t.animations) {
+      const { entry } = animAnchor(a, machineStates);
+      const { start, end } = animSpan(a, entry, duration);
+      // Infinite loops show at least one full cycle.
+      d = Math.max(d, Number.isFinite(end) ? end : start + a.duration);
+    }
+  return d;
+}
+
 /**
  * Subscribes to the player's clock, transport, machine states and track
  * snapshot. Time lives in a `Clock` (per-frame, never React state) so only the
@@ -43,10 +65,25 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
   const seenNodeNames = useRef<Set<string>>(new Set());
   // Playback to restore on the next `ready` (an edit reinitializes the player).
   const held = useRef<{ time: number; paused: boolean } | null>(null);
+  // Latest extent & machine presence for per-frame time normalization inside onTime.
+  const displayEndRef = useRef(0);
+  const hasMachinesRef = useRef(false);
+
+  // Display extent: past the scene duration when delayed/looping/state anims
+  // run longer. An unbounded scene reports Infinity — seed at 0 and let
+  // animation ends (one cycle for infinite loops) establish the extent.
+  const displayEnd = useMemo(
+    () => computeDisplayEnd(duration, tracks, machineStates),
+    [duration, tracks, machineStates],
+  );
+  displayEndRef.current = displayEnd;
+  hasMachinesRef.current = machineStates.length > 0;
 
   useEffect(() => {
     held.current = null;
     if (!player) {
+      displayEndRef.current = 0;
+      hasMachinesRef.current = false;
       clock.set(0);
       setDuration(0);
       setPaused(true);
@@ -60,9 +97,23 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
     // `initial` resets expansion (all layers open); later refreshes keep it.
     const refresh = (initial: boolean) => {
       const t = player.getTimelineTracks();
+      const d = player.duration;
+      const ms = player.getMachineStates();
+      const end = computeDisplayEnd(d, t, ms);
+      displayEndRef.current = end;
+      hasMachinesRef.current = ms.length > 0;
       setTracks(t);
-      setDuration(player.duration);
-      setMachineStates(player.getMachineStates());
+      setDuration(d);
+      setMachineStates(ms);
+      clock.set(
+        normalizeTimelineTime(
+          player.currentTime,
+          d,
+          end,
+          player.paused,
+          ms.length > 0,
+        ),
+      );
       const nodeNames = new Set(t.map((tr) => tr.nodeName));
       if (initial) {
         setOpenLayers(nodeNames);
@@ -82,22 +133,32 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
 
     const onTime = (e: Event) => {
       const d = (e as CustomEvent<{ time: number; duration: number }>).detail;
-      clock.set(d.time);
+      const shown = normalizeTimelineTime(
+        d.time,
+        d.duration,
+        displayEndRef.current,
+        player.paused,
+        hasMachinesRef.current,
+      );
+      clock.set(shown);
       setDuration(d.duration);
       setPaused(player.paused);
     };
     const onState = () => {
       setPaused(player.paused);
-      setMachineStates(player.getMachineStates());
+      const ms = player.getMachineStates();
+      hasMachinesRef.current = ms.length > 0;
+      setMachineStates(ms);
     };
     const onReady = () => {
       refresh(false);
       const h = held.current;
       if (!h) return;
       held.current = null;
-      player.seek(h.time);
+      const clamped = Math.max(0, Math.min(displayEndRef.current, h.time));
+      player.seek(clamped);
       if (h.paused) player.pause();
-      clock.set(h.time);
+      clock.set(clamped);
       setPaused(player.paused);
     };
 
@@ -110,21 +171,6 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
       player.removeEventListener("popkorn:ready", onReady);
     };
   }, [player, clock]);
-
-  // Display extent: past the scene duration when delayed/looping/state anims
-  // run longer. An unbounded scene reports Infinity — seed at 0 and let
-  // animation ends (one cycle for infinite loops) establish the extent.
-  const displayEnd = useMemo(() => {
-    let d = Number.isFinite(duration) ? duration : 0;
-    for (const t of tracks)
-      for (const a of t.animations) {
-        const { entry } = animAnchor(a, machineStates);
-        const { start, end } = animSpan(a, entry, duration);
-        // Infinite loops show at least one full cycle.
-        d = Math.max(d, Number.isFinite(end) ? end : start + a.duration);
-      }
-    return d;
-  }, [duration, tracks, machineStates]);
 
   const seek = useCallback(
     (ms: number) => {

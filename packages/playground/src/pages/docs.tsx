@@ -79,10 +79,10 @@ export default function Docs() {
         />
         <nav className="ml-auto flex items-center gap-1 text-[13px]">
           <Link
-            to="/"
+            to="/workspace"
             className="rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
           >
-            Playground
+            Workspace
           </Link>
           <a
             href={GITHUB_REPO}

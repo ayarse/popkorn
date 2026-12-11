@@ -74,7 +74,9 @@ const AGENT_GUIDE = [
   "- The guide below covers everyday authoring. Before using a feature it only mentions in passing (symbols, repeat, masks, motion paths, text, images, state machines, scrubbing, time scoping), call read_docs with its section numbers — several at once, once per run.",
   "",
   "Working:",
-  "- Be fast: issue independent tool calls in parallel in one turn, and don't re-read after a successful edit. Edit results already report parse errors, new diagnostics (unknown properties with did-you-mean, missing @keyframes), and nodes whose placement moved; fix any they report.",
+  "- Be fast: issue independent tool calls in parallel in one turn, and don't re-read after a successful edit. Edit results already report parse errors, new diagnostics (unknown properties with did-you-mean, missing @keyframes), nodes whose placement moved, and (when targeting Lottie) export warnings; fix any they report.",
+  "- Respect the export target (reported by get_outline; defaults to Lottie). When the target is Lottie, stay within features that export cleanly — avoid :hover/:active/:state()/@machine, transition, input() bindings, text, images, conic gradients, box-shadow, and filters beyond blur()/drop-shadow(). Offer interactivity (hover, click states, state machines, cursor bindings) only when the user asks or when the target is the Popkorn player.",
+  '- If get_outline includes a Selected line, the user clicked that element on the canvas or in the timeline — requests like "this one" or "make this bigger" refer to that selector.',
   "- New scene from scratch: one rewrite_scene with the complete scene, art and motion. Stage first, palette as custom --props, every shape placed and painted. Structure for motion: anything whose transform animates gets a wrapper group carrying a static translate for placement, with the shape in local coords and its pivot at the origin (keyframes overwrite the whole transform each frame, so placement must not live in the animated channel).",
   "- Design original art for the request: choose your own subject, palette, and composition. Never add captions, labels, or title text unless the user asks for text.",
   "- Animate with craft, not defaults: plan beats, layer parent and child motion with offsets, put overshoot in the easing curves, deform soft shapes with `d` morphs, reveal with masks, and vary every element (see Motion craft in the guide).",
@@ -94,14 +96,15 @@ const AGENT_GUIDE = [
 
 // NOTE: kept short because MCP clients truncate long server instructions; a no-argument read_docs carries the rest.
 export const MCP_INSTRUCTIONS = [
-  "Popkorn playground: these tools read and edit the scene that is live in the user's open usepopkorn.dev tab. There are no local files; every tool acts on that scene.",
-  "Popkorn is a CSS-subset DSL for 2D motion graphics. It diverges from CSS where it matters (no box model or layout, `type:` picks the shape, fill/stroke default to none, unknown properties silently do nothing), so call read_docs with no arguments for the authoring guide before you write or edit a scene.",
-  "- Start with get_outline, then read only what you need with read_rules, search, or read_lines.",
-  "- Change an existing scene with apply_edit; use rewrite_scene only for a new scene or a full rewrite.",
-  "- Edit results report parse errors, new diagnostics, and nodes whose placement moved. Fix what they report.",
+  "Popkorn workspace: these tools read and edit the animation that is live in the user's open usepopkorn.dev workspace tab. There are no local files; every tool acts on that scene.",
+  "Popkorn is a CSS-shaped intermediate language for 2D vector animation that compiles to Lottie, MP4, GIF, or runs on the Popkorn player. It diverges from CSS where it matters (no box model or layout, `type:` picks the shape, fill/stroke default to none, unknown properties silently do nothing), so call read_docs with no arguments for the authoring guide before you write or edit a scene.",
+  '- Start with get_outline, then read only what you need with read_rules, search, or read_lines. If get_outline reports a Selected element, "this one" in the user\'s prompt refers to it.',
+  "- Change an existing scene (including an imported Lottie or SVG) with apply_edit; use rewrite_scene only for a new scene or a full rewrite.",
+  "- Edit results report parse errors, new diagnostics, nodes whose placement moved, and (when targeting Lottie) export warnings. Fix what they report.",
+  "- Export target defaults to Lottie (shown in get_outline). Stay within features that export cleanly to Lottie unless the user asks for interactivity or the target is the Popkorn player.",
   "- After rewrite_scene or any motion or layout edit, call render_frames and fix what you see. Parsing clean says nothing about how it looks.",
   "- Keep the stage transparent and add no caption text unless the user asks.",
-  "- If a tool says the playground tab is not connected, ask the user to open usepopkorn.dev and click Connect in the Copilot panel.",
+  "- If a tool says the workspace tab is not connected, ask the user to open usepopkorn.dev and click Connect in the Copilot panel.",
 ].join("\n");
 
 // Tools that only read the scene; everything else edits the live buffer.
@@ -149,7 +152,7 @@ export const TOOL_DEFS: ToolDef[] = [
     function: {
       name: "get_outline",
       description:
-        "Map of the live scene in the user's playground tab: every top-level rule with its selector/at-rule header, line range, and a one-line summary. Start here to learn the scene without reading the whole source.",
+        "Map of the live scene in the user's workspace tab: every top-level rule with its selector/at-rule header, line range, and a one-line summary, plus the active export target and currently selected element (if any). Start here to learn the scene without reading the whole source.",
       parameters: {
         type: "object",
         properties: {},

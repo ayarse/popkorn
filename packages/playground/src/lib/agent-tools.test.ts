@@ -614,3 +614,60 @@ test("rewrite_scene reports every diagnostic, with did-you-mean hints", () => {
   expect(out).toContain("Scene rewritten");
   expect(out).toContain("Did you mean 'fill'?");
 });
+
+test("apply_edit appends Lottie export warnings when target is Lottie (default)", () => {
+  const ctx = ctxOf(SCENE);
+  const out = executeTool(
+    "apply_edit",
+    {
+      search: "  fill: #f00;\n}",
+      replace: "  fill: #f00;\n  &:hover { fill: #00f; }\n}",
+    },
+    ctx,
+  );
+  expect(out).toContain("Edit applied");
+  expect(out).toContain("Lottie export warnings");
+  expect(out).toContain("interactive states not exported: #ball");
+});
+
+test("apply_edit omits Lottie export warnings when target is Popkorn player", () => {
+  const ctx = { ...ctxOf(SCENE), getExportTarget: () => "popkorn" as const };
+  const out = executeTool(
+    "apply_edit",
+    {
+      search: "  fill: #f00;\n}",
+      replace: "  fill: #f00;\n  &:hover { fill: #00f; }\n}",
+    },
+    ctx,
+  );
+  expect(out).toContain("Edit applied");
+  expect(out).not.toContain("Lottie export warnings");
+});
+
+test("get_outline reports the active export target", () => {
+  expect(executeTool("get_outline", {}, ctxOf(SCENE))).toContain(
+    "Export target: Lottie",
+  );
+  expect(
+    executeTool(
+      "get_outline",
+      {},
+      { ...ctxOf(SCENE), getExportTarget: () => "popkorn" as const },
+    ),
+  ).toContain("Export target: Popkorn player");
+});
+
+test("get_outline reports the selected element when present", () => {
+  const withSel = executeTool(
+    "get_outline",
+    {},
+    { ...ctxOf(SCENE), getSelection: () => "#ball" },
+  );
+  expect(withSel).toContain("Selected: #ball");
+  const withoutSel = executeTool(
+    "get_outline",
+    {},
+    { ...ctxOf(SCENE), getSelection: () => null },
+  );
+  expect(withoutSel).not.toContain("Selected:");
+});

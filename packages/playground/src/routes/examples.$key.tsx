@@ -18,7 +18,7 @@ export const Route = createFileRoute("/examples/$key")({
   head: ({ loaderData, params }) => {
     if (!loaderData) return {};
     const title = `${loaderData.label} | Popkorn`;
-    const description = `${loaderData.label}, a vector animation written in CSS with Popkorn. Edit it in the playground, generate your own with AI, or export it as Lottie.`;
+    const description = `${loaderData.label}, a vector animation in the Popkorn workspace. Remix it with your AI agent, tweak on the timeline, or export it as Lottie, MP4 or GIF.`;
     return {
       meta: [
         { title },

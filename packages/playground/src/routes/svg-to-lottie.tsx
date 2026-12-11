@@ -28,7 +28,7 @@ function SvgToLottie() {
         PENDING_SVG_KEY,
         JSON.stringify({ name: file.name, text }),
       );
-      navigate({ to: "/" });
+      navigate({ to: "/workspace" });
     } catch (e: any) {
       setError(`Couldn't open that file: ${e.message}`);
     }

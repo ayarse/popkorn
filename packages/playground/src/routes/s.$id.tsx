@@ -14,7 +14,7 @@ export const Route = createFileRoute("/s/$id")({
     if (!loaderData) return {};
     const by = loaderData.author ? ` by ${loaderData.author}` : "";
     const title = `${loaderData.title} | Popkorn`;
-    const description = `${loaderData.title}${by}, a Popkorn scene. Play it in your browser and read the CSS that draws it.`;
+    const description = `${loaderData.title}${by}, made in Popkorn. Play it in your browser, remix it with your AI agent, or export to Lottie, MP4 or GIF.`;
     return {
       meta: [
         { title },
@@ -30,8 +30,8 @@ export const Route = createFileRoute("/s/$id")({
     <div className="grid h-full place-items-center text-sm text-muted-foreground">
       <p>
         That scene isn't here.{" "}
-        <Link to="/" className="text-primary underline">
-          Back to the playground
+        <Link to="/workspace" className="text-primary underline">
+          Back to the workspace
         </Link>
       </p>
     </div>

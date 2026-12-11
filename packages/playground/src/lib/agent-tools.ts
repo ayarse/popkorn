@@ -1,3 +1,4 @@
+import { convertPopkorn } from "@popkorn/converters";
 import {
   type Diagnostic,
   NAMED_COLOR_RGB,
@@ -14,10 +15,15 @@ import {
 } from "@popkorn/player";
 import { readDocs, type ToolOutput } from "./agent-defs";
 import { applyEdits } from "./edits";
+import type { ExportTarget } from "./export-target";
 
 export type ToolContext = {
   getSource(): string;
   commit(next: string): void;
+  // Workspace export target; defaults to "lottie" when omitted.
+  getExportTarget?: () => ExportTarget;
+  // Currently selected element selector from canvas or timeline (e.g. "#ball").
+  getSelection?: () => string | null;
   // Optional curated gallery scenes for the read_example tool. Absent (the
   // default) → the tool reports that no examples are available.
   examples?: { name: string; source: string }[];
@@ -461,7 +467,16 @@ const READ_LINES_CAP = 400;
 const SEARCH_MATCH_CAP = 30;
 
 function toolGetOutline(ctx: ToolContext): string {
-  return buildOutline(ctx.getSource());
+  const target = ctx.getExportTarget?.() ?? "lottie";
+  const targetLine =
+    target === "lottie"
+      ? "Export target: Lottie (avoid interactive states, transition, input(), text, images, conic gradients, box-shadow, non-blur/drop-shadow filters)"
+      : "Export target: Popkorn player (all features supported)";
+  const selected = ctx.getSelection?.();
+  const selLine = selected
+    ? `\nSelected: ${selected} (selected by the user on the canvas or timeline; "this one" refers to it)`
+    : "";
+  return `${buildOutline(ctx.getSource())}\n${targetLine}${selLine}`;
 }
 
 function toolReadRules(
@@ -713,8 +728,25 @@ function tryParse(source: string): StyleSheet | null {
   }
 }
 
-// Parses `next` once, commits it, and reports new diagnostics plus (when a
-// parsed `before` is given) nodes whose placement moved.
+// Lottie-target edits report what the exporter would drop.
+// NOTE: runs the exporter inline, about 0.1-1s on 200KB+ imports; share the compat worker if agent edits feel slow.
+function lottieExportWarnings(next: string, target: ExportTarget): string {
+  if (target !== "lottie") return "";
+  try {
+    const { warnings } = convertPopkorn(next);
+    if (warnings.length === 0) return "";
+    const shown = warnings.slice(0, DIAGNOSTIC_CAP).map((w) => `- ${w}`);
+    if (warnings.length > shown.length) {
+      shown.push(`- …${warnings.length - shown.length} more`);
+    }
+    return `\nLottie export warnings (target is Lottie; these features work as-is on the Popkorn player):\n${shown.join("\n")}`;
+  } catch {
+    return "";
+  }
+}
+
+// Parses `next` once, commits it, and reports new diagnostics, moved nodes,
+// and (when targeting Lottie) export warnings.
 function commitValidated(
   next: string,
   ctx: ToolContext,
@@ -737,7 +769,11 @@ function commitValidated(
     next,
   );
   const moved = before ? placementWarning(before, sheet) : "";
-  return `${verb}. Scene is now ${lines} lines.${diags}${moved}`;
+  const exportWarns = lottieExportWarnings(
+    next,
+    ctx.getExportTarget?.() ?? "lottie",
+  );
+  return `${verb}. Scene is now ${lines} lines.${diags}${moved}${exportWarns}`;
 }
 
 function closestRegion(srcLines: string[], idx: number, span: number): string {

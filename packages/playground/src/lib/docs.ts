@@ -10,7 +10,7 @@ export const DOCS = [
     file: "introduction.md",
     group: "Get started",
     description:
-      "Popkorn is a format and a runtime for motion graphics: a text file written in a close dialect of CSS, and a small player that draws it on web and native mobile.",
+      "Popkorn is a free, open-source workspace for making and editing vector animations with AI, backed by a readable intermediate language that compiles to Lottie, MP4, GIF, or the Popkorn player.",
   },
   {
     key: "getting-started",
@@ -18,7 +18,7 @@ export const DOCS = [
     file: "getting-started.md",
     group: "Get started",
     description:
-      "The fastest way to get a feel for Popkorn is the playground. When you're ready to put a scene in your own project, it's one web component.",
+      "Connect your AI agent to the Popkorn workspace, describe an animation or import an existing Lottie, refine it on the canvas and timeline, and export.",
   },
   {
     key: "prompting",
@@ -26,71 +26,79 @@ export const DOCS = [
     file: "prompting.md",
     group: "Get started",
     description:
-      "Popkorn scenes are written in a close dialect of CSS, and language models have read a great deal of CSS. How to have a model write and edit Popkorn scenes.",
-  },
-  {
-    key: "coming-from-lottie-and-rive",
-    label: "Coming from Lottie or Rive",
-    file: "coming-from-lottie-and-rive.md",
-    group: "Migrating",
-    description:
-      "Lottie, Rive and Popkorn all make an animation once and play it the same way everywhere. The main difference is the file, and what that means for you.",
+      "The main guide to making and editing vector animations with your own AI agent over MCP: connecting, prompting well, picking an export target, and iterating with rendered frames.",
   },
   {
     key: "importing",
-    label: "Importing Lottie and SVG",
+    label: "Editing a Lottie with AI",
     file: "importing.md",
-    group: "Migrating",
+    group: "Get started",
     description:
-      "You don't have to start from a blank file. Convert Lottie JSON and SVG files, including CSS and SMIL SVG animations, into Popkorn scenes you can edit as CSS, then export back to Lottie.",
+      "Import an existing Lottie JSON or SVG into readable source, prompt targeted changes with your AI agent, review export warnings, and export back to Lottie.",
   },
   {
-    key: "state-machines",
-    label: "State Machines",
-    file: "state-machines.md",
-    group: "Guides",
+    key: "exporting-to-lottie",
+    label: "Exporting to Lottie",
+    file: "exporting-to-lottie.md",
+    group: "Export and embed",
     description:
-      "Interactions that need memory: a switch that stays on, an intro that settles into an idle loop, a long-press. Named states and transitions, declared in the scene.",
-  },
-  {
-    key: "css-art-in-popkorn",
-    label: "CSS art → Popkorn",
-    file: "css-art-in-popkorn.md",
-    group: "Guides",
-    description:
-      "Porting single-div CSS art (pseudo-elements, gradient stacks, box-shadow copies, border tricks) to Popkorn, where every shape is a real shape.",
+      "How Popkorn compiles scenes to Lottie JSON, what survives export, what each warning means, and when to embed the Popkorn player instead.",
   },
   {
     key: "player-api",
     label: "Player API",
     file: "player-api.md",
-    group: "Guides",
+    group: "Export and embed",
     description:
-      "Rendering a Popkorn scene in your own project: the <popkorn-player> web component, its lower-level API, and the React Native component.",
+      "Embed a Popkorn scene directly in your app with the zero-dependency <popkorn-player> web component or React Native Skia component when you need interactivity or state machines.",
+  },
+  {
+    key: "coming-from-lottie-and-rive",
+    label: "Coming from Lottie or Rive",
+    file: "coming-from-lottie-and-rive.md",
+    group: "Export and embed",
+    description:
+      "How Popkorn fits into an existing Lottie pipeline as an AI-editable front end, how concepts map from Lottie and Rive, and how the runtimes and file sizes compare.",
   },
   {
     key: "reference",
     label: "Format Reference",
     file: "reference.md",
-    group: "Reference",
+    group: "The Popkorn language",
     description:
-      "The complete reference for the Popkorn format: canvas, selectors, shapes, text, transforms, gradients, masks, filters, animations and motion paths.",
+      "The complete reference for the Popkorn intermediate language: canvas, selectors, shapes, text, transforms, gradients, masks, filters, animations and motion paths.",
+  },
+  {
+    key: "state-machines",
+    label: "State Machines",
+    file: "state-machines.md",
+    group: "The Popkorn language",
+    description:
+      "Interactions that need memory on the Popkorn player: a switch that stays on, an intro that settles into an idle loop, a long-press. Named states and transitions, declared in the scene.",
+  },
+  {
+    key: "css-art-in-popkorn",
+    label: "CSS art",
+    file: "css-art-in-popkorn.md",
+    group: "The Popkorn language",
+    description:
+      "Porting single-div CSS art (pseudo-elements, gradient stacks, box-shadow copies, border tricks) to Popkorn, where every shape is a real vector node.",
   },
   {
     key: "limitations",
     label: "Limitations",
     file: "limitations.md",
-    group: "Reference",
+    group: "The Popkorn language",
     description:
-      "What Popkorn leaves out on purpose, what it can't do yet, and where platforms and authoring tools stand today.",
+      "Where the Popkorn language differs from browser CSS, what it leaves out on purpose, and where platforms and tooling stand today.",
   },
   {
     key: "architecture",
     label: "Architecture",
     file: "architecture.md",
-    group: "Reference",
+    group: "The Popkorn language",
     description:
-      "How the Popkorn pipeline fits together: parser, scene graph, animation, render loop and the Canvas2D, SVG and Skia backends.",
+      "How the Popkorn pipeline fits together: parser, scene graph, animation, render loop, converters, and the Canvas2D, SVG and Skia backends.",
   },
 ] as const;
 

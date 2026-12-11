@@ -468,55 +468,55 @@
   font-size: 12px;
   color: oklch(0.72 0.16 25);
 }
-.docs-prose .token {
+:is(.docs-prose, .hl) .token {
   background: none;
   font-style: normal;
 }
-.docs-prose .token.comment,
-.docs-prose .token.prolog,
-.docs-prose .token.doctype {
+:is(.docs-prose, .hl) .token.comment,
+:is(.docs-prose, .hl) .token.prolog,
+:is(.docs-prose, .hl) .token.doctype {
   color: oklch(0.56 0.004 264);
   font-style: italic;
 }
-.docs-prose .token.punctuation,
-.docs-prose .token.operator {
+:is(.docs-prose, .hl) .token.punctuation,
+:is(.docs-prose, .hl) .token.operator {
   color: oklch(0.62 0.004 264);
 }
-.docs-prose .token.selector,
-.docs-prose .token.atrule,
-.docs-prose .token.rule,
-.docs-prose .token.keyword,
-.docs-prose .token.important,
-.docs-prose .token.tag {
+:is(.docs-prose, .hl) .token.selector,
+:is(.docs-prose, .hl) .token.atrule,
+:is(.docs-prose, .hl) .token.rule,
+:is(.docs-prose, .hl) .token.keyword,
+:is(.docs-prose, .hl) .token.important,
+:is(.docs-prose, .hl) .token.tag {
   color: oklch(0.78 0.12 290);
 }
-.docs-prose .token.property,
-.docs-prose .token.attr-name,
-.docs-prose .token.class-name,
-.docs-prose .token.builtin {
+:is(.docs-prose, .hl) .token.property,
+:is(.docs-prose, .hl) .token.attr-name,
+:is(.docs-prose, .hl) .token.class-name,
+:is(.docs-prose, .hl) .token.builtin {
   color: oklch(0.8 0.08 240);
 }
-.docs-prose .token.function {
+:is(.docs-prose, .hl) .token.function {
   color: oklch(0.83 0.09 195);
 }
-.docs-prose .token.string,
-.docs-prose .token.url,
-.docs-prose .token.attr-value,
-.docs-prose .token.template-string {
+:is(.docs-prose, .hl) .token.string,
+:is(.docs-prose, .hl) .token.url,
+:is(.docs-prose, .hl) .token.attr-value,
+:is(.docs-prose, .hl) .token.template-string {
   color: oklch(0.8 0.1 150);
 }
-.docs-prose .token.number,
-.docs-prose .token.unit,
-.docs-prose .token.hexcode,
-.docs-prose .token.color,
-.docs-prose .token.boolean,
-.docs-prose .token.constant {
+:is(.docs-prose, .hl) .token.number,
+:is(.docs-prose, .hl) .token.unit,
+:is(.docs-prose, .hl) .token.hexcode,
+:is(.docs-prose, .hl) .token.color,
+:is(.docs-prose, .hl) .token.boolean,
+:is(.docs-prose, .hl) .token.constant {
   color: oklch(0.82 0.1 65);
 }
-.docs-prose .token.variable {
+:is(.docs-prose, .hl) .token.variable {
   color: oklch(0.86 0.004 264);
 }
-.docs-prose .token.parameter {
+:is(.docs-prose, .hl) .token.parameter {
   color: oklch(0.8 0.08 240);
 }
 

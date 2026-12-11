@@ -118,3 +118,26 @@ export function toggle<T>(set: Set<T>, key: T): Set<T> {
   else next.add(key);
   return next;
 }
+
+/** Map raw player time into `[0, displayEnd]` so unbounded scenes never run
+ *  the timer or playhead off to infinity: perpetual loops wrap per cycle,
+ *  state-machine scenes clamp at the display end. */
+export function normalizeTimelineTime(
+  rawMs: number,
+  duration: number,
+  displayEnd: number,
+  paused: boolean,
+  hasMachines: boolean,
+): number {
+  if (!Number.isFinite(rawMs) || displayEnd <= 0) return 0;
+  if (Number.isFinite(duration)) {
+    return Math.max(0, Math.min(rawMs, displayEnd));
+  }
+  if (hasMachines) {
+    return Math.max(0, Math.min(rawMs, displayEnd));
+  }
+  if (paused && rawMs >= 0 && rawMs <= displayEnd) {
+    return rawMs;
+  }
+  return ((rawMs % displayEnd) + displayEnd) % displayEnd;
+}

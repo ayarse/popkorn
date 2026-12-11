@@ -203,7 +203,7 @@ function Community() {
               scenes.length === 0 ? (
                 <Empty>
                   Nothing published yet.{" "}
-                  <Link to="/" className="text-foreground underline">
+                  <Link to="/workspace" className="text-foreground underline">
                     Make the first one
                   </Link>
                   .

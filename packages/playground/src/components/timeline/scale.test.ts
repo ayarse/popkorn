@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pxPerMs, snapMs, tickStep, ticks } from "./scale";
+import { fmtTick, pxPerMs, snapMs, tickStep, ticks } from "./scale";
 
 describe("timeline scale", () => {
   test("pxPerMs scales linearly with zoom", () => {
@@ -18,6 +18,13 @@ describe("timeline scale", () => {
 
   test("ticks are inclusive of 0 and the end", () => {
     expect(ticks(1000, 250)).toEqual([0, 250, 500, 750, 1000]);
+  });
+
+  test("fmtTick renders seconds and sub-second ticks clearly", () => {
+    expect(fmtTick(0, 1000)).toBe("0s");
+    expect(fmtTick(2000, 1000)).toBe("2s");
+    expect(fmtTick(250, 250)).toBe("250ms");
+    expect(fmtTick(1500, 500)).toBe("1.5s");
   });
 
   test("snapMs rounds to the 10ms grid", () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { READ_ONLY_TOOLS, TOOL_DEFS } from "@/lib/agent-defs";
 import { executeToolAsync } from "@/lib/agent-tools";
+import type { ExportTarget } from "@/lib/export-target";
 import { liveToolContext } from "./use-own-agent";
 
 type ModelContext = {
@@ -14,11 +15,17 @@ type ModelContext = {
 export function useWebMcp(
   source: string,
   onApplySource: (css: string) => void,
+  exportTarget: ExportTarget = "lottie",
+  selectedSelector: string | null = null,
 ) {
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const applyRef = useRef(onApplySource);
   applyRef.current = onApplySource;
+  const targetRef = useRef<ExportTarget>(exportTarget);
+  targetRef.current = exportTarget;
+  const selectionRef = useRef<string | null>(selectedSelector);
+  selectionRef.current = selectedSelector;
 
   useEffect(() => {
     // NOTE: Chrome <150 ships the older navigator.modelContext; drop it once the origin trial ends.
@@ -35,7 +42,12 @@ export function useWebMcp(
           inputSchema: fn.parameters,
           annotations: { readOnlyHint: READ_ONLY_TOOLS.has(fn.name) },
           execute: async (args: Record<string, unknown>) => {
-            const ctx = await liveToolContext(sourceRef, applyRef);
+            const ctx = await liveToolContext(
+              sourceRef,
+              applyRef,
+              targetRef,
+              selectionRef,
+            );
             const out = await executeToolAsync(fn.name, args ?? {}, ctx);
             if (!out.images?.length) return out.text;
             return {

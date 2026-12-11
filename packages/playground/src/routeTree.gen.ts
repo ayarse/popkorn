@@ -10,9 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AiLottieEditorRouteImport } from './routes/ai-lottie-editor'
 import { Route as AiLottieGeneratorRouteImport } from './routes/ai-lottie-generator'
 import { Route as CommunityRouteImport } from './routes/community'
+import { Route as LottieMcpRouteImport } from './routes/lottie-mcp'
 import { Route as SvgToLottieRouteImport } from './routes/svg-to-lottie'
+import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as DocsChar123SectionChar125RouteImport } from './routes/docs.{-$section}'
 import { Route as ExamplesKeyRouteImport } from './routes/examples.$key'
 import { Route as SIdRouteImport } from './routes/s.$id'
@@ -20,6 +23,11 @@ import { Route as SIdRouteImport } from './routes/s.$id'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiLottieEditorRoute = AiLottieEditorRouteImport.update({
+  id: '/ai-lottie-editor',
+  path: '/ai-lottie-editor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AiLottieGeneratorRoute = AiLottieGeneratorRouteImport.update({
@@ -32,9 +40,19 @@ const CommunityRoute = CommunityRouteImport.update({
   path: '/community',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LottieMcpRoute = LottieMcpRouteImport.update({
+  id: '/lottie-mcp',
+  path: '/lottie-mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SvgToLottieRoute = SvgToLottieRouteImport.update({
   id: '/svg-to-lottie',
   path: '/svg-to-lottie',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceRoute = WorkspaceRouteImport.update({
+  id: '/workspace',
+  path: '/workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsChar123SectionChar125Route =
@@ -56,18 +74,24 @@ const SIdRoute = SIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-lottie-editor': typeof AiLottieEditorRoute
   '/ai-lottie-generator': typeof AiLottieGeneratorRoute
   '/community': typeof CommunityRoute
+  '/lottie-mcp': typeof LottieMcpRoute
   '/svg-to-lottie': typeof SvgToLottieRoute
+  '/workspace': typeof WorkspaceRoute
   '/docs/{-$section}': typeof DocsChar123SectionChar125Route
   '/examples/$key': typeof ExamplesKeyRoute
   '/s/$id': typeof SIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ai-lottie-editor': typeof AiLottieEditorRoute
   '/ai-lottie-generator': typeof AiLottieGeneratorRoute
   '/community': typeof CommunityRoute
+  '/lottie-mcp': typeof LottieMcpRoute
   '/svg-to-lottie': typeof SvgToLottieRoute
+  '/workspace': typeof WorkspaceRoute
   '/docs/{-$section}': typeof DocsChar123SectionChar125Route
   '/examples/$key': typeof ExamplesKeyRoute
   '/s/$id': typeof SIdRoute
@@ -75,9 +99,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ai-lottie-editor': typeof AiLottieEditorRoute
   '/ai-lottie-generator': typeof AiLottieGeneratorRoute
   '/community': typeof CommunityRoute
+  '/lottie-mcp': typeof LottieMcpRoute
   '/svg-to-lottie': typeof SvgToLottieRoute
+  '/workspace': typeof WorkspaceRoute
   '/docs/{-$section}': typeof DocsChar123SectionChar125Route
   '/examples/$key': typeof ExamplesKeyRoute
   '/s/$id': typeof SIdRoute
@@ -86,27 +113,36 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ai-lottie-editor'
     | '/ai-lottie-generator'
     | '/community'
+    | '/lottie-mcp'
     | '/svg-to-lottie'
+    | '/workspace'
     | '/docs/{-$section}'
     | '/examples/$key'
     | '/s/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/ai-lottie-editor'
     | '/ai-lottie-generator'
     | '/community'
+    | '/lottie-mcp'
     | '/svg-to-lottie'
+    | '/workspace'
     | '/docs/{-$section}'
     | '/examples/$key'
     | '/s/$id'
   id:
     | '__root__'
     | '/'
+    | '/ai-lottie-editor'
     | '/ai-lottie-generator'
     | '/community'
+    | '/lottie-mcp'
     | '/svg-to-lottie'
+    | '/workspace'
     | '/docs/{-$section}'
     | '/examples/$key'
     | '/s/$id'
@@ -114,9 +150,12 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AiLottieEditorRoute: typeof AiLottieEditorRoute
   AiLottieGeneratorRoute: typeof AiLottieGeneratorRoute
   CommunityRoute: typeof CommunityRoute
+  LottieMcpRoute: typeof LottieMcpRoute
   SvgToLottieRoute: typeof SvgToLottieRoute
+  WorkspaceRoute: typeof WorkspaceRoute
   DocsChar123SectionChar125Route: typeof DocsChar123SectionChar125Route
   ExamplesKeyRoute: typeof ExamplesKeyRoute
   SIdRoute: typeof SIdRoute
@@ -129,6 +168,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-lottie-editor': {
+      id: '/ai-lottie-editor'
+      path: '/ai-lottie-editor'
+      fullPath: '/ai-lottie-editor'
+      preLoaderRoute: typeof AiLottieEditorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ai-lottie-generator': {
@@ -145,11 +191,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CommunityRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lottie-mcp': {
+      id: '/lottie-mcp'
+      path: '/lottie-mcp'
+      fullPath: '/lottie-mcp'
+      preLoaderRoute: typeof LottieMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/svg-to-lottie': {
       id: '/svg-to-lottie'
       path: '/svg-to-lottie'
       fullPath: '/svg-to-lottie'
       preLoaderRoute: typeof SvgToLottieRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace': {
+      id: '/workspace'
+      path: '/workspace'
+      fullPath: '/workspace'
+      preLoaderRoute: typeof WorkspaceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs/{-$section}': {
@@ -178,9 +238,12 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiLottieEditorRoute: AiLottieEditorRoute,
   AiLottieGeneratorRoute: AiLottieGeneratorRoute,
   CommunityRoute: CommunityRoute,
+  LottieMcpRoute: LottieMcpRoute,
   SvgToLottieRoute: SvgToLottieRoute,
+  WorkspaceRoute: WorkspaceRoute,
   DocsChar123SectionChar125Route: DocsChar123SectionChar125Route,
   ExamplesKeyRoute: ExamplesKeyRoute,
   SIdRoute: SIdRoute,

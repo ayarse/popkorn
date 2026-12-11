@@ -49,8 +49,12 @@ agent *can't* infer from the code.
   playground in a scaled-down window that grows with scroll (`--p` drives
   `.intro-window` in `globals.css`) and locks into the editor at full size.
   The wrapper tree is identical in both modes so `App` never remounts; the
-  window is `inert` until entered. A full load of `/` always shows it;
-  in-app navigation back to `/` and the other playground routes never do.
+  window is `inert` until entered. Entering navigates to `/` masked as
+  `/workspace` (router route masking), so the URL changes while the `/` match
+  stays mounted; the navigation carries a history-state flag because the
+  router skips one whose real URL and state are unchanged. `/workspace` is
+  also a real route for reloads and shared links. `/` always shows the
+  landing page; the other playground routes never do.
 - **`worker-configuration.d.ts` is deliberately absent.** `wrangler types`
   emits workerd's global lib, which collides with the DOM lib this package
   compiles against (it breaks `Prism.highlightAllUnder`, `addEventListener`,

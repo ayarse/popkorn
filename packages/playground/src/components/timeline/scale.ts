@@ -49,6 +49,17 @@ export function fmtSeconds(ms: number): string {
   return `${(Math.max(0, ms) / 1000).toFixed(2)}s`;
 }
 
+/** Format a ruler tick mark compactly (`0s`, `1s`, `1.5s`, or `250ms`). */
+export function fmtTick(ms: number, step: number): string {
+  if (ms === 0) return "0s";
+  if (step < 1000 && ms % 1000 !== 0) {
+    return ms < 1000
+      ? `${ms}ms`
+      : `${(ms / 1000).toFixed(ms % 100 === 0 ? 1 : 2)}s`;
+  }
+  return `${ms / 1000}s`;
+}
+
 /** Snap a millisecond value to the nearest `grid` ms (default 10ms). */
 export function snapMs(ms: number, grid = 10): number {
   return Math.round(ms / grid) * grid;

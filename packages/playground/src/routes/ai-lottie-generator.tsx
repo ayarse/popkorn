@@ -35,7 +35,7 @@ function AiLottieGenerator() {
       <p className="mt-2 text-xs text-muted-foreground">
         Every scene in the gallery was generated from a prompt.
       </p>
-      <Link to="/" className={buttonVariants({ className: "mt-6" })}>
+      <Link to="/workspace" className={buttonVariants({ className: "mt-6" })}>
         Start generating
       </Link>
       <section className="mt-10 space-y-3 text-sm text-muted-foreground">

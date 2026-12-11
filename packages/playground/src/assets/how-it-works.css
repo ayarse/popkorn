@@ -1,0 +1,437 @@
+/* How Popkorn works: AI agent -> Popkorn workspace -> Lottie / MP4 / GIF. */
+
+:root {
+  width: 880px;
+  height: 176px;
+  --card: #171a22;
+  --stroke: #2c3140;
+  --accent: #7c87fa;
+  --mint: #34d399;
+  --amber: #f59e0b;
+  --fg: #f4f6fb;
+  --muted: #8b93a7;
+}
+
+@keyframes pulseOne {
+  0% { opacity: 0.4; stroke: #2c3140; }
+  12% { opacity: 1; stroke: #7c87fa; }
+  34% { opacity: 1; stroke: #7c87fa; }
+  46% { opacity: 0.4; stroke: #2c3140; }
+  100% { opacity: 0.4; stroke: #2c3140; }
+}
+
+@keyframes pulseTwo {
+  0% { opacity: 0.4; stroke: #2c3140; }
+  36% { opacity: 0.4; stroke: #2c3140; }
+  48% { opacity: 1; stroke: #7c87fa; }
+  70% { opacity: 1; stroke: #7c87fa; }
+  82% { opacity: 0.4; stroke: #2c3140; }
+  100% { opacity: 0.4; stroke: #2c3140; }
+}
+
+@keyframes pulseThree {
+  0% { opacity: 0.4; stroke: #2c3140; }
+  70% { opacity: 0.4; stroke: #2c3140; }
+  82% { opacity: 1; stroke: #34d399; }
+  94% { opacity: 1; stroke: #34d399; }
+  100% { opacity: 0.4; stroke: #2c3140; }
+}
+
+@keyframes packetOne {
+  0% { offset-distance: 0%; opacity: 0; }
+  22% { offset-distance: 0%; opacity: 0; }
+  26% { opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+  44% { offset-distance: 100%; opacity: 1; }
+  48% { offset-distance: 100%; opacity: 0; }
+  100% { offset-distance: 100%; opacity: 0; }
+}
+
+@keyframes packetTwo {
+  0% { offset-distance: 0%; opacity: 0; }
+  58% { offset-distance: 0%; opacity: 0; }
+  62% { opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+  80% { offset-distance: 100%; opacity: 1; }
+  84% { offset-distance: 100%; opacity: 0; }
+  100% { offset-distance: 100%; opacity: 0; }
+}
+
+@keyframes miniBounce {
+  0% { transform: translateY(0px); animation-timing-function: cubic-bezier(0.33, 0, 1, 1); }
+  50% { transform: translateY(16px); animation-timing-function: cubic-bezier(0, 0, 0.67, 1); }
+  100% { transform: translateY(0px); }
+}
+
+@keyframes drawTick {
+  0% { trim-end: 0%; }
+  74% { trim-end: 0%; animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1); }
+  88% { trim-end: 100%; }
+  96% { trim-end: 100%; }
+  100% { trim-end: 0%; }
+}
+
+@keyframes sparkSpin {
+  0% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(90deg) scale(1.14); }
+  40% { transform: rotate(180deg) scale(1); }
+  100% { transform: rotate(180deg) scale(1); }
+}
+
+/* Connecting rails */
+#wire1 {
+  type: path;
+  d: "M 254 88 L 312 88";
+  stroke: #343b4e;
+  stroke-width: 2px;
+  stroke-dasharray: 5 5;
+}
+
+#arrow1 {
+  type: path;
+  d: "M 304 82 L 312 88 L 304 94";
+  stroke: #4c556e;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#wire2 {
+  type: path;
+  d: "M 568 88 L 626 88";
+  stroke: #343b4e;
+  stroke-width: 2px;
+  stroke-dasharray: 5 5;
+}
+
+#arrow2 {
+  type: path;
+  d: "M 618 82 L 626 88 L 618 94";
+  stroke: #4c556e;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Traveling pulses */
+#dot1 {
+  type: circle;
+  cx: 0px;
+  cy: 0px;
+  r: 5px;
+  fill: var(--accent);
+  offset-path: path("M 254 88 L 312 88");
+  offset-distance: 0%;
+  animation: packetOne 3.6s linear infinite;
+}
+
+#dot2 {
+  type: circle;
+  cx: 0px;
+  cy: 0px;
+  r: 5px;
+  fill: var(--mint);
+  offset-path: path("M 568 88 L 626 88");
+  offset-distance: 0%;
+  animation: packetTwo 3.6s linear infinite;
+}
+
+/* Step 1: AI Agent */
+#step1 {
+  type: group;
+  transform: translate(18px, 24px);
+
+  > #box1 {
+    type: rect;
+    x: 0px;
+    y: 0px;
+    width: 234px;
+    height: 128px;
+    rx: 14px;
+    fill: var(--card);
+    stroke: var(--stroke);
+    stroke-width: 1.5px;
+    animation: pulseOne 3.6s linear infinite;
+  }
+
+  > #iconBg1 {
+    type: rect;
+    x: 18px;
+    y: 20px;
+    width: 36px;
+    height: 36px;
+    rx: 9px;
+    fill: #242942;
+  }
+
+  > #sparkWrap {
+    type: group;
+    transform: translate(36px, 38px);
+    > #spark {
+      type: star;
+      cx: 0px;
+      cy: 0px;
+      sides: 4;
+      outer-radius: 10px;
+      inner-radius: 3.5px;
+      fill: var(--accent);
+      transform-origin: 0px 0px;
+      animation: sparkSpin 3.6s ease-in-out infinite;
+    }
+  }
+
+  > #title1 {
+    type: text;
+    x: 66px;
+    y: 35px;
+    content: "1. Your AI writes";
+    fill: var(--fg);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  > #sub1 {
+    type: text;
+    x: 66px;
+    y: 53px;
+    content: "Short readable .css via MCP";
+    fill: var(--muted);
+    font-size: 11px;
+  }
+
+  > #codeLine1 {
+    type: rect;
+    x: 18px;
+    y: 74px;
+    width: 130px;
+    height: 8px;
+    rx: 4px;
+    fill: #2c3350;
+  }
+
+  > #codeLine2 {
+    type: rect;
+    x: 18px;
+    y: 90px;
+    width: 182px;
+    height: 8px;
+    rx: 4px;
+    fill: #232838;
+  }
+
+  > #codeLine3 {
+    type: rect;
+    x: 18px;
+    y: 106px;
+    width: 96px;
+    height: 8px;
+    rx: 4px;
+    fill: #323a5c;
+  }
+}
+
+/* Step 2: Workspace */
+#step2 {
+  type: group;
+  transform: translate(314px, 24px);
+
+  > #box2 {
+    type: rect;
+    x: 0px;
+    y: 0px;
+    width: 252px;
+    height: 128px;
+    rx: 14px;
+    fill: var(--card);
+    stroke: var(--stroke);
+    stroke-width: 1.5px;
+    animation: pulseTwo 3.6s linear infinite;
+  }
+
+  > #stage {
+    type: rect;
+    x: 16px;
+    y: 20px;
+    width: 64px;
+    height: 64px;
+    rx: 10px;
+    fill: #11141c;
+    stroke: #262c3b;
+    stroke-width: 1px;
+  }
+
+  > #miniBall {
+    type: circle;
+    cx: 48px;
+    cy: 42px;
+    r: 10px;
+    fill: var(--amber);
+    animation: miniBounce 1.2s linear infinite;
+  }
+
+  > #title2 {
+    type: text;
+    x: 94px;
+    y: 38px;
+    content: "2. Workspace plays it";
+    fill: var(--fg);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  > #sub2a {
+    type: text;
+    x: 94px;
+    y: 56px;
+    content: "Live canvas + timeline";
+    fill: var(--muted);
+    font-size: 11px;
+  }
+
+  > #sub2b {
+    type: text;
+    x: 94px;
+    y: 72px;
+    content: "AI inspects render_frames";
+    fill: var(--muted);
+    font-size: 11px;
+  }
+
+  > #scrubTrack {
+    type: rect;
+    x: 16px;
+    y: 100px;
+    width: 220px;
+    height: 8px;
+    rx: 4px;
+    fill: #232838;
+  }
+
+  > #scrubBar {
+    type: rect;
+    x: 16px;
+    y: 100px;
+    width: 132px;
+    height: 8px;
+    rx: 4px;
+    fill: var(--accent);
+  }
+}
+
+/* Step 3: Export */
+#step3 {
+  type: group;
+  transform: translate(628px, 24px);
+
+  > #box3 {
+    type: rect;
+    x: 0px;
+    y: 0px;
+    width: 234px;
+    height: 128px;
+    rx: 14px;
+    fill: var(--card);
+    stroke: var(--stroke);
+    stroke-width: 1.5px;
+    animation: pulseThree 3.6s linear infinite;
+  }
+
+  > #badgeBg {
+    type: circle;
+    cx: 36px;
+    cy: 38px;
+    r: 18px;
+    fill: #15342b;
+  }
+
+  > #badgeTick {
+    type: path;
+    d: "M 28 38 L 34 44 L 45 32";
+    stroke: var(--mint);
+    stroke-width: 3px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    animation: drawTick 3.6s linear infinite;
+  }
+
+  > #title3 {
+    type: text;
+    x: 66px;
+    y: 35px;
+    content: "3. Ship anywhere";
+    fill: var(--fg);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  > #sub3 {
+    type: text;
+    x: 66px;
+    y: 53px;
+    content: "Compiles to Lottie, MP4, GIF";
+    fill: var(--muted);
+    font-size: 11px;
+  }
+
+  > #chipLottie {
+    type: rect;
+    x: 18px;
+    y: 80px;
+    width: 68px;
+    height: 26px;
+    rx: 6px;
+    fill: #1d2638;
+    stroke: #344463;
+    stroke-width: 1px;
+  }
+  > #chipLottieText {
+    type: text;
+    x: 52px;
+    y: 97px;
+    text-align: center;
+    content: "Lottie";
+    fill: var(--fg);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  > #chipMp4 {
+    type: rect;
+    x: 94px;
+    y: 80px;
+    width: 56px;
+    height: 26px;
+    rx: 6px;
+    fill: #1d2230;
+    stroke: #2c3140;
+    stroke-width: 1px;
+  }
+  > #chipMp4Text {
+    type: text;
+    x: 122px;
+    y: 97px;
+    text-align: center;
+    content: "MP4";
+    fill: var(--muted);
+    font-size: 11px;
+  }
+
+  > #chipGif {
+    type: rect;
+    x: 158px;
+    y: 80px;
+    width: 56px;
+    height: 26px;
+    rx: 6px;
+    fill: #1d2230;
+    stroke: #2c3140;
+    stroke-width: 1px;
+  }
+  > #chipGifText {
+    type: text;
+    x: 186px;
+    y: 97px;
+    text-align: center;
+    content: "GIF";
+    fill: var(--muted);
+    font-size: 11px;
+  }
+}

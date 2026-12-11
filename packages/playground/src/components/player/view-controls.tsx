@@ -1,25 +1,12 @@
-import {
-  ChevronDown,
-  Layers,
-  Maximize,
-  PanelBottom,
-  PanelBottomDashed,
-  Repeat,
-  RepeatOff,
-} from "lucide-react";
+import { Settings } from "lucide-react";
 import {
   BgSwatch,
   BgSwatchGrid,
   PLAYER_BACKGROUNDS,
+  PlayerOptionsContent,
+  type PlayerOptionsProps,
 } from "@/components/bg-context-menu";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Popover,
   PopoverContent,
@@ -30,165 +17,46 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
-export type FitMode = "contain" | "cover" | "fill" | "none";
+export type { FitMode, RendererKind } from "@/components/bg-context-menu";
 
-const FIT_MODES: { value: FitMode; label: string }[] = [
-  { value: "contain", label: "Contain" },
-  { value: "cover", label: "Cover" },
-  { value: "fill", label: "Fill" },
-  { value: "none", label: "None" },
-];
-
-export type RendererKind = "canvas" | "svg";
-
-const RENDERERS: { value: RendererKind; label: string }[] = [
-  { value: "canvas", label: "Canvas" },
-  { value: "svg", label: "SVG (WIP)" },
-];
-
-/** Toolbar radio dropdown (fit mode / renderer backend). */
-function RadioMenu<T extends string>({
-  icon: Icon,
-  tooltip,
-  options,
-  value,
-  onChange,
-  width,
-}: {
-  icon: typeof Maximize;
-  tooltip: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
-  width: string;
-}) {
+/** Player settings popover (playback, fit mode, renderer, background color),
+ *  designed to sit inside the player controls bar (or float on hover when
+ *  controls are hidden). */
+export function PlayerSettings({
+  triggerClassName,
+  ...props
+}: PlayerOptionsProps & { triggerClassName?: string }) {
   return (
-    <DropdownMenu>
+    <Popover>
       <Tooltip>
         <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="gap-1.5">
-              <Icon className="size-3.5" />
-              <span className="hidden @3xl:inline">
-                {options.find((o) => o.value === value)?.label}
-              </span>
-              <ChevronDown className="size-3 opacity-60" />
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Player settings"
+              className={cn(
+                "size-6 rounded text-white/80 hover:bg-white/15 hover:text-white",
+                triggerClassName,
+              )}
+            >
+              <Settings className="size-3.5" />
             </Button>
-          </DropdownMenuTrigger>
+          </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{tooltip}</TooltipContent>
+        <TooltipContent side="top">Player settings</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" className={width}>
-        <DropdownMenuRadioGroup
-          value={value}
-          onValueChange={(v) => onChange(v as T)}
-        >
-          {options.map((o) => (
-            <DropdownMenuRadioItem key={o.value} value={o.value}>
-              {o.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** Icon toggle with a state-dependent tooltip. */
-function ToggleButton({
-  on,
-  onToggle,
-  onIcon: OnIcon,
-  offIcon: OffIcon,
-  label,
-  onTip,
-  offTip,
-}: {
-  label: string;
-  on: boolean;
-  onToggle: () => void;
-  onIcon: typeof Repeat;
-  offIcon: typeof Repeat;
-  onTip: string;
-  offTip: string;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onToggle}
-          aria-pressed={on}
-          aria-label={label}
-        >
-          {on ? <OnIcon className="size-4" /> : <OffIcon className="size-4" />}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{on ? onTip : offTip}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** Fit mode, renderer backend, loop and controls-bar toggles. */
-export function ViewControls({
-  fit,
-  onFit,
-  renderer,
-  onRenderer,
-  loop,
-  onToggleLoop,
-  controls,
-  onToggleControls,
-}: {
-  fit: FitMode;
-  onFit: (v: FitMode) => void;
-  renderer: RendererKind;
-  onRenderer: (v: RendererKind) => void;
-  loop: boolean;
-  onToggleLoop: () => void;
-  controls: boolean;
-  onToggleControls: () => void;
-}) {
-  return (
-    <>
-      <RadioMenu
-        icon={Maximize}
-        tooltip="Fit mode"
-        options={FIT_MODES}
-        value={fit}
-        onChange={onFit}
-        width="w-32"
-      />
-      {/* Renderer backend (dev/testing affordance) */}
-      <RadioMenu
-        icon={Layers}
-        tooltip="Renderer backend"
-        options={RENDERERS}
-        value={renderer}
-        onChange={onRenderer}
-        width="w-36"
-      />
-      <ToggleButton
-        on={loop}
-        onToggle={onToggleLoop}
-        label="Loop playback"
-        onIcon={Repeat}
-        offIcon={RepeatOff}
-        onTip="Loop playback"
-        offTip="Loop playback (off)"
-      />
-      <ToggleButton
-        on={controls}
-        onToggle={onToggleControls}
-        label="Playback controls"
-        onIcon={PanelBottom}
-        offIcon={PanelBottomDashed}
-        onTip="Hide playback controls"
-        offTip="Show playback controls"
-      />
-    </>
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={8}
+        className="w-64 p-1.5"
+      >
+        <PlayerOptionsContent {...props} />
+      </PopoverContent>
+    </Popover>
   );
 }
 

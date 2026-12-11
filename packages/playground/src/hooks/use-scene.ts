@@ -4,12 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { findExample } from "@/examples";
 import { track } from "@/lib/analytics";
 import {
+  type ExportTarget,
+  readExportTarget,
+  writeExportTarget,
+} from "@/lib/export-target";
+import {
   buildImportResult,
   bytes,
   gzipSizes,
   type ImportResult,
   type SizeDelta,
 } from "@/lib/import-size";
+import { PENDING_LOTTIE_KEY } from "@/routes/ai-lottie-editor";
 import { PENDING_SVG_KEY } from "@/routes/svg-to-lottie";
 
 // Detects pasted SVG markup (vs Lottie JSON) — leading xml decl / comments then <svg.
@@ -40,7 +46,12 @@ export function useScene() {
   const loaded = useMatch({ from: "/s/$id", shouldThrow: false })?.loaderData;
   const exampleSource = useMatch({ from: "/examples/$key", shouldThrow: false })
     ?.loaderData?.source;
-  const home = useMatch({ from: "/", shouldThrow: false })?.loaderData;
+  const index = useMatch({ from: "/", shouldThrow: false })?.loaderData;
+  const workspace = useMatch({
+    from: "/workspace",
+    shouldThrow: false,
+  })?.loaderData;
+  const home = index ?? workspace;
 
   const [initial] = useState(() => {
     if (loaded) return { css: loaded.css, example: null };
@@ -56,12 +67,29 @@ export function useScene() {
   const [playerSource, setPlayerSource] = useState(initial.css);
   const [error, setError] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [importedFrom, setImportedFrom] = useState<string | null>(null);
   const [minified, setMinified] = useState(false);
   const [sizeDelta, setSizeDelta] = useState<SizeDelta | null>(null);
   const [community, setCommunity] = useState<CommunityScene | null>(
     loaded ? toCommunity(loaded) : null,
   );
+  const [exportTarget, setExportTargetState] = useState<ExportTarget>("lottie");
   const typingTimer = useRef<number | undefined>(undefined);
+
+  const sceneKey = community
+    ? `community:${community.id}`
+    : currentExample
+      ? `example:${currentExample}`
+      : "scratch";
+
+  useEffect(() => {
+    setExportTargetState(readExportTarget(sceneKey));
+  }, [sceneKey]);
+
+  const setExportTarget = (target: ExportTarget) => {
+    setExportTargetState(target);
+    writeExportTarget(sceneKey, target);
+  };
 
   useEffect(() => () => clearTimeout(typingTimer.current), []);
 
@@ -84,6 +112,7 @@ export function useScene() {
   function loadExample(key: string, css: string) {
     loadScene(css, key);
     setImportResult(null);
+    setImportedFrom(null);
     setError(null);
   }
 
@@ -92,6 +121,7 @@ export function useScene() {
   useEffect(() => {
     if (!loaded || loaded.id === community?.id) return;
     loadScene(loaded.css, null);
+    setImportedFrom(null);
     setCommunity(toCommunity(loaded));
   }, [loaded?.id]);
 
@@ -102,17 +132,26 @@ export function useScene() {
     loadExample(routeKey, exampleSource);
   }, [routeKey]);
 
-  // A file handed over by the /svg-to-lottie page opens through the normal SVG import.
+  // A file handed over by /svg-to-lottie or /ai-lottie-editor opens through the normal importer.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, on mount
   useEffect(() => {
-    let pending: string | null = null;
+    let pendingSvg: string | null = null;
+    let pendingLottie: string | null = null;
     try {
-      pending = sessionStorage.getItem(PENDING_SVG_KEY);
-      sessionStorage.removeItem(PENDING_SVG_KEY);
+      pendingSvg = sessionStorage.getItem(PENDING_SVG_KEY);
+      if (pendingSvg) sessionStorage.removeItem(PENDING_SVG_KEY);
+      pendingLottie = sessionStorage.getItem(PENDING_LOTTIE_KEY);
+      if (pendingLottie) sessionStorage.removeItem(PENDING_LOTTIE_KEY);
     } catch {}
-    if (!pending) return;
-    const { name, text } = JSON.parse(pending);
-    void importSvg(text, `"${name}"`);
+    if (pendingLottie) {
+      const { name, text } = JSON.parse(pendingLottie);
+      void importLottie(text, `"${name}"`);
+      return;
+    }
+    if (pendingSvg) {
+      const { name, text } = JSON.parse(pendingSvg);
+      void importSvg(text, `"${name}"`);
+    }
   }, []);
 
   // Typing: the byte-delta badge only means something right after a
@@ -183,6 +222,7 @@ export function useScene() {
     result.warnings = warnings;
     result.blocked = blocked;
     setImportResult(result);
+    setImportedFrom(format);
     void gzipSizes(format, text, css).then((sizes) =>
       setImportResult((prev) =>
         prev === result && sizes
@@ -205,6 +245,8 @@ export function useScene() {
     try {
       const { convertLottie } = await import("@popkorn/converters");
       applyImport("Lottie", label, text, convertLottie(lottie));
+      setExportTargetState("lottie");
+      writeExportTarget("scratch", "lottie");
       return true;
     } catch (e: any) {
       setError(`Lottie conversion failed: ${e.message}`);
@@ -258,8 +300,11 @@ export function useScene() {
     playerSource,
     error,
     importResult,
+    importedFrom,
     currentExample,
     community,
+    exportTarget,
+    setExportTarget,
     minified,
     sizeDelta,
     setError,

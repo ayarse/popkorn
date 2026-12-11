@@ -6,7 +6,8 @@
       "packages/*/src/**",
       "tools/**",
       "*.json",
-      "!packages/playground/src/routeTree.gen.ts"
+      "!packages/playground/src/routeTree.gen.ts",
+      "!packages/playground/src/assets/*.css"
     ]
   },
   "formatter": {

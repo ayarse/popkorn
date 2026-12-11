@@ -120,3 +120,82 @@ export const TimeInput = memo(function TimeInput({
     />
   );
 });
+
+/** Compact inline scrub track for the collapsed transport bar; updates via ref
+ *  at 60fps without React re-renders. */
+export const InlineScrubber = memo(function InlineScrubber({
+  clock,
+  displayEnd,
+  disabled,
+  onSeek,
+}: {
+  clock: Clock;
+  displayEnd: number;
+  disabled: boolean;
+  onSeek: (ms: number) => void;
+}) {
+  const sliderRef = useRef<HTMLDivElement>(null);
+  const fillRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+  useClockEffect(clock, (ms) => {
+    const pct =
+      displayEnd > 0 ? Math.max(0, Math.min(100, (ms / displayEnd) * 100)) : 0;
+    if (sliderRef.current)
+      sliderRef.current.setAttribute("aria-valuenow", String(Math.round(ms)));
+    if (fillRef.current) fillRef.current.style.width = `${pct}%`;
+    if (thumbRef.current) thumbRef.current.style.left = `${pct}%`;
+  });
+
+  const seekFromEvent = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled || displayEnd <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    onSeek(frac * displayEnd);
+  };
+
+  return (
+    <div
+      ref={sliderRef}
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
+      aria-label="Timeline scrub"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(displayEnd)}
+      aria-valuenow={0}
+      aria-disabled={disabled}
+      onPointerDown={(e) => {
+        if (disabled) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        seekFromEvent(e);
+      }}
+      onPointerMove={(e) => {
+        if (disabled || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        seekFromEvent(e);
+      }}
+      onKeyDown={(e) => {
+        if (disabled || displayEnd <= 0) return;
+        const step = e.shiftKey ? 100 : 16;
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          onSeek(Math.min(displayEnd, clock.get() + step));
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          onSeek(Math.max(0, clock.get() - step));
+        }
+      }}
+      className="group relative mx-2 flex h-5 flex-1 cursor-pointer items-center select-none focus-visible:outline-none"
+    >
+      <div className="relative h-1 w-full rounded-full bg-secondary">
+        <div
+          ref={fillRef}
+          className="absolute inset-y-0 left-0 rounded-full bg-primary/80"
+        />
+        <div
+          ref={thumbRef}
+          className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow-sm transition-transform group-hover:scale-125 group-focus-visible:ring-2 group-focus-visible:ring-ring"
+        />
+      </div>
+    </div>
+  );
+});

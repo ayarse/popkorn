@@ -36,8 +36,14 @@ const CLIENTS = [
 
 export const EXAMPLE_PROMPTS = [
   "Animate a rocket launching through clouds",
-  "Change the palette to warm colors",
-  "Make the motion snappier, with overshoot",
+  "Create a looping loader with three morphing dots",
+  "Make a celebratory checkmark burst for a payment screen",
+];
+
+export const EDIT_PROMPTS = [
+  "Recolor the palette to warm sunset tones",
+  "Make the motion 1.5× faster with snappier overshoot",
+  "Swap the main icon for a star and keep the animation",
 ];
 
 // Copies `text` and reports true for a moment afterwards.
@@ -104,10 +110,15 @@ function Command({ text, url }: { text: string; url: string }) {
 }
 
 /** Example prompts; a click copies one for pasting into the agent. */
-export function PromptList() {
+export function PromptList({
+  mode = "generate",
+}: {
+  mode?: "generate" | "edit";
+}) {
+  const prompts = mode === "edit" ? EDIT_PROMPTS : EXAMPLE_PROMPTS;
   return (
     <div className="flex flex-col gap-1">
-      {EXAMPLE_PROMPTS.map((p) => (
+      {prompts.map((p) => (
         <PromptRow key={p} text={p} />
       ))}
     </div>
@@ -156,6 +167,8 @@ export function ConnectAgent({
   status,
   mcpUrl,
   clientName,
+  importedFrom,
+  onImport,
   onConnect,
   onDisconnect,
   onRotate,
@@ -163,6 +176,8 @@ export function ConnectAgent({
   status: OwnAgentStatus;
   mcpUrl: string | null;
   clientName: string | null;
+  importedFrom?: string | null;
+  onImport?: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
   onRotate: () => void;
@@ -171,15 +186,37 @@ export function ConnectAgent({
     useState<(typeof CLIENTS)[number]["key"]>("claude");
   const active = CLIENTS.find((c) => c.key === client) ?? CLIENTS[0];
   const live = status === "waiting" || status === "connected";
+  const editing = Boolean(importedFrom);
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-[12px] leading-relaxed text-muted-foreground">
-        Edit this scene from Claude Code, Codex, Antigravity, or any MCP client.
-        No account or API key needed.
-      </p>
+      <div className="space-y-1.5">
+        <h3 className="text-[13px] font-medium text-foreground">
+          {editing
+            ? `Ask your agent to edit this ${importedFrom}`
+            : "Describe an animation"}
+        </h3>
+        <p className="text-[12px] leading-relaxed text-muted-foreground">
+          Connect Claude Code, Codex, Antigravity, or any MCP client to generate
+          and tweak vector animations live here, with no account or API key
+          needed.{" "}
+          {!editing && onImport && (
+            <>
+              Or{" "}
+              <button
+                type="button"
+                onClick={onImport}
+                className="font-medium text-foreground underline decoration-border underline-offset-2 transition-colors hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                import a Lottie or SVG
+              </button>{" "}
+              and ask for changes.
+            </>
+          )}
+        </p>
+      </div>
 
-      <Step n={1} title="Add Popkorn to your agent">
+      <Step n={1} title="Connect your agent">
         <ToggleGroup
           type="single"
           value={client}
@@ -208,8 +245,13 @@ export function ConnectAgent({
         )}
       </Step>
 
-      <Step n={2} title="Ask it for an animation">
-        <PromptList />
+      <Step
+        n={2}
+        title={
+          editing ? "Ask for changes" : "Describe an animation (click to copy)"
+        }
+      >
+        <PromptList mode={editing ? "edit" : "generate"} />
       </Step>
 
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/30 px-3 py-2.5">

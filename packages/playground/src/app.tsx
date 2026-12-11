@@ -1,5 +1,4 @@
 import type { PopkornPlayer } from "@popkorn/player";
-import { useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import AgentPanel from "@/components/agent/agent-panel";
 import { AppHeader } from "@/components/app-header";
@@ -10,45 +9,92 @@ import { SourcePanel } from "@/components/source-panel";
 import { TimelinePanel } from "@/components/timeline-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { useLottieCompat } from "@/hooks/use-lottie-compat";
 import { useScene } from "@/hooks/use-scene";
 import { useWebMcp } from "@/hooks/use-webmcp";
 import { maybeStartTour } from "@/lib/tour";
 import { cn } from "@/lib/utils";
 
 const COPILOT_OPEN_KEY = "popkorn:copilot-open";
+const SOURCE_COLLAPSED_KEY = "popkorn:source-collapsed";
 
-function App({ intro = false }: { intro?: boolean }) {
+function App({
+  intro = false,
+  importOpen = false,
+  onImportClose,
+}: {
+  intro?: boolean;
+  /** The landing page opens the import modal from outside. */
+  importOpen?: boolean;
+  onImportClose?: (imported: boolean) => void;
+}) {
   const scene = useScene();
-  useWebMcp(scene.source, scene.applyGenerated);
+  const lottieCompat = useLottieCompat(scene.playerSource);
+  const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
+  useWebMcp(
+    scene.source,
+    scene.applyGenerated,
+    scene.exportTarget,
+    selectedSelector,
+  );
   const [showImport, setShowImport] = useState(false);
+  const closeImport = (imported: boolean) => {
+    setShowImport(false);
+    onImportClose?.(imported);
+  };
   const [showShare, setShowShare] = useState(false);
   const [copilotOpen, setCopilotOpenState] = useState(false);
   const [player, setPlayer] = useState<PopkornPlayer | null>(null);
+
+  // Clear selection when loading a different scene.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on scene swap
+  useEffect(() => {
+    setSelectedSelector(null);
+  }, [scene.currentExample, scene.community?.id, scene.importResult]);
+
+  // Clicking an element on the canvas selects its selector for the agent.
+  useEffect(() => {
+    if (!player) return;
+    const onClick = (e: Event) => {
+      const sel = (e as CustomEvent<{ selector?: string }>).detail?.selector;
+      if (sel && sel !== "root") setSelectedSelector(sel);
+    };
+    player.addEventListener("popkorn:click", onClick);
+    return () => player.removeEventListener("popkorn:click", onClick);
+  }, [player]);
   // Desktop: editor | player | copilot. Mobile: player on top / editor below,
   // copilot as a fullscreen drawer, no timeline.
   const isMobile = useIsMobile();
-  const viewingScene = Boolean(useParams({ strict: false }).id);
-  const [sourceCollapsed, setSourceCollapsed] = useState(false);
+  // Desktop collapses source by default (canvas-first); mobile keeps its stacked
+  // player-on-top / editor-below layout.
+  const [sourceCollapsed, setSourceCollapsedState] = useState(false);
 
-  // Copilot opens by default on wide desktops (not when viewing a community
-  // scene); an explicit open/close is remembered per visitor.
+  const setSourceCollapsed = (collapsed: boolean) => {
+    setSourceCollapsedState(collapsed);
+    try {
+      localStorage.setItem(SOURCE_COLLAPSED_KEY, collapsed ? "1" : "0");
+    } catch {}
+  };
+
+  // Copilot opens by default on desktop; explicit open/close choices for
+  // Copilot and source are remembered.
   const setCopilotOpen = (open: boolean) => {
     setCopilotOpenState(open);
     try {
       localStorage.setItem(COPILOT_OPEN_KEY, open ? "1" : "0");
     } catch {}
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: initial layout only.
   useEffect(() => {
     if (window.matchMedia("(max-width: 639px)").matches) return;
-    let stored: string | null = null;
+    let storedCopilot: string | null = null;
+    let storedSource: string | null = null;
     try {
-      stored = localStorage.getItem(COPILOT_OPEN_KEY);
+      storedCopilot = localStorage.getItem(COPILOT_OPEN_KEY);
+      storedSource = localStorage.getItem(SOURCE_COLLAPSED_KEY);
     } catch {}
-    setCopilotOpenState(
-      stored !== null
-        ? stored === "1"
-        : !viewingScene && window.innerWidth >= 1280,
+    setCopilotOpenState(storedCopilot !== null ? storedCopilot === "1" : true);
+    setSourceCollapsedState(
+      storedSource !== null ? storedSource === "1" : true,
     );
   }, []);
 
@@ -71,8 +117,6 @@ function App({ intro = false }: { intro?: boolean }) {
           onDismissImport={scene.dismissImport}
           onImport={() => setShowImport(true)}
           onShare={() => setShowShare(true)}
-          copilotOpen={copilotOpen}
-          onToggleCopilot={() => setCopilotOpen(!copilotOpen)}
         />
 
         {/* DOM order is fixed [editor | divider | player] so neither panel
@@ -100,7 +144,7 @@ function App({ intro = false }: { intro?: boolean }) {
               onToggleMinify={scene.toggleMinify}
               onCrush={scene.crush}
               collapsed={sourceCollapsed}
-              onToggleCollapse={() => setSourceCollapsed((v) => !v)}
+              onToggleCollapse={() => setSourceCollapsed(!sourceCollapsed)}
             />
           </div>
 
@@ -129,6 +173,13 @@ function App({ intro = false }: { intro?: boolean }) {
               onError={scene.setError}
               player={player}
               onPlayerReady={setPlayer}
+              exportTarget={scene.exportTarget}
+              onExportTargetChange={scene.setExportTarget}
+              lottieCompat={lottieCompat}
+              selectedSelector={selectedSelector}
+              onClearSelection={() => setSelectedSelector(null)}
+              copilotOpen={copilotOpen}
+              onToggleCopilot={() => setCopilotOpen(!copilotOpen)}
             />
           </div>
 
@@ -138,6 +189,12 @@ function App({ intro = false }: { intro?: boolean }) {
             onClose={() => setCopilotOpen(false)}
             source={scene.source}
             onApplySource={scene.applyGenerated}
+            exportTarget={scene.exportTarget}
+            lottieWarnings={lottieCompat.warnings}
+            selectedSelector={selectedSelector}
+            onClearSelection={() => setSelectedSelector(null)}
+            importedFrom={scene.importedFrom}
+            onImport={() => setShowImport(true)}
             fullscreen={isMobile}
           />
         </div>
@@ -148,22 +205,24 @@ function App({ intro = false }: { intro?: boolean }) {
             player={player}
             source={scene.source}
             onEditSource={scene.replaceSource}
+            selectedSelector={selectedSelector}
+            onSelectSelector={setSelectedSelector}
           />
         )}
 
-        {showImport && (
+        {(showImport || importOpen) && (
           <ImportModal
             onFile={(file) => {
               void scene.importFile(file).then((ok) => {
-                if (ok) setShowImport(false);
+                if (ok) closeImport(true);
               });
             }}
             onText={(text) => {
               void scene.importText(text).then((ok) => {
-                if (ok) setShowImport(false);
+                if (ok) closeImport(true);
               });
             }}
-            onClose={() => setShowImport(false)}
+            onClose={() => closeImport(false)}
           />
         )}
 

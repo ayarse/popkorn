@@ -25,31 +25,23 @@ export async function startTour() {
     steps: (
       [
         {
-          element: '[data-tour="source"]',
-          popover: {
-            title: "Scene source",
-            description:
-              "Hand-editable CSS scene source. Every edit renders live.",
-            side: "right",
-            align: "start",
-          },
-        },
-        {
           element: '[data-tour="player"]',
           popover: {
-            title: "Player",
-            description: "Your scene, rendered in real time on the canvas.",
+            title: "Canvas",
+            description:
+              "Your animation, rendered live. Play, scrub, or export to Lottie, MP4, GIF, or the Popkorn player.",
             side: "left",
             align: "start",
           },
         },
         {
-          element: '[data-tour="examples"]',
+          element: '[data-tour="copilot"]',
           popover: {
-            title: "Examples",
-            description: "Browse ready-made scenes to start from.",
+            title: "Copilot",
+            description:
+              "Connect your AI agent to describe a new animation or ask for edits to one you imported.",
             side: "bottom",
-            align: "start",
+            align: "end",
           },
         },
         {
@@ -57,9 +49,28 @@ export async function startTour() {
           popover: {
             title: "Import",
             description:
-              "Drop in a Lottie JSON or SVG and it converts to editable source.",
+              "Drop in an existing Lottie JSON or SVG to edit it with AI and export it back out.",
             side: "bottom",
             align: "end",
+          },
+        },
+        {
+          element: '[data-tour="timeline"]',
+          popover: {
+            title: "Timeline",
+            description:
+              "An After Effects-style timeline. Expand it to scrub and tweak keyframes.",
+            side: "top",
+            align: "start",
+          },
+        },
+        {
+          element: '[data-tour="examples"]',
+          popover: {
+            title: "Examples",
+            description: "Browse ready-made scenes to start from or remix.",
+            side: "bottom",
+            align: "start",
           },
         },
         {
@@ -72,22 +83,12 @@ export async function startTour() {
           },
         },
         {
-          element: '[data-tour="copilot"]',
+          element: '[data-tour="source"]',
           popover: {
-            title: "Copilot",
+            title: "Scene code (optional)",
             description:
-              "Connect your own AI agent and have it write or edit the scene.",
-            side: "bottom",
-            align: "end",
-          },
-        },
-        {
-          element: '[data-tour="timeline"]',
-          popover: {
-            title: "Timeline",
-            description:
-              "An After Effects-style timeline. Expand it to scrub keyframes.",
-            side: "top",
+              "The readable code behind this animation. Open it any time to inspect or hand-edit.",
+            side: "right",
             align: "start",
           },
         },

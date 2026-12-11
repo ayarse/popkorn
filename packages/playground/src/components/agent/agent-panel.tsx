@@ -1,4 +1,11 @@
-import { type LucideIcon, Plug, Sparkles, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Crosshair,
+  type LucideIcon,
+  Plug,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useEffect, useReducer, useRef, useState } from "react";
 import {
   ConnectAgent,
@@ -14,6 +21,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { type OwnAgentEvent, useOwnAgent } from "@/hooks/use-own-agent";
+import type { ExportTarget } from "@/lib/export-target";
 import { cn } from "@/lib/utils";
 
 // How long the log keeps its working indicator after an event.
@@ -24,6 +32,12 @@ export type AgentPanelProps = {
   onClose: () => void;
   source: string;
   onApplySource: (css: string) => void;
+  exportTarget: ExportTarget;
+  lottieWarnings: string[];
+  selectedSelector?: string | null;
+  onClearSelection?: () => void;
+  importedFrom?: string | null;
+  onImport?: () => void;
   fullscreen?: boolean;
 };
 
@@ -32,9 +46,20 @@ function AgentPanel({
   onClose,
   source,
   onApplySource,
+  exportTarget,
+  lottieWarnings,
+  selectedSelector = null,
+  onClearSelection,
+  importedFrom,
+  onImport,
   fullscreen,
 }: AgentPanelProps) {
-  const own = useOwnAgent(source, onApplySource);
+  const own = useOwnAgent(
+    source,
+    onApplySource,
+    exportTarget,
+    selectedSelector,
+  );
   const [setupOpen, setSetupOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -48,7 +73,8 @@ function AgentPanel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run triggers — keep the newest activity in view
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    // With no activity yet the panel is setup steps, which read from the top.
+    if (el && own.events.length > 0) el.scrollTop = el.scrollHeight;
   }, [own.events, open]);
 
   // First open mints the link so its commands show without another click.
@@ -104,11 +130,57 @@ function AgentPanel({
           ref={scrollRef}
           className="flex flex-1 flex-col gap-5 overflow-y-auto p-3"
         >
+          {selectedSelector && (
+            <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-[11px]">
+              <Crosshair className="size-3.5 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1 leading-snug">
+                <div className="truncate font-mono font-medium text-foreground">
+                  {selectedSelector}
+                </div>
+                <div className="text-muted-foreground">
+                  Selected for your agent ("this one")
+                </div>
+              </div>
+              {onClearSelection && (
+                <button
+                  type="button"
+                  onClick={onClearSelection}
+                  aria-label="Clear selected element"
+                  className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+          {exportTarget === "lottie" && lottieWarnings.length > 0 && (
+            <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed">
+              <div className="flex items-center gap-1.5 font-medium text-amber-500">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                {lottieWarnings.length} Lottie warning
+                {lottieWarnings.length === 1 ? "" : "s"}
+              </div>
+              <ul className="space-y-1 text-muted-foreground">
+                {lottieWarnings.slice(0, 4).map((w, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: warning strings are positional
+                  <li key={i}>
+                    <span className="text-foreground">{w}</span> — works as-is
+                    on Popkorn player.
+                  </li>
+                ))}
+                {lottieWarnings.length > 4 && (
+                  <li>…+{lottieWarnings.length - 4} more</li>
+                )}
+              </ul>
+            </div>
+          )}
           {(!connected || setupOpen) && (
             <ConnectAgent
               status={own.status}
               mcpUrl={own.mcpUrl}
               clientName={own.clientName}
+              importedFrom={importedFrom}
+              onImport={onImport}
               onConnect={own.connect}
               onDisconnect={own.disconnect}
               onRotate={own.rotate}
@@ -121,13 +193,34 @@ function AgentPanel({
             !setupOpen && (
               <section className="space-y-2">
                 <h3 className="text-[13px] font-medium text-foreground">
-                  Ask your agent for an animation
+                  {importedFrom
+                    ? `Ask for changes to this ${importedFrom}`
+                    : "Describe an animation"}
                 </h3>
                 <p className="text-[12px] leading-relaxed text-muted-foreground">
-                  Its edits land in the editor as it makes them, and its
-                  activity shows up here. Some prompts to try:
+                  {importedFrom ? (
+                    "Edits land on the canvas live and activity shows up here. Try one:"
+                  ) : (
+                    <>
+                      Tell your agent what you want — edits land on the canvas
+                      live.{" "}
+                      {onImport && (
+                        <>
+                          Or{" "}
+                          <button
+                            type="button"
+                            onClick={onImport}
+                            className="font-medium text-foreground underline decoration-border underline-offset-2 transition-colors hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            import a Lottie or SVG
+                          </button>{" "}
+                          and ask for changes.
+                        </>
+                      )}
+                    </>
+                  )}
                 </p>
-                <PromptList />
+                <PromptList mode={importedFrom ? "edit" : "generate"} />
               </section>
             )
           )}

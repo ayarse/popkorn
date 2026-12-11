@@ -72,23 +72,26 @@ export function SourcePanel({
   // remounting the editor re-highlights + re-lays-out the whole document in one
   // main-thread task (~650ms on a 340KB imported Lottie), which janks expand.
   const rail = collapsed && (
-    <div className="flex shrink-0 items-center border-border bg-card/30 max-sm:h-9 max-sm:w-full max-sm:border-t max-sm:px-2 sm:w-9 sm:flex-col sm:border-r sm:pt-2">
+    <div className="flex shrink-0 items-center border-border bg-card/30 max-sm:h-9 max-sm:w-full max-sm:border-t max-sm:px-2 sm:w-9 sm:flex-col sm:border-r sm:py-2">
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
             variant="ghost"
             size="icon"
             onClick={onToggleCollapse}
-            aria-label="Expand source editor"
+            aria-label="Show the code behind this animation"
+            className="max-sm:w-auto max-sm:gap-2 max-sm:px-2 sm:h-auto sm:w-7 sm:flex-col sm:gap-2 sm:py-2"
           >
-            <CodeXml className="size-4" />
+            <CodeXml className="size-4 shrink-0" />
+            <span className="text-[11px] font-normal text-muted-foreground sm:[writing-mode:vertical-rl] sm:rotate-180">
+              {isMobile ? "The code behind this animation" : "Scene code"}
+            </span>
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={tipSide}>Expand editor</TooltipContent>
+        <TooltipContent side={tipSide}>
+          The code behind this animation
+        </TooltipContent>
       </Tooltip>
-      <span className="ml-2 text-[11px] text-muted-foreground sm:hidden">
-        Source
-      </span>
     </div>
   );
 

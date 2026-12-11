@@ -101,7 +101,9 @@ export function useExport(source: string) {
         if (warnings.length)
           toast.warning(
             `Lottie exported with ${warnings.length} warning${warnings.length > 1 ? "s" : ""}`,
-            { description: warnings.join("; ") },
+            {
+              description: `${warnings.join("; ")}. Each works as-is on the Popkorn player.`,
+            },
           );
         return;
       }

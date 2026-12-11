@@ -30,10 +30,14 @@ export function TimelinePanel({
   player,
   source,
   onEditSource,
+  selectedSelector,
+  onSelectSelector,
 }: {
   player: PopkornPlayer | null;
   source: string;
   onEditSource: (next: string) => void;
+  selectedSelector?: string | null;
+  onSelectSelector?: (selector: string | null) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
@@ -166,7 +170,7 @@ export function TimelinePanel({
                 onLaneDown={onLaneDown}
                 onLaneMove={onLaneMove}
               />
-              <div className="relative">
+              <div className="relative overflow-hidden">
                 <PlayheadLine clock={tl.clock} ppm={ppm} />
                 {tl.tracks.map((track, i) => (
                   <LayerBlock
@@ -178,8 +182,17 @@ export function TimelinePanel({
                     laneW={laneW}
                     layerOpen={tl.openLayers.has(track.nodeName)}
                     openAnims={tl.openAnims}
-                    selected={selected === i}
-                    onSelect={setSelected}
+                    selected={
+                      selectedSelector
+                        ? selectedSelector === track.nodeName
+                        : selected === i
+                    }
+                    onSelect={(idx) => {
+                      setSelected(idx);
+                      if (track.nodeName && track.nodeName !== "root") {
+                        onSelectSelector?.(track.nodeName);
+                      }
+                    }}
                     onToggleLayer={tl.toggleLayer}
                     onToggleAnim={tl.toggleAnim}
                   />
