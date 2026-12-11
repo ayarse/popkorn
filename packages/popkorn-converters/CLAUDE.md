@@ -13,9 +13,20 @@ facts: Lottie stores both easing tangents on the *departing* keyframe; anchor
 points bake into position (`translate = p − a`, origin = `a`); parenting is
 transform-only (paint order preserved via nesting + `z-index`); sibling
 contours sharing a group fill are ONE nonzero compound path (holes), not
-separate fills; layer `ip`/`op` → `visible-from`/`until`; precomp time remap
-(layer `tm`) → `time-remap`, which runs a subtree's inherited time through a
-keyframe curve (AE tm semantics); CSS blur radius = AE Gaussian blurriness
+separate fills; layer `ip`/`op` → `visible-from`/`until`; comp length →
+`:root { duration }`, and each scope keeps a time origin (root `ip`; `/sr`
+inside an `st`/`sr` precomp; 0 under a remap) so delays, visibility and remap
+stops share one clock; precomp time remap (layer `tm`) → `time-remap`, which
+runs a subtree's inherited time through a keyframe curve (AE tm semantics); a
+precomp layer's own transform/mask keyframes and parented children stay on the
+PARENT clock, so time scoping goes on an inner `<id>-time` wrapper holding only
+the comp content; style order and scope: a style covers only shapes before it
+in its group, earlier style paints on top, absent `lc`/`lj` = round; `tt: 0` =
+no matte, and hidden layers (`hd`) still parent and matte; layer masks: all-add
+stays a union `clip-path`, otherwise `mask`/`mask-composite` (Lottie array
+reversed; subtract = alpha-invert + intersect; `inv` flips the mode only at
+opacity 100); `bm` → `mix-blend-mode` (16 Add → `plus-lighter`); `ao` →
+`offset-rotate: auto`; CSS blur radius = AE Gaussian blurriness
 × 0.3 (lottie-web/thorvg; drop-shadow softness is ÷ 4). Verify AE polar
 conventions (e.g. drop-shadow direction) against lottie-web source, not
 intuition.
@@ -39,8 +50,13 @@ examples/svg` over the fixtures in `examples/svg/` before/after converter change
 ## Other converters
 
 - `popkorn2lottie.ts` (export; the playground's export menu): samples the live
-  runtime per frame rather than re-mapping CSS, so it inherits player
-  behavior. Browser-safe; returns `{ lottie, warnings }`.
+  runtime at every frame and half frame rather than re-mapping CSS, so it
+  inherits player behavior. Holds → `h: 1`; eased runs are fitted to bezier
+  keys with ONE shared scalar handle pair (thorvg reads only element 0 of
+  per-dimension handle arrays). Blend → its own layer with `bm`; drop-shadow
+  → effect 25; multi-layer masks → `masksProperties` when expressible, else
+  the top layer as a matte plus a warning; `tp` on every matted layer.
+  Browser-safe; returns `{ lottie, warnings }`.
 - `figma2popkorn.ts`: converts a plain-JSON capture bundle (node tree +
   Motion keyframe tracks) produced by `popkorn-figma-plugin`; no Figma
   runtime access. The CLI routes `.figma.json` here, plain `.json` to Lottie.

@@ -55,16 +55,48 @@ interface Snap {
   trim: Vec; // [start, end, offset] fractions
   dashOffset: number;
   shape: ShapeData;
-  blur: number; // scene-space Gaussian std-dev, NaN when the filter isn't a lone blur()
+  fx: Fx | null; // null when the filter has no AE effect equivalent
 }
+
+/** Scene-space filter: Gaussian std-dev, then an optional shadow [r, g, b, a, dx, dy, blur]. */
+interface Fx {
+  blur: number;
+  shadow: Vec | null;
+}
+
+type FilterOp = NonNullable<SceneNode["filter"]>[number];
 
 interface Rec {
   node: SceneNode;
   snaps: Snap[];
+  mids: Snap[]; // half a frame before each frame; mids[0] is snaps[0]
   order: SceneNode[]; // children in frame-0 paint order
   orderKey: string;
-  blurred?: boolean; // exported as its own layer with a Gaussian Blur effect
+  blend: SceneNode["mixBlendMode"]; // frame-0 mode
+  blurred?: boolean; // its layer carries a Gaussian Blur effect
+  shadowed?: boolean; // its layer carries a Drop Shadow effect
 }
+
+const BLEND: Record<SceneNode["mixBlendMode"], number> = {
+  normal: 0,
+  multiply: 1,
+  screen: 2,
+  overlay: 3,
+  darken: 4,
+  lighten: 5,
+  "color-dodge": 6,
+  "color-burn": 7,
+  "hard-light": 8,
+  "soft-light": 9,
+  difference: 10,
+  exclusion: 11,
+  hue: 12,
+  saturation: 13,
+  color: 14,
+  luminosity: 15,
+  // NOTE: thorvg reads 16 as Add; lottie-web has no 16 and draws it normal.
+  "plus-lighter": 16,
+};
 
 /** A run of paint under one chain of clipping/masked ancestors; becomes one layer. Items topmost first. */
 interface Segment {
@@ -78,6 +110,47 @@ const TRACK_MATTE: Record<MaskMode, number> = {
   luminance: 3,
   "luminance-invert": 4,
 };
+
+const maskItem = (
+  mode: string,
+  inv: boolean,
+  pt: Item,
+  o: Item,
+  nm: string,
+) => ({
+  inv,
+  mode,
+  pt,
+  o,
+  x: { a: 0, k: 0 },
+  nm,
+});
+
+/** A static closed rect path covering the canvas. */
+const fullRect = (w: number, h: number): Item => ({
+  a: 0,
+  k: {
+    c: true,
+    v: [
+      [0, 0],
+      [w, 0],
+      [w, h],
+      [0, h],
+    ],
+    i: [
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ],
+    o: [
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ],
+  },
+});
 
 const layer = (nm: string, shapes: Item[], op: number, extra: Item = {}) => ({
   ddd: 0,
@@ -93,13 +166,43 @@ const layer = (nm: string, shapes: Item[], op: number, extra: Item = {}) => ({
     s: { a: 0, k: [100, 100, 100] },
   },
   ao: 0,
+  bm: 0,
   ...extra,
   shapes,
   ip: 0,
   op,
   st: 0,
-  bm: 0,
 });
+
+/** AE effects for a filter: an optional leading blur(), then an optional drop-shadow(); null otherwise. */
+function effectsOf(ops: FilterOp[] | null, scale: number): Fx | null {
+  const list = ops ?? [];
+  const blur = list[0]?.type === "blur" ? list[0] : null;
+  const rest = blur ? list.slice(1) : list;
+  const sh = rest[0];
+  if (rest.length > 1 || (sh && sh.type !== "drop-shadow")) return null;
+  let shadow: Vec | null = null;
+  if (sh?.type === "drop-shadow") {
+    const c = parseColor(sh.color);
+    shadow = [
+      c.r / 255,
+      c.g / 255,
+      c.b / 255,
+      c.a,
+      sh.dx * scale,
+      sh.dy * scale,
+      sh.blur * scale,
+    ];
+  }
+  return { blur: blur?.type === "blur" ? blur.radius * scale : 0, shadow };
+}
+
+/** A channel's per-frame and mid-frame samples. */
+type Chan = [Vec[], Vec[]];
+const chan = (rec: Rec, fn: (s: Snap) => Vec): Chan => [
+  rec.snaps.map(fn),
+  rec.mids.map(fn),
+];
 
 /** AE Gaussian Blur; lottie-web (SVG) and thorvg both read sigma = Blurriness × 0.3. */
 const gaussianBlur = (rec: Rec, ix: number): Item => ({
@@ -116,7 +219,7 @@ const gaussianBlur = (rec: Rec, ix: number): Item => ({
       mn: "ADBE Gaussian Blur 2-0001",
       ix: 1,
       v: prop(
-        rec.snaps.map((s) => [s.blur / 0.3]),
+        chan(rec, (s) => [(s.fx?.blur ?? 0) / 0.3]),
         EPS,
         true,
       ),
@@ -138,11 +241,106 @@ const gaussianBlur = (rec: Rec, ix: number): Item => ({
   ],
 });
 
+/** AE Drop Shadow, the inverse of the importer's lottie-web calibration (dir 0 = up, blur = softness / 4). */
+function dropShadow(rec: Rec, ix: number): Item {
+  const NONE = [0, 0, 0, 0, 0, 0, 0];
+  // Direction unwraps frame to frame and holds while the distance is ~0.
+  const dirs: number[] = [];
+  const dir = (sh: Vec, prev: number) => {
+    if (Math.hypot(sh[4], sh[5]) < 1e-9) return prev;
+    let d = (Math.atan2(sh[5], sh[4]) * 180) / Math.PI + 90;
+    while (d - prev > 180) d -= 360;
+    while (d - prev < -180) d += 360;
+    return d;
+  };
+  rec.snaps.forEach((s, f) => {
+    dirs.push(dir(s.fx?.shadow ?? NONE, f ? dirs[f - 1] : 90));
+  });
+  const midDirs = rec.mids.map((s, f) =>
+    f ? dir(s.fx?.shadow ?? NONE, dirs[f - 1]) : dirs[0],
+  );
+  const ch = (fn: (sh: Vec) => Vec): Chan => [
+    rec.snaps.map((s) => fn(s.fx?.shadow ?? NONE)),
+    rec.mids.map((s) => fn(s.fx?.shadow ?? NONE)),
+  ];
+  const v = (i: number, ty: number, nm: string, value: Item): Item => ({
+    ty,
+    nm,
+    mn: `ADBE Drop Shadow-000${i + 1}`,
+    ix: i + 1,
+    v: value,
+  });
+  return {
+    ty: 25,
+    nm: "Drop Shadow",
+    np: 8,
+    mn: "ADBE Drop Shadow",
+    ix,
+    en: 1,
+    ef: [
+      v(
+        0,
+        2,
+        "Shadow Color",
+        prop(
+          ch((sh) => [sh[0], sh[1], sh[2], 1]),
+          EPS_COLOR,
+        ),
+      ),
+      v(
+        1,
+        0,
+        "Opacity",
+        prop(
+          ch((sh) => [sh[3] * 255]),
+          EPS_OPACITY,
+          true,
+        ),
+      ),
+      v(
+        2,
+        1,
+        "Direction",
+        prop([dirs.map((d) => [d]), midDirs.map((d) => [d])], EPS, true),
+      ),
+      v(
+        3,
+        0,
+        "Distance",
+        prop(
+          ch((sh) => [Math.hypot(sh[4], sh[5])]),
+          EPS,
+          true,
+        ),
+      ),
+      v(
+        4,
+        0,
+        "Softness",
+        prop(
+          ch((sh) => [sh[6] * 4]),
+          EPS,
+          true,
+        ),
+      ),
+      v(5, 7, "Shadow Only", { a: 0, k: 0 }),
+    ],
+  };
+}
+
 const MAX_FRAMES = 3600;
 // Keyframe-reduction tolerances: px/deg/% channels, opacity (0-100), colors (0-1).
 const EPS = 0.05;
-const EPS_OPACITY = 0.25;
 const EPS_COLOR = 0.002;
+/** A tolerance whose bounds are hard: samples exactly on one are reproduced exactly. */
+interface Tol {
+  eps: number;
+  bounds: number[];
+}
+const EPS_OPACITY: Tol = { eps: 0.25, bounds: [0, 100] };
+const EPS_TRIM: Tol = { eps: EPS, bounds: [0, 100] };
+const EPS_SCALE: Tol = { eps: EPS, bounds: [0] };
+const EPS_WIDTH: Tol = { eps: EPS, bounds: [0] };
 const r3 = (x: number) => {
   const v = Math.round(x * 1000) / 1000;
   return Object.is(v, -0) || !Number.isFinite(v) ? 0 : v;
@@ -308,10 +506,15 @@ function clipContours(c: ResolvedClip, m: Matrix3x3): Contour[] {
             ? { ...c, type: "rect", rx: 0, ry: 0 }
             : c) as unknown as ShapeData,
         )!;
+  return placeContours(toContours(cmds), m);
+}
+
+/** Contours mapped through an affine matrix. */
+function placeContours(cs: Contour[], m: Matrix3x3): Contour[] {
   const [a, cc, e, b, d, f] = m;
   const pt = (p: Vec) => [a * p[0] + cc * p[1] + e, b * p[0] + d * p[1] + f];
   const vec = (p: Vec) => [a * p[0] + cc * p[1], b * p[0] + d * p[1]];
-  return toContours(cmds).map((k) => ({
+  return cs.map((k) => ({
     c: k.c,
     v: k.v.map(pt),
     i: k.i.map(vec),
@@ -409,48 +612,369 @@ function paintBox(sd: ShapeData) {
 
 // Keyframe emission
 
-/** Indices to keep so linear interpolation between them stays within `eps`. */
-function keepIndices(s: Vec[], eps: number): number[] {
-  const n = s.length;
-  if (n <= 2) return n === 2 ? [0, 1] : [0];
-  const fits = (a: number, b: number) => {
-    for (let k = a + 1; k < b; k++) {
-      const f = (k - a) / (b - a);
-      for (let d = 0; d < s[k].length; d++)
-        if (Math.abs(s[a][d] + (s[b][d] - s[a][d]) * f - s[k][d]) > eps)
-          return false;
-    }
-    return true;
-  };
-  const keep = [0];
-  let a = 0;
-  for (let b = 2; b < n; b++) {
-    if (!fits(a, b)) {
-      keep.push(b - 1);
-      a = b - 1;
-    }
-  }
-  keep.push(n - 1);
-  return keep;
-}
-
 const isStatic = (s: Vec[], eps: number) =>
   s.every((v) => v.every((x, d) => Math.abs(x - s[0][d]) <= eps));
 
-const LINEAR = { o: { x: 0, y: 0 }, i: { x: 1, y: 1 } };
+/** Shared easing handles; lottie-web reads per-dimension arrays but thorvg keeps only element 0. */
+interface Ease {
+  o: { x: number; y: number };
+  i: { x: number; y: number };
+}
+interface Key {
+  f: number;
+  ease?: Ease; // absent on the last key
+  hold?: boolean;
+}
 
-/** A number-vector property; `scalar` emits 1-D values as bare numbers. */
-function prop(samples: Vec[], eps: number, scalar = false): Item {
+const LINEAR: Ease = { o: { x: 0, y: 0 }, i: { x: 1, y: 1 } };
+
+/** False only for tests that need every sampled frame as a key. */
+let reduceKeys = true;
+
+const jump = (a: Vec, b: Vec) =>
+  a.length !== b.length
+    ? Number.POSITIVE_INFINITY
+    : a.reduce((m, x, d) => Math.max(m, Math.abs(x - b[d])), 0);
+
+// Easing basis per (x1, x2, span): B1, B2, B3 of the cubic at each interior sample's bezier parameter.
+const GRID = 10000; // x handle resolution
+const MAX_Y = 4;
+// NOTE: longer eased spans split into several keys; bounds the per-span basis cost.
+const MAX_SPAN = 240;
+const basisCache = new Map<number, Float64Array>();
+let scratch = new Float64Array(0);
+/** Cached on the coarse grid; fine-grid bases reuse one scratch buffer, valid until the next call. */
+function basis(i1: number, i2: number, n: number): Float64Array {
+  const coarse = i1 % 500 === 0 && i2 % 500 === 0;
+  const key = (i1 * (GRID + 1) + i2) * 8192 + n;
+  if (coarse) {
+    const hit = basisCache.get(key);
+    if (hit) return hit;
+    if (basisCache.size > 20000) basisCache.clear();
+  }
+  const x1 = i1 / GRID;
+  const x2 = i2 / GRID;
+  const len = 3 * (n - 1);
+  if (!coarse && scratch.length < len) scratch = new Float64Array(len * 2);
+  const b = coarse ? new Float64Array(len) : scratch;
+  const X = (u: number) =>
+    3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+  for (let k = 1; k < n; k++) {
+    const x = k / n;
+    // Newton from u = x, bisection when it stalls (flat X').
+    let u = x;
+    for (let it = 0; it < 6; it++) {
+      const dx =
+        3 * (1 - u) * (1 - u) * x1 +
+        6 * (1 - u) * u * (x2 - x1) +
+        3 * u * u * (1 - x2);
+      if (dx < 1e-6) break;
+      u = Math.min(1, Math.max(0, u - (X(u) - x) / dx));
+    }
+    if (Math.abs(X(u) - x) > 1e-9) {
+      let lo = 0;
+      let hi = 1;
+      for (let it = 0; it < 32; it++) {
+        u = (lo + hi) / 2;
+        if (X(u) < x) lo = u;
+        else hi = u;
+      }
+    }
+    b[3 * (k - 1)] = 3 * (1 - u) * (1 - u) * u;
+    b[3 * (k - 1) + 1] = 3 * (1 - u) * u * u;
+    b[3 * (k - 1) + 2] = u * u * u;
+  }
+  if (coarse) basisCache.set(key, b);
+  return b;
+}
+
+/** One eased segment a -> e reproducing every frame and mid-frame sample within eps, or null. */
+function fitEase(
+  s: Vec[],
+  mid: Vec[],
+  a: number,
+  e: number,
+  eps: number,
+  bounds: number[] = [],
+): Ease | null {
+  if (e - a === 1) return LINEAR;
+  // Interior points at half-frame spacing: odd k are mid-frame samples.
+  const n = 2 * (e - a);
+  const at = (k: number) => (k % 2 ? mid[a + (k + 1) / 2] : s[a + k / 2]);
+  const s0 = s[a];
+  const R = s[e].map((v, d) => v - s0[d]);
+  const lerpFits = (y: (k: number) => number) => {
+    for (let k = 1; k < n; k++) {
+      const yk = y(k);
+      const v = at(k);
+      if (v.length !== R.length) return false;
+      for (let d = 0; d < R.length; d++)
+        if (Math.abs(s0[d] + R[d] * yk - v[d]) > eps) return false;
+    }
+    return true;
+  };
+  if (lerpFits((k) => k / n)) return LINEAR;
+  const w = R.reduce((m, r) => m + r * r, 0);
+  if (w < 1e-12 || n > 2 * MAX_SPAN) return null;
+  const span = Math.max(...R.map(Math.abs));
+  // Per dimension, the bounds no sample crosses; the written curve must not cross them either.
+  const e0 = s0.map(r3);
+  const eR = s[e].map((v, d) => r3(v) - e0[d]);
+  const lim = R.map((_, d) => {
+    let lo = Number.NEGATIVE_INFINITY;
+    let hi = Number.POSITIVE_INFINITY;
+    for (const b of bounds) {
+      let above = true;
+      let below = true;
+      for (let k = 0; k <= n; k++) {
+        const v = k === n ? s[e][d] : at(k)[d];
+        if (v < b - 1e-9) above = false;
+        if (v > b + 1e-9) below = false;
+      }
+      if (above) lo = Math.max(lo, b);
+      if (below) hi = Math.min(hi, b);
+    }
+    return [lo, hi];
+  });
+  const inBounds = (y1: number, y2: number) => {
+    const [lo, hi] = curveRange(y1, y2);
+    return lim.every(([l, h], d) => {
+      const v1 = e0[d] + eR[d] * lo;
+      const v2 = e0[d] + eR[d] * hi;
+      return Math.min(v1, v2) >= l && Math.max(v1, v2) <= h;
+    });
+  };
+  // y handles carry enough digits that rounding moves the value by under eps / 4.
+  const q = Math.min(
+    1e6,
+    Math.max(1e3, 10 ** Math.ceil(Math.log10((4 * span) / eps))),
+  );
+  // Progress along (end - start); a shared curve must reproduce it in every dimension.
+  const p = new Float64Array(n - 1);
+  for (let k = 1; k < n; k++) {
+    const v = at(k);
+    let dot = 0;
+    for (let d = 0; d < R.length; d++) dot += R[d] * (v[d] - s0[d]);
+    p[k - 1] = dot / w;
+    for (let d = 0; d < R.length; d++)
+      if (Math.abs(s0[d] + R[d] * p[k - 1] - v[d]) > 2 * eps) return null;
+  }
+  // For fixed x handles, the y handles are a 2x2 least-squares problem, ridged toward y = x for short spans.
+  const solve = (i1: number, i2: number) => {
+    const b = basis(i1, i2, n);
+    const RIDGE = 1e-6;
+    let a11 = RIDGE;
+    let a12 = 0;
+    let a22 = RIDGE;
+    let r1 = (RIDGE * i1) / GRID;
+    let r2 = (RIDGE * i2) / GRID;
+    for (let k = 0; k < n - 1; k++) {
+      const b1 = b[3 * k];
+      const b2 = b[3 * k + 1];
+      const t = p[k] - b[3 * k + 2];
+      a11 += b1 * b1;
+      a12 += b1 * b2;
+      a22 += b2 * b2;
+      r1 += b1 * t;
+      r2 += b2 * t;
+    }
+    const det = a11 * a22 - a12 * a12;
+    if (Math.abs(det) < 1e-18) return null;
+    const y1 = Math.round(((r1 * a22 - r2 * a12) / det) * q) / q;
+    const y2 = Math.round(((a11 * r2 - a12 * r1) / det) * q) / q;
+    // Steep handles over a near-zero span amplify rounding; leave those to linear keys.
+    if (Math.abs(y1) > MAX_Y || Math.abs(y2) > MAX_Y) return null;
+    if (bounds.length && !inBounds(y1, y2)) return null;
+    let err = 0;
+    for (let k = 0; k < n - 1; k++)
+      err = Math.max(
+        err,
+        Math.abs(b[3 * k] * y1 + b[3 * k + 1] * y2 + b[3 * k + 2] - p[k]),
+      );
+    return { i1, i2, y1, y2, err };
+  };
+  type Fit = NonNullable<ReturnType<typeof solve>>;
+  let best: Fit | null = null;
+  const consider = (i1: number, i2: number) => {
+    if (i1 < 0 || i2 < 0 || i1 > GRID || i2 > GRID) return;
+    const f = solve(i1, i2);
+    if (f && (!best || f.err < best.err)) best = f;
+  };
+  const ease = (f: Fit): Ease | null => {
+    if (f.err * span > eps) return null;
+    const b = basis(f.i1, f.i2, n);
+    const y = (k: number) =>
+      b[3 * (k - 1)] * f.y1 + b[3 * (k - 1) + 1] * f.y2 + b[3 * (k - 1) + 2];
+    return lerpFits(y)
+      ? { o: { x: f.i1 / GRID, y: f.y1 }, i: { x: f.i2 / GRID, y: f.y2 } }
+      : null;
+  };
+  // Coarse grid, then a shrinking 3x3 search that stops at the first fit within eps.
+  for (let i1 = 0; i1 <= GRID; i1 += GRID / 5)
+    for (let i2 = 0; i2 <= GRID; i2 += GRID / 5) consider(i1, i2);
+  for (let step = GRID / 10; ; step = Math.floor(step / 2)) {
+    const c = best as Fit | null;
+    if (!c) return null;
+    const ok = ease(c);
+    if (ok || step < 1) return ok;
+    for (let d1 = -step; d1 <= step; d1 += step)
+      for (let d2 = -step; d2 <= step; d2 += step)
+        consider(c.i1 + d1, c.i2 + d2);
+  }
+}
+
+/** Min and max of the easing curve's y over the whole segment (y handles y1, y2). */
+function curveRange(y1: number, y2: number): [number, number] {
+  let lo = 0;
+  let hi = 1;
+  const at = (t: number) =>
+    3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t;
+  // y'(t) / 3 = qa t^2 + qb t + qc.
+  const qa = 3 * y1 - 3 * y2 + 1;
+  const qb = 2 * (y2 - 2 * y1);
+  const qc = y1;
+  const roots =
+    Math.abs(qa) < 1e-12
+      ? qb === 0
+        ? []
+        : [-qc / qb]
+      : (() => {
+          const disc = qb * qb - 4 * qa * qc;
+          if (disc < 0) return [];
+          const r = Math.sqrt(disc);
+          return [(-qb - r) / (2 * qa), (-qb + r) / (2 * qa)];
+        })();
+  for (const t of roots)
+    if (t > 0 && t < 1) {
+      lo = Math.min(lo, at(t));
+      hi = Math.max(hi, at(t));
+    }
+  return [lo, hi];
+}
+
+/** Every pinned sample in [a, b) equals s[a] exactly. */
+const pinsEqual = (
+  s: Vec[],
+  pin: boolean[] | undefined,
+  a: number,
+  b: number,
+) => !pin || s.slice(a, b).every((v, k) => !pin[a + k] || jump(v, s[a]) === 0);
+
+/** Frame f and its mid-frame sample continue the line through s[a] and s[a + 1]. */
+function onLine(s: Vec[], mid: Vec[], a: number, f: number): boolean {
+  const at = (u: number) => s[a].map((x, d) => x + (s[a + 1][d] - x) * u);
+  return jump(s[f], at(f - a)) <= 1e-6 && jump(mid[f], at(f - a - 0.5)) <= 1e-6;
+}
+
+/**
+ * Keys for per-frame samples: a step (the change between two frames sits on one side of the
+ * mid-frame sample) splits the run with a hold; each run is covered by the longest eased spans.
+ * Pinned frames land exactly: each is a key, and adjacent pinned frames join only by straight lines.
+ */
+function keys(
+  [s, mid]: Chan,
+  eps: number,
+  pin?: boolean[],
+  bounds: number[] = [],
+): Key[] {
+  const n = s.length;
+  if (!reduceKeys)
+    return s.map((_, f) => (f === n - 1 ? { f } : { f, ease: LINEAR }));
+  const out: Key[] = [];
+  let a = 0;
+  // NOTE: a step mid-interval still flips on the next frame; bisecting the step time would be exact.
+  const run = (b: number) => {
+    let i = a;
+    while (i < b) {
+      if (pin?.[i] && pin[i + 1]) {
+        let e = i + 1;
+        while (e < b && pin[e + 1] && onLine(s, mid, i, e + 1)) e++;
+        out.push({ f: i, ease: LINEAR });
+        i = e;
+        continue;
+      }
+      let lim = i + 1;
+      while (lim < b && !pin?.[lim]) lim++;
+      let good = i + 1;
+      let ease: Ease = LINEAR;
+      let bad = lim + 1;
+      for (let len = 2; i + len <= lim; len *= 2) {
+        const e = fitEase(s, mid, i, i + len, eps, bounds);
+        if (!e) {
+          bad = i + len;
+          break;
+        }
+        good = i + len;
+        ease = e;
+      }
+      while (bad - good > 1) {
+        const m = (good + bad) >> 1;
+        const e = fitEase(s, mid, i, m, eps, bounds);
+        if (e) {
+          good = m;
+          ease = e;
+        } else bad = m;
+      }
+      out.push({ f: i, ease });
+      i = good;
+    }
+  };
+  for (let j = 1; j < n; j++) {
+    const d = jump(s[j - 1], s[j]);
+    // A step outpaces its neighbouring frames, so a tween stopping mid-frame isn't one.
+    const step =
+      d > 2 * eps &&
+      d > (j > 1 ? jump(s[j - 2], s[j - 1]) : 0) &&
+      d > (j < n - 1 ? jump(s[j], s[j + 1]) : 0) &&
+      (jump(mid[j], s[j - 1]) <= d / 10 || jump(mid[j], s[j]) <= d / 10);
+    if (!step) continue;
+    // A flat run before the step is one hold key.
+    if (
+      isStatic(s.slice(a, j), eps) &&
+      isStatic([s[a], ...mid.slice(a + 1, j)], eps) &&
+      pinsEqual(s, pin, a, j)
+    )
+      out.push({ f: a, hold: true });
+    else {
+      run(j - 1);
+      out.push({ f: j - 1, hold: true });
+    }
+    a = j;
+  }
+  run(n - 1);
+  out.push({ f: n - 1 });
+  return out;
+}
+
+const keyframes = (ks: Key[], value: (f: number) => unknown): Item[] =>
+  ks.map((k) => ({
+    t: k.f,
+    s: value(k.f),
+    ...(k.hold ? { h: 1 } : (k.ease ?? {})),
+  }));
+
+/** A number-vector property; `scalar` emits 1-D values as bare numbers; `pin` adds exact frames. */
+function prop(
+  ch: Chan,
+  tol: number | Tol,
+  scalar = false,
+  pin?: boolean[],
+): Item {
+  const samples = ch[0];
+  const { eps, bounds } =
+    typeof tol === "number" ? { eps: tol, bounds: [] } : tol;
+  const pins =
+    pin || bounds.length
+      ? samples.map(
+          (v, f) => !!pin?.[f] || v.some((x) => bounds.includes(r3(x))),
+        )
+      : undefined;
   const out = (v: Vec) => (scalar ? r3(v[0]) : v.map(r3));
-  if (isStatic(samples, eps)) return { a: 0, k: out(samples[0]) };
-  const keep = keepIndices(samples, eps);
+  if (isStatic(samples, eps) && pinsEqual(samples, pins, 0, samples.length))
+    return { a: 0, k: out(samples[0]) };
   return {
     a: 1,
-    k: keep.map((f, j) =>
-      j === keep.length - 1
-        ? { t: f, s: samples[f].map(r3) }
-        : { t: f, s: samples[f].map(r3), ...LINEAR },
-    ),
+    k: keyframes(keys(ch, eps, pins, bounds), (f) => samples[f].map(r3)),
   };
 }
 
@@ -470,7 +994,11 @@ const signature = (c: Contour | undefined) =>
 const EMPTY: Contour = { c: false, v: [], i: [], o: [] };
 
 /** One `sh` item's `ks` from per-frame contours of a compatible structure. */
-function shapeProp(frames: (Contour | undefined)[], held: boolean): Item {
+function shapeProp(
+  frames: (Contour | undefined)[],
+  mids: (Contour | undefined)[],
+  held: boolean,
+): Item {
   if (held) {
     const k: Item[] = [];
     let last = "";
@@ -484,15 +1012,8 @@ function shapeProp(frames: (Contour | undefined)[], held: boolean): Item {
   }
   const flat = frames.map((c) => flatten(c!));
   if (isStatic(flat, EPS)) return { a: 0, k: shapeObj(frames[0]!) };
-  const keep = keepIndices(flat, EPS);
-  return {
-    a: 1,
-    k: keep.map((f, j) =>
-      j === keep.length - 1
-        ? { t: f, s: [shapeObj(frames[f]!)] }
-        : { t: f, s: [shapeObj(frames[f]!)], ...LINEAR },
-    ),
-  };
+  const ks = keys([flat, mids.map((c) => flatten(c ?? EMPTY))], EPS);
+  return { a: 1, k: keyframes(ks, (f) => [shapeObj(frames[f]!)]) };
 }
 
 // Transform decomposition (anchor = transform-origin, so pure spins hold `p`)
@@ -578,6 +1099,9 @@ export class Converter {
   private skipped = new Map<string, string[]>();
   private variables: VariableDefinition[] = [];
   private timeSampled = false;
+  private size = [0, 0];
+  /** False keys every sampled frame linearly (fidelity tests). */
+  reduce = true;
 
   /** Whether a value reads an input() the per-frame sampling can't capture. */
   private isLive(value: Value): boolean {
@@ -598,10 +1122,12 @@ export class Converter {
     source: string,
     { fps = 30, durationMs }: { fps?: number; durationMs?: number } = {},
   ): LottieJson {
+    reduceKeys = this.reduce;
     const ast = parse(source);
     const w = ast.canvas?.width ?? 400;
     const h = ast.canvas?.height ?? 300;
     const root = buildSceneGraph(ast);
+    this.size = [w, h];
     this.variables = ast.variables;
     this.timeSampled = durationMs !== undefined;
     const loop = new RenderLoop(nullRenderer(w, h), new AnimationScheduler());
@@ -630,22 +1156,40 @@ export class Converter {
         this.skip(`${node.type} not exported`, node);
         return;
       }
-      recs.set(node, { node, snaps: [], order: [], orderKey: "" });
+      recs.set(node, {
+        node,
+        snaps: [],
+        mids: [],
+        order: [],
+        orderKey: "",
+        blend: node.mixBlendMode,
+      });
       for (const c of node.children) collect(c);
     };
     collect(root);
 
-    for (let f = 0; f <= op; f++) {
-      // The last frame samples just before the loop wraps to 0.
-      const t = Math.min((f * 1000) / fr, duration);
+    // The last frame samples just before the loop wraps to 0.
+    const seek = (fi: number) => {
+      const t = Math.min((fi * 1000) / fr, duration);
       loop.seek(duration > 0 && t >= duration ? duration - 1e-3 : t);
-      for (const rec of recs.values()) this.sample(rec, f, recs);
+    };
+    for (let f = 0; f <= op; f++) {
+      if (f > 0) {
+        seek(f - 0.5);
+        for (const rec of recs.values()) this.sample(rec, f, recs, true);
+      }
+      seek(f);
+      for (const rec of recs.values()) this.sample(rec, f, recs, false);
+      if (f === 0) for (const rec of recs.values()) rec.mids.push(rec.snaps[0]);
     }
     for (const rec of recs.values()) {
-      const bs = rec.snaps.map((s) => s.blur);
-      if (bs.some(Number.isNaN))
+      const fx = rec.snaps.map((s) => s.fx);
+      if (fx.some((x) => !x)) {
         this.skip("filter/box-shadow not exported", rec.node);
-      else rec.blurred = bs.some((b) => b > 0);
+        continue;
+      }
+      rec.blurred = fx.some((x) => x!.blur > 0);
+      rec.shadowed = fx.some((x) => x!.shadow);
     }
 
     const segs = this.segments(root, recs, []);
@@ -678,6 +1222,7 @@ export class Converter {
     }
 
     const layers = this.layers(segs, recs, op);
+    basisCache.clear();
     for (const [feature, ids] of this.skipped) {
       const list = ids
         .slice(0, 3)
@@ -705,42 +1250,70 @@ export class Converter {
   private layers(segs: Segment[], recs: Map<SceneNode, Rec>, op: number) {
     const out: Item[] = [];
     for (const seg of segs.slice().reverse()) {
-      const matte = this.matte(seg.ctx, recs);
+      const clips = this.masks(
+        seg.ctx.filter((n) => n.clipPath),
+        recs,
+      );
+      const fold = this.maskFold(seg.ctx, recs, clips);
+      const matte = this.matte(
+        seg.ctx.filter((n) => n !== fold?.node),
+        recs,
+      );
       if (matte)
         out.push(
           layer(`matte #${matte.source.id}`, matte.items, op, { td: 1 }),
         );
-      const masks = this.masks(
-        seg.ctx.filter((n) => n.clipPath),
-        recs,
-      );
+      // The fold opens with an add, so the clip chain intersects after it.
+      const masks = fold
+        ? [...fold.items, ...clips.map((m) => ({ ...m, mode: "i" }))]
+        : clips;
       const blurs = seg.ctx.filter((n) => recs.get(n)!.blurred);
-      // Lottie blurs a layer before its masks/matte; Popkorn blurs a node after its own clip/mask.
-      const under = seg.ctx.indexOf(blurs[0]);
-      if (under >= 0)
-        for (const n of seg.ctx.slice(under))
-          if (n.clipPath || n.mask)
-            this.skip(
-              "clip-path/mask under a blur exported with a sharp edge",
-              n,
-            );
+      const shadows = seg.ctx.filter((n) => recs.get(n)!.shadowed);
+      // Lottie filters a layer before its masks/matte; Popkorn filters a node after its own clip/mask.
+      for (const [list, what] of [
+        [blurs, "clip-path/mask under a blur exported with a sharp edge"],
+        [shadows, "clip-path/mask under a drop-shadow also clips the shadow"],
+      ] as const) {
+        const under = seg.ctx.indexOf(list[0]);
+        if (under >= 0)
+          for (const n of seg.ctx.slice(under))
+            if (n.clipPath || n.mask) this.skip(what, n);
+      }
+      // Inner filters run first, as the walk composites inside out.
+      const ef: Item[] = [];
+      for (const n of seg.ctx.slice().reverse()) {
+        const rec = recs.get(n)!;
+        if (rec.blurred) ef.push(gaussianBlur(rec, ef.length + 1));
+        if (rec.shadowed) ef.push(dropShadow(rec, ef.length + 1));
+      }
+      const blended = seg.ctx.filter((n) => recs.get(n)!.blend !== "normal");
+      for (const n of blended.slice(1))
+        if (recs.get(n)!.blend !== recs.get(blended[0])!.blend)
+          this.skip("nested mix-blend-mode keeps the outermost", n);
+      if (blended.length && recs.get(blended[0])!.blend === "plus-lighter")
+        this.skip(
+          "plus-lighter exports as Add (bm 16), which lottie-web draws as normal",
+          blended[0],
+        );
       out.push(
         layer(
           seg.ctx.length ? seg.ctx.map((n) => `#${n.id}`).join(" ") : "scene",
           seg.items,
           op,
           {
+            ...(blended.length
+              ? { bm: BLEND[recs.get(blended[0])!.blend] }
+              : {}),
             ...(masks.length ? { hasMask: true, masksProperties: masks } : {}),
             ...(matte ? { tt: TRACK_MATTE[matte.mode] } : {}),
-            ...(blurs.length
-              ? { ef: blurs.map((n, i) => gaussianBlur(recs.get(n)!, i + 1)) }
-              : {}),
+            ...(ef.length ? { ef } : {}),
           },
         ),
       );
     }
     out.forEach((l, i) => {
       l.ind = i + 1;
+      if (l.tt) l.tp = i;
     });
     return out;
   }
@@ -752,10 +1325,15 @@ export class Converter {
       this.skip("nested mask keeps only its outermost matte", n);
     const mask = masked[0]?.mask;
     if (!mask) return null;
+    if (masked[0].maskLayers.length > 1)
+      this.skip(
+        "multi-layer mask outside Lottie's mask list keeps only its top layer",
+        masked[0],
+      );
     const segs = this.segments(mask.source, recs, []);
     if (segs.some((s) => s.ctx.length))
       this.skip(
-        "clip-path/mask/blur inside a mask source ignored",
+        "clip-path/mask/filter/blend inside a mask source ignored",
         mask.source,
       );
     let items = segs.reverse().flatMap((s) => s.items);
@@ -777,7 +1355,9 @@ export class Converter {
   private masks(clips: SceneNode[], recs: Map<SceneNode, Rec>): Item[] {
     const out: Item[] = [];
     clips.forEach((node, k) => {
-      const frames = recs.get(node)!.snaps.map((s) => s.clip ?? []);
+      const rec = recs.get(node)!;
+      const frames = rec.snaps.map((s) => s.clip ?? []);
+      const mids = rec.mids.map((s) => s.clip ?? []);
       const sig = (cs: Contour[]) => cs.map(signature).join(",");
       const held = frames.some((cs) => sig(cs) !== sig(frames[0]));
       if (held)
@@ -793,23 +1373,143 @@ export class Converter {
           node,
         );
       for (let j = 0; j < (k ? Math.min(count, 1) : count); j++)
-        out.push({
-          inv: false,
-          mode: k ? "i" : "a",
-          pt: shapeProp(
-            frames.map((cs) => cs[j]),
-            held,
+        out.push(
+          maskItem(
+            k ? "i" : "a",
+            false,
+            shapeProp(
+              frames.map((cs) => cs[j]),
+              mids.map((cs) => cs[j]),
+              held,
+            ),
+            { a: 0, k: 100 },
+            `#${node.id}`,
           ),
-          o: { a: 0, k: 100 },
-          x: { a: 0, k: 0 },
-          nm: `#${node.id}`,
-        });
+        );
     });
     return out;
   }
 
-  private sample(rec: Rec, f: number, recs: Map<SceneNode, Rec>) {
+  /** Layer masks for a multi-layer mask fold (CSS list reversed), or null when Lottie can't express it. */
+  private maskFold(
+    ctx: SceneNode[],
+    recs: Map<SceneNode, Rec>,
+    clips: Item[],
+  ): { node: SceneNode; items: Item[] } | null {
+    const node = ctx.find((n) => n.maskLayers.length > 1);
+    // A multi-contour outer clip unions several adds, which can't follow the fold.
+    if (!node || clips.filter((m) => m.mode === "a").length > 1) return null;
+    const ls = node.maskLayers.slice();
+    const n = ls.length;
+    // A subtract on the bottom pair is an intersect with the bottom layer inverted.
+    if (ls[n - 2].composite === "subtract") {
+      const last = ls[n - 1];
+      ls[n - 2] = { ...ls[n - 2], composite: "intersect" };
+      ls[n - 1] = {
+        ...last,
+        mode: last.mode === "alpha" ? "alpha-invert" : "alpha",
+      };
+    }
+    const items: Item[] = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const l = ls[i];
+      const path = this.maskPath(l, recs);
+      const op = i === n - 1 ? "base" : l.composite;
+      if (!path || op === "subtract" || op === "exclude") return null;
+      const inverted = l.mode === "alpha-invert";
+      // Lottie inv is (1 - p)·o, CSS alpha-invert is 1 - p·o: equal only when opaque.
+      const inv = inverted && op === "add";
+      if (inv && !path.opaque) return null;
+      if (inverted && op === "base") {
+        const [w, h] = this.size;
+        items.push(
+          maskItem("a", false, fullRect(w, h), { a: 0, k: 100 }, "canvas"),
+        );
+      }
+      const mode = inverted
+        ? op === "add"
+          ? "a"
+          : "s"
+        : op === "intersect"
+          ? "i"
+          : "a";
+      items.push(maskItem(mode, inv, path.pt, path.o, `#${l.source.id}`));
+    }
+    return { node, items };
+  }
+
+  /** A mask source as one world-space contour with its coverage opacity, or null if it isn't a plain filled path. */
+  private maskPath(
+    l: SceneNode["maskLayers"][number],
+    recs: Map<SceneNode, Rec>,
+  ): { pt: Item; o: Item; opaque: boolean } | null {
+    const s = l.source;
+    const rec = recs.get(s);
+    if (
+      !rec ||
+      (l.mode !== "alpha" && l.mode !== "alpha-invert") ||
+      s.children.length ||
+      s.filter ||
+      s.clipPath ||
+      s.mask ||
+      s.boxShadow ||
+      s.mixBlendMode !== "normal" ||
+      s.fillRule === "evenodd" ||
+      rec.snaps.some(
+        (x) => x.fillG || ((x.stroke || x.strokeG) && x.strokeWidth > 0),
+      )
+    )
+      return null;
+    const place = (list: Snap[]) =>
+      list.map((x) => {
+        const cmds = shapeCommands(x.shape);
+        return cmds ? placeContours(toContours(cmds), x.world) : [];
+      });
+    const frames = place(rec.snaps);
+    const mids = place(rec.mids);
+    const sig = signature(frames[0][0]);
+    if (
+      [...frames, ...mids].some(
+        (cs) => cs.length !== 1 || signature(cs[0]) !== sig,
+      )
+    )
+      return null;
+    // Matches drawMaskSource: fill alpha × own (hidden-aware) alpha × ancestors' opacity.
+    const alpha = (key: "snaps" | "mids", f: number) => {
+      const x = rec[key][f];
+      let a = x.alpha * (x.fill ? rgb(x.fill).a : 0);
+      for (let p = s.parent; p; p = p.parent)
+        a *= recs.get(p)?.[key][f].opacity ?? p.opacity;
+      return [a * 100];
+    };
+    const o: Chan = [
+      rec.snaps.map((_, f) => alpha("snaps", f)),
+      rec.mids.map((_, f) => alpha("mids", f)),
+    ];
+    return {
+      pt: shapeProp(
+        frames.map((cs) => cs[0]),
+        mids.map((cs) => cs[0]),
+        false,
+      ),
+      o: prop(o, EPS_OPACITY, true),
+      opaque: [...o[0], ...o[1]].every((v) => v[0] >= 100 - 1e-6),
+    };
+  }
+
+  private sample(rec: Rec, f: number, recs: Map<SceneNode, Rec>, mid: boolean) {
     const n = rec.node;
+    const parent = n.parent && recs.get(n.parent);
+    const world = computeWorldMatrix(
+      n,
+      parent ? (mid ? parent.mids : parent.snaps)[f].world : undefined,
+    );
+    const snap = this.snap(n, world);
+    if (mid) {
+      rec.mids.push(snap);
+      return;
+    }
+    rec.snaps.push(snap);
     const kids = n.sortedChildren ?? n.children;
     const key = kids.map((k) => k.id).join("\n");
     if (f === 0) {
@@ -819,8 +1519,6 @@ export class Converter {
       this.skip("animated z-index uses its first-frame order", n);
 
     if (n.boxShadow) this.skip("filter/box-shadow not exported", n);
-    if (n.mixBlendMode !== "normal")
-      this.skip("mix-blend-mode not exported", n);
     if (f === 0) {
       if (
         n.hoverStyles ||
@@ -829,19 +1527,16 @@ export class Converter {
         n.machines.length
       )
         this.skip("interactive states not exported", n);
+      if (n.transitions.length) this.skip("transitions not exported", n);
       if (n.animationTimeline || n.bindings.some((b) => this.isLive(b.value)))
         this.skip("input() bindings frozen at their initial value", n);
     }
+  }
 
+  private snap(n: SceneNode, world: Matrix3x3): Snap {
     const o = resolveTransformOrigin(n);
-    const parent = n.parent && recs.get(n.parent);
-    const world = computeWorldMatrix(
-      n,
-      parent ? parent.snaps[f].world : undefined,
-    );
     const clip = resolveClip(n);
-    const fl = n.filter;
-    rec.snaps.push({
+    return {
       m: computeLocalMatrix(n),
       world,
       clip: clip && clipContours(clip, world),
@@ -856,13 +1551,9 @@ export class Converter {
       trim: [n.trimStart, n.trimEnd, n.trimOffset],
       dashOffset: n.strokeDashOffset,
       shape: { ...n.shapeData } as ShapeData,
-      // Matches renderFilter: the radius scales with the node's world scale.
-      blur: !fl?.length
-        ? 0
-        : fl.length === 1 && fl[0].type === "blur"
-          ? fl[0].radius * matrixScale(world)
-          : Number.NaN,
-    });
+      // Matches renderFilter: lengths scale with the node's world scale.
+      fx: effectsOf(n.filter, matrixScale(world)),
+    };
   }
 
   /** The node's subtree as groups, split into runs wherever the clip/mask context changes. */
@@ -873,7 +1564,12 @@ export class Converter {
   ): Segment[] {
     const rec = recs.get(node)!;
     // NOTE: a blurred subtree split into several layers (inner clip/mask/blur) blurs per layer, not as one composite.
-    const layered = node.clipPath || node.mask || rec.blurred;
+    const layered =
+      node.clipPath ||
+      node.mask ||
+      rec.blurred ||
+      rec.shadowed ||
+      rec.blend !== "normal";
     const own = layered ? [...ctx, node] : ctx;
     const runs: Segment[] = []; // bottom to top
     const push = (s: Segment) => {
@@ -906,31 +1602,36 @@ export class Converter {
       prev = t.r;
       return t;
     });
+    const mids = rec.mids.map((s, f) =>
+      f ? decompose(s.m, s.anchor, trs[f - 1].r) : trs[0],
+    );
+    const tr = (fn: (t: Tr) => Vec): Chan => [trs.map(fn), mids.map(fn)];
     return trItem({
+      // NOTE: joint, not split: lottie-web's full build crashes on split `p` in a shape `tr`.
       p: prop(
-        trs.map((t) => t.p),
+        tr((t) => t.p),
         EPS,
       ),
       a: prop(
-        rec.snaps.map((s) => s.anchor),
+        chan(rec, (s) => s.anchor),
         EPS,
       ),
       s: prop(
-        trs.map((t) => t.s),
-        EPS,
+        tr((t) => t.s),
+        EPS_SCALE,
       ),
       r: prop(
-        trs.map((t) => [t.r]),
+        tr((t) => [t.r]),
         EPS,
         true,
       ),
       o: prop(
-        rec.snaps.map((s) => [(ignoreHidden ? s.opacity : s.alpha) * 100]),
+        chan(rec, (s) => [(ignoreHidden ? s.opacity : s.alpha) * 100]),
         EPS_OPACITY,
         true,
       ),
       sk: prop(
-        trs.map((t) => [t.sk]),
+        tr((t) => [t.sk]),
         EPS,
         true,
       ),
@@ -971,15 +1672,15 @@ export class Converter {
     const rule = n.fillRule === "evenodd" ? 2 : 1;
 
     if (fillOn) {
-      const cs = snaps.map((s) => (s.fill && !s.fillG ? rgb(s.fill) : null));
+      const cs = (s: Snap) => (s.fill && !s.fillG ? rgb(s.fill) : null);
       fillItems.push({
         ty: "fl",
         c: prop(
-          cs.map((c) => c?.v ?? [0, 0, 0, 1]),
+          chan(rec, (s) => cs(s)?.v ?? [0, 0, 0, 1]),
           EPS_COLOR,
         ),
         o: prop(
-          cs.map((c) => [c ? c.a * 100 : 0]),
+          chan(rec, (s) => [(cs(s)?.a ?? 0) * 100]),
           EPS_OPACITY,
           true,
         ),
@@ -993,8 +1694,8 @@ export class Converter {
     if (strokeOn) {
       const line = {
         w: prop(
-          snaps.map((s) => [s.strokeWidth]),
-          EPS,
+          chan(rec, (s) => [s.strokeWidth]),
+          EPS_WIDTH,
           true,
         ),
         lc: CAP[n.strokeLineCap],
@@ -1003,17 +1704,16 @@ export class Converter {
         ...(n.strokeDashArray.length ? { d: this.dash(rec) } : {}),
       };
       if (snaps.some((s) => s.stroke && !s.strokeG)) {
-        const cs = snaps.map((s) =>
-          s.stroke && !s.strokeG && s.strokeWidth > 0 ? rgb(s.stroke) : null,
-        );
+        const cs = (s: Snap) =>
+          s.stroke && !s.strokeG && s.strokeWidth > 0 ? rgb(s.stroke) : null;
         strokeItems.push({
           ty: "st",
           c: prop(
-            cs.map((c) => c?.v ?? [0, 0, 0, 1]),
+            chan(rec, (s) => cs(s)?.v ?? [0, 0, 0, 1]),
             EPS_COLOR,
           ),
           o: prop(
-            cs.map((c) => [c ? c.a * 100 : 0]),
+            chan(rec, (s) => [(cs(s)?.a ?? 0) * 100]),
             EPS_OPACITY,
             true,
           ),
@@ -1058,21 +1758,23 @@ export class Converter {
     const snaps = rec.snaps;
     const sd0 = snaps[0].shape;
     if (!trimmed && sd0.type === "rect" && !sd0.cornerRadii) {
-      const rs = snaps.map((s) => s.shape as typeof sd0);
+      type RectShape = Extract<ShapeData, { type: "rect" }>;
+      const rs = (fn: (r: RectShape) => Vec) =>
+        chan(rec, (s) => fn(s.shape as RectShape));
       return [
         {
           ty: "rc",
           d: 1,
           p: prop(
-            rs.map((r) => [r.x + r.width / 2, r.y + r.height / 2]),
+            rs((r) => [r.x + r.width / 2, r.y + r.height / 2]),
             EPS,
           ),
           s: prop(
-            rs.map((r) => [r.width, r.height]),
+            rs((r) => [r.width, r.height]),
             EPS,
           ),
           r: prop(
-            rs.map((r) => [cornerRadius(r)]),
+            rs((r) => [cornerRadius(r)]),
             EPS,
             true,
           ),
@@ -1080,7 +1782,7 @@ export class Converter {
       ];
     }
     if (!trimmed && (sd0.type === "circle" || sd0.type === "ellipse")) {
-      const es = snaps.map((s) => {
+      const es = (s: Snap) => {
         const e = s.shape as typeof sd0;
         return e.type === "circle"
           ? { p: [e.cx, e.cy], s: [e.r * 2, e.r * 2] }
@@ -1088,35 +1790,39 @@ export class Converter {
               p: [e.cx, e.cy],
               s: [(e as { rx: number }).rx * 2, (e as { ry: number }).ry * 2],
             };
-      });
+      };
       return [
         {
           ty: "el",
           d: 1,
           p: prop(
-            es.map((e) => e.p),
+            chan(rec, (s) => es(s).p),
             EPS,
           ),
           s: prop(
-            es.map((e) => e.s),
+            chan(rec, (s) => es(s).s),
             EPS,
           ),
         },
       ];
     }
 
-    let lastCmds: PathCommand[] | null = null;
-    let lastContours: Contour[] = [];
-    const frames = snaps.map((s) => {
-      const cmds =
-        s.shape.type === "path" ? s.shape.commands : shapeCommands(s.shape);
-      if (!cmds) return [];
-      if (cmds !== lastCmds) {
-        lastCmds = cmds;
-        lastContours = toContours(cmds);
-      }
-      return lastContours;
-    });
+    const contours = (list: Snap[]) => {
+      let lastCmds: PathCommand[] | null = null;
+      let lastContours: Contour[] = [];
+      return list.map((s) => {
+        const cmds =
+          s.shape.type === "path" ? s.shape.commands : shapeCommands(s.shape);
+        if (!cmds) return [];
+        if (cmds !== lastCmds) {
+          lastCmds = cmds;
+          lastContours = toContours(cmds);
+        }
+        return lastContours;
+      });
+    };
+    const frames = contours(snaps);
+    const mids = contours(rec.mids);
     const sig = (cs: Contour[]) => cs.map(signature).join(",");
     const held = frames.some((cs) => sig(cs) !== sig(frames[0]));
     if (held)
@@ -1128,6 +1834,7 @@ export class Converter {
         ty: "sh",
         ks: shapeProp(
           frames.map((cs) => cs[j]),
+          mids.map((cs) => cs[j]),
           held,
         ),
       });
@@ -1136,24 +1843,21 @@ export class Converter {
 
   private trimItem(rec: Rec): Item {
     // The player hides end <= start where Lottie swaps them, so collapse the window instead.
-    const t = rec.snaps.map((s) => {
-      const [a, b, o] = s.trim.map((v) => Math.max(0, Math.min(1, v)));
-      return [a, Math.max(a, b), o];
-    });
+    const t = (fn: (v: Vec) => number) =>
+      chan(rec, (s) => {
+        const [a, b, o] = s.trim.map((v) => Math.max(0, Math.min(1, v)));
+        return [fn([a, Math.max(a, b), o])];
+      });
+    const s = t((v) => v[0] * 100);
+    const e = t((v) => v[1] * 100);
+    // A zero-length window must stay exactly zero, or caps paint a dot.
+    const closed = s[0].map((v, f) => r3(v[0]) === r3(e[0][f][0]));
     return {
       ty: "tm",
-      s: prop(
-        t.map((v) => [v[0] * 100]),
-        EPS,
-        true,
-      ),
-      e: prop(
-        t.map((v) => [v[1] * 100]),
-        EPS,
-        true,
-      ),
+      s: prop(s, EPS_TRIM, true, closed),
+      e: prop(e, EPS_TRIM, true, closed),
       o: prop(
-        t.map((v) => [v[2] * 360]),
+        t((v) => v[2] * 360),
         EPS,
         true,
       ),
@@ -1173,7 +1877,7 @@ export class Converter {
       n: "o",
       nm: "offset",
       v: prop(
-        rec.snaps.map((s) => [s.dashOffset]),
+        chan(rec, (s) => [s.dashOffset]),
         EPS,
         true,
       ),
@@ -1186,6 +1890,7 @@ export class Converter {
     pick: (s: Snap) => GradientData | null,
   ): Item | null {
     const frames = rec.snaps.map((s) => gradientFrame(pick(s), s.shape));
+    const midFrames = rec.mids.map((s) => gradientFrame(pick(s), s.shape));
     const first = frames.find((g) => g);
     if (!first) {
       this.skip("conic gradient not exported", rec.node);
@@ -1203,38 +1908,41 @@ export class Converter {
         "gradient changing stop count or type keeps its first form",
         rec.node,
       );
-    const fixed = frames.map((g) =>
-      g && g.colors.length / 4 === stops && g.t === first.t ? g : null,
+    type G = ReturnType<typeof gradientFrame>;
+    const fit = (g: G) =>
+      g && g.colors.length / 4 === stops && g.t === first.t ? g : null;
+    const hasAlpha = frames.some((g) =>
+      fit(g)?.alphas.some((v, i) => i % 2 === 1 && v < 1),
     );
-    const hasAlpha = fixed.some((g) =>
-      g?.alphas.some((v, i) => i % 2 === 1 && v < 1),
-    );
-    const filled = fixed.map((g) => g ?? first);
+    const ch = (fn: (g: NonNullable<G>, on: boolean) => Vec): Chan => [
+      frames.map((g) => fn(fit(g) ?? first, !!fit(g))),
+      midFrames.map((g) => fn(fit(g) ?? first, !!fit(g))),
+    ];
     const hl = first.t === 2;
     return {
       o: prop(
-        fixed.map((g) => [g ? 100 : 0]),
+        ch((_, on) => [on ? 100 : 0]),
         EPS_OPACITY,
         true,
       ),
       t: first.t,
       s: prop(
-        filled.map((g) => g.s),
+        ch((g) => g.s),
         EPS,
       ),
       e: prop(
-        filled.map((g) => g.e),
+        ch((g) => g.e),
         EPS,
       ),
       ...(hl
         ? {
             h: prop(
-              filled.map((g) => [g.h[0]]),
+              ch((g) => [g.h[0]]),
               EPS,
               true,
             ),
             a: prop(
-              filled.map((g) => [g.h[1]]),
+              ch((g) => [g.h[1]]),
               EPS,
               true,
             ),
@@ -1243,7 +1951,7 @@ export class Converter {
       g: {
         p: stops,
         k: prop(
-          filled.map((g) => (hasAlpha ? [...g.colors, ...g.alphas] : g.colors)),
+          ch((g) => (hasAlpha ? [...g.colors, ...g.alphas] : g.colors)),
           EPS_COLOR,
         ),
       },

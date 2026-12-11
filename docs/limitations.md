@@ -76,10 +76,16 @@ larger copy of the path behind it with `filter: blur(...)`. For an inset ring
 on a group, nest a stroked shape inside it.
 
 For shape modifiers, merge-path union works. Subtract and intersect don't, and
-neither do the offset-path, zig-zag, pucker and round-corners modifiers, which
-matches what shipping Lottie players implement. Bake the result into the
-`path` data instead, or express a subtract as an `evenodd` fill or an inverted
-mask.
+neither do the repeater, offset-path, zig-zag, pucker/bloat and round-corners
+modifiers (a Lottie file that uses them is imported without the modifier and
+reported as blocked). Bake the result into the `path` data instead, or express
+a subtract as an `evenodd` fill or an inverted mask.
+
+Trim paths affect the stroke only (the fill is always drawn in full), and
+`trim-offset` clamps to 0-100%, so an offset past one full turn doesn't wrap.
+When a scene exports to Lottie, text, images and conic gradients are left out
+with a warning, and so is interactivity; see
+[Coming from Lottie or Rive](coming-from-lottie-and-rive.md#exporting-back-to-lottie).
 
 ## Colors
 
@@ -121,11 +127,8 @@ negative `animation-delay`.
 
 ## Blending and filters
 
-`mix-blend-mode` accepts the full set of CSS keywords, but it applies to each
-shape's own paint. A group's blend mode isn't an isolated composite: its
-children blend individually, including against each other. Put
-`mix-blend-mode` on the shapes that should blend, and where overlapping
-children need to blend as one, merge them into a single `path`.
+`mix-blend-mode` accepts the full set of CSS keywords plus `plus-lighter`, and
+a group blends as one unit. `background-blend-mode` isn't supported.
 
 `filter` takes the CSS functions: `blur`, `drop-shadow`, `brightness`,
 `contrast`, `saturate`, `grayscale`, `sepia`, `invert`, `opacity` and
@@ -157,8 +160,8 @@ font-relative effect, and the parser warns when you use them.
 ## What might change
 
 The box model, scripting and 3D are settled: they're part of what makes
-Popkorn what it is. Per-glyph text animation and group-isolated blending are
-gaps that could close as real scenes need them. Native players and authoring
+Popkorn what it is. Per-glyph text animation is a
+gap that could close as real scenes need it. Native players and authoring
 tools, including the Figma plugin, are on the roadmap, and adoption is what
 moves them forward. If you need one of these today, the workarounds above get
 you most of the way.

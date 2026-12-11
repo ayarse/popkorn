@@ -62,10 +62,15 @@ digraph triage {
 }
 ```
 
-Deliberate skips (CLAUDE.md is authoritative): JS expressions, text
-animators, merge-path subtract/intersect (union IS supported),
-offset/zig-zag/pucker/round-corner modifiers, 3D/camera, most layer effects.
-Not a skip: precomp time remap (layer `tm`) converts to `time-remap`. **Overturning a skip** requires
+Not converted (CLAUDE.md is authoritative; each must warn or block):
+JS expressions, text animators, merge-path subtract/intersect (union IS
+supported), repeater, offset-path/zig-zag/pucker-bloat/round-corner modifiers
+(all blocked by the converter), 3D/camera, most layer effects. Not skips,
+so a symptom there is a real bug: precomp time remap (layer `tm` →
+`time-remap`), layer masks including subtract/intersect/inverted/opacity
+(`mask` + `mask-composite`), blend modes (`bm` → `mix-blend-mode`),
+auto-orient (`ao` → `offset-rotate: auto`), comp length (`:root { duration }`).
+**Overturning a skip** requires
 showing it's *nearly free*: implementable by reusing existing machinery (the
 offscreen compositor, the channel plumbing, a native `ctx` capability) with
 no new subsystem and no new dependency (blur qualified: `ctx.filter` + the
@@ -134,6 +139,11 @@ Every one of these shipped at least once. Cheap to check, likely culprits:
 | **Baking animation to first value without warning** | Fine as a fallback, but must `warnOnce`; and check whether the existing channel machinery makes the real fix cheap (grid-union usually does) |
 | **Clip semantics vs interactive scenes** | The loop wrapped/clamped at `sceneDuration`; machine entry anchors folded negative on wrap → state animations replayed. Interactive scenes are unbounded — no wrap, no end |
 | **Wrong default fill-mode for stateful animation** | CSS default `fill: none` snaps a finished one-shot back to base; stateful runtimes hold the last frame → state animations default `both` |
+| **Property read at frame 0 only, when it can animate** | `st.w`/`gs.w` stroke width, `rc.r` rect roundness, `sr.pt`/`os`/`is` polystar points and radii took the first keyframe → flat. Check `animation/registry.ts`: if the player can animate it, the converter must emit keyframes |
+| **Style field read on one item type, not its sibling** | `fl.r` (evenodd) honoured but `gf.r` ignored; `fl.o` folded into alpha but `gf.o` dropped. Grep each field across `fl`/`st`/`gf`/`gs` |
+| **Enum 0 or an absent field treated as a value, not the default** | `tt: 0` (no matte) read as a matte and blocked; absent `lc`/`lj` drawn butt/miter when the spec default is round (lottie-web `data.lc \|\| 2`) |
+| **Root-level assumptions baked into nested scopes** | root `ip` subtracted inside precomps (each scope has its own time origin); a precomp layer's own transform/mask keyframes ran on the child's remapped clock instead of the parent clock (time scoping belongs on an inner wrapper around the comp content only) |
+| **Closed interval ends in keyframe lookup** | `[lo, hi]` brackets made a `step-end` at exactly a keyframe's time return the old value; intervals are half-open `[lo, hi)`, so the later stop wins at its own time (same for `time-remap` stops) |
 | **Gradient endpoint incompatibility** | linear↔radial (or stop-count mismatch) can't interpolate — it *steps*. For a cross-fade, overlay a second node and animate opacity instead of swapping the fill |
 
 ## Fix protocols
@@ -163,7 +173,8 @@ Every one of these shipped at least once. Cheap to check, likely culprits:
   (machine state, hover tweens) lives OFF the timeline so `seek(t)` twice is
   identical.
 - Renderer work: reuse the offscreen compositor (depth-indexed since the
-  matte fix) for anything needing subtree composition (mattes, filters).
+  matte fix) for anything needing subtree composition (mattes, filters,
+  group opacity/blend).
   Feature-detect (`ctx.filter` — Safari lags) and degrade to today's
   behavior, never crash.
 
@@ -181,7 +192,9 @@ shipped bug; the serializer was forgotten once and broke round-trip):
 6. **Serializer**: emit it, both pretty and minify — the round-trip test
    globs every `examples/popkorn/*.css`, so a missing emitter fails CI only
    *after* someone authors a scene using the feature.
-7. Docs: `docs/reference.md` section, terse and code-first.
+7. Docs: `docs/reference.md` section, terse and code-first, and the same
+   fact in `.claude/skills/creating-popkorn-animations/reference.md` (a drift
+   test fails when an animatable property is missing from either).
 8. Example: `examples/popkorn/NN-name.css` — the demo gallery **auto-globs**
    this directory; then run `bun --filter @popkorn/expo-demo gen`. Author the
    example in the SAME change — it's what makes the round-trip glob

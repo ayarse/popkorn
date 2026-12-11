@@ -84,7 +84,7 @@ real-world bodymovin output (legacy v4 keyframes, split positions, 0-255
 colors, missing names) before mapping, so minified production exports convert
 alongside hand-tidied ones. The converter handles the large majority of the
 LottieFiles test corpus cleanly; the rest convert with warnings or use rare shape
-modifiers that Popkorn, like mainstream Lottie players, deliberately leaves out.
+modifiers that Popkorn deliberately leaves out.
 
 ### SVG converter
 
