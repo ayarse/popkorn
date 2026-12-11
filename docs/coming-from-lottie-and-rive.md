@@ -1,132 +1,110 @@
 # Coming from Lottie or Rive
 
-Lottie, Rive and Popkorn all solve the same problem: an animation made once
-that plays the same way everywhere. The main difference is the file. A Lottie
-file is JSON that After Effects exports. A Rive file is a binary made in the
-Rive editor. A Popkorn file is text in a close dialect of CSS, and it's meant
-to be read and edited directly, by you or by a language model.
+If your team already ships Lottie in production, Popkorn does not ask you to
+replace your player. Use the Popkorn workspace as an AI-editable front end in
+front of your existing Lottie pipeline: generate new animations from a prompt
+or import existing Lottie files to edit with AI, then export standard Lottie
+JSON right back to `lottie-web`, `lottie-ios`, or `lottie-android`.
 
-This page describes the practical differences for someone who ships one of the
-other formats today.
+When you later want interactive states or state machines without switching to a
+separate binary tool, you can also embed the Popkorn player directly.
 
 ## At a glance
 
-|                   | Lottie                        | Rive                          | Popkorn                                        |
-| ----------------- | ----------------------------- | ----------------------------- | ---------------------------------------------- |
-| File              | JSON exported from AE         | Binary from the Rive editor   | CSS-dialect text                               |
-| Made in           | After Effects + Bodymovin     | Rive editor                   | Playground, an LLM, import, or by hand         |
-| Edit after export | Back to the source project    | Back to the editor            | Edit the file                                  |
-| Interactivity     | Player API, some expressions  | State machines, listeners     | `:hover`/`:active`, `@machine`, input bindings |
-| Runtimes          | Web, iOS, Android, many more  | Web, iOS, Android, many more  | Web (Canvas2D, SVG), React Native (Skia)       |
-| Rendering         | Own renderer per platform     | Own renderer per platform     | Own renderer per platform, no DOM or WebView   |
-| Maturity          | Industry standard             | Production                    | Early proof of concept                         |
+| | Lottie | Rive | Popkorn |
+| --- | --- | --- | --- |
+| Primary workflow | Export from After Effects | Author in Rive editor | Generate or edit Lottie with AI in workspace, or author as CSS |
+| Source file | Machine-generated JSON | Binary `.riv` | Readable CSS-dialect intermediate language |
+| Edit after export | Back to After Effects | Back to Rive editor | Prompt your AI agent or edit the file directly |
+| Export to Lottie | Native | No | Built-in (`convertPopkorn` + Export menu) |
+| Interactivity | Player API, some expressions | State machines, listeners | `:hover`/`:active`, `@machine`, `input()` (on Popkorn player) |
+| Runtimes | Web, iOS, Android, many more | Web, iOS, Android, many more | Web (Canvas2D, SVG), React Native (Skia) |
+| License | Mixed tooling | Proprietary editor, open runtimes | Free and open source (MIT) |
 
-Popkorn is at an early proof-of-concept stage, and its runtime list is still
-growing. What it adds is a source file you can open, diff, and change without going
-back to a design tool. For Lottie users it's also a round trip: import a file,
-edit it as text, and export it back to Lottie.
+## Fitting into an existing Lottie pipeline
 
-## If you use Lottie
+### 1. Keep your current Lottie player
 
-### Bring your files
+Nothing in your app has to change to start using Popkorn:
 
-You don't need to rebuild anything. Drop a `.json` into the
-[playground](https://usepopkorn.dev) with **Import**, or convert from the
-command line:
+1. **Generate:** connect Claude Code, Codex, or any MCP agent to
+   [usepopkorn.dev](https://usepopkorn.dev) and describe the animation. With
+   the target set to **Lottie** (the default), Popkorn warns your agent on any
+   feature Lottie cannot carry.
+2. **Edit existing files:** drop any `.json` Lottie into the workspace (or
+   [/ai-lottie-editor](/ai-lottie-editor)) to convert it into readable source,
+   prompt edits, and export it back out.
+3. **Ship:** open **Export -> Lottie (.json)** (or call `convertPopkorn` in
+   `@popkorn/converters`) and hand the file to `lottie-web`, `lottie-ios`,
+   `lottie-android`, or ThorVG.
 
-```sh
-popkorn-convert animation.json -o animation.css
-popkorn-convert --validate animation.json   # list what won't convert, write nothing
-```
+All 160 files in the LottieFiles conformance corpus export back to Lottie with
+zero errors. In a visual check of 73 of them, **69 of the 71 non-image files
+(97.2%)** round-trip intact in `lottie-web`. See [Exporting to
+Lottie](exporting-to-lottie.md) for the full compatibility breakdown.
 
-The converter handles shapes, fills, gradients, strokes and dashes, masks and
-track mattes, trim paths, layer parenting, precomps with time remapping, and
-static text. It also cleans up minified and older Bodymovin output on the way
-in. It's regression-tested against the
-[LottieFiles test corpus](https://github.com/LottieFiles/test-files).
+### 2. How Lottie concepts map to Popkorn
 
-When something can't be converted, the converter doesn't drop it silently. It
-prints a warning that names what was skipped, and the rest of the scene still
-plays. The main things skipped are JavaScript expressions, text animators, 3D
-layers, and the rare shape modifiers (offset, zig-zag, pucker, round corners).
-Most shipping Lottie players skip these too. The full list is in
-[Importing Lottie and SVG](importing.md).
+| Lottie | Popkorn |
+| --- | --- |
+| Composition `w`, `h`, `fr` | `:root { width; height; }` (time is in seconds, not frames) |
+| Shape layer, group | `type: group` with nested child rules |
+| Keyframed property | `@keyframes` + `animation` |
+| Keyframe in/out tangents | `animation-timing-function: cubic-bezier()` per keyframe |
+| Hold keyframe | `step-end` |
+| Anchor point + position | `transform-origin` + `translate` (anchor is folded in) |
+| Layer parenting | Nesting (transform only; paint order kept with `z-index`) |
+| Layer in/out points | `visible-from` / `visible-until` |
+| Precomp | Nested group, or a `@define` symbol when reused |
+| Time remap | `time-remap` |
+| Trim paths | `trim-start`, `trim-end`, `trim-offset`, `trim-mode` |
+| Track matte, mask | `mask` with alpha or luminance, plain or inverted |
+| Mask modes (add, subtract, intersect) | `mask-composite` over a list of `mask` layers |
+| Composition length (`ip`, `op`) | `:root { duration }` |
+| Blend mode | `mix-blend-mode` (Add is `plus-lighter`) |
 
-### How the concepts map
+### 3. Measured file and player sizes
 
-| Lottie                       | Popkorn                                        |
-| ---------------------------- | ---------------------------------------------- |
-| Composition `w`, `h`, `fr`   | `:root { width; height; }` (time is in seconds, not frames) |
-| Shape layer, group           | `type: group` with nested child rules          |
-| Keyframed property           | `@keyframes` + `animation`                     |
-| Keyframe in/out tangents     | `animation-timing-function: cubic-bezier()` per keyframe |
-| Hold keyframe                | `step-end`                                     |
-| Anchor point + position      | `transform-origin` + `translate` (anchor is folded in) |
-| Layer parenting              | Nesting (transform only; paint order kept with `z-index`) |
-| Layer in/out points          | `visible-from` / `visible-until`               |
-| Precomp                      | Nested group, or a `@define` symbol when reused |
-| Time remap                   | `time-remap`                                   |
-| Trim paths                   | `trim-start`, `trim-end`, `trim-offset`, `trim-mode` |
-| Track matte, mask            | Masks: alpha or luminance, plain or inverted   |
+Measured December 2026 against minified Lottie JSON (reproduce with
+`bun tools/measure-sizes.ts <dir>`):
 
-Once a file is converted, every part of it is readable text. You can recolor it, retime a
-single animation, or add a `:hover`. None of that needs a trip back to After Effects.
+- **LottieFiles conformance corpus (160 files):** Popkorn minified is **50.6%
+  smaller raw** and **36.0% smaller gzipped** at the median (13 of 160 are
+  larger raw, 1 gzipped).
+- **Real-world animations (`examples/lottie/`, 17 files):** Popkorn minified
+  is **42.3% smaller raw** at the median (0 of 17 larger). Once gzipped, sizes
+  are close (3.4% smaller at the median minified, 12.7% crushed; 6 of 17 run
+  larger uncrushed, mostly complex baked paths).
+- **Web runtime:** `@popkorn/player` (parser, Canvas2D, SVG, and state
+  machines, zero dependencies) is **217.1 KB raw / 69.0 KB gzipped**, compared
+  to `lottie.min.js` at **305.5 KB raw / 76.4 KB gzipped**
+  (`lottie_canvas.min.js`: 67.9 KB gzipped; `lottie_light.min.js`: 46.6 KB
+  gzipped).
 
-### Size
+### 4. Moving selectively to the Popkorn player
 
-Converted scenes are usually smaller than the Lottie JSON before compression.
-Gzipped, they're about the same: across the 17 files in `examples/lottie/`,
-8 came out smaller and 9 larger, with a median of about 1.0x. Files with lots
-of repeated geometry tend to shrink the most, and files with lots of keyframes
-shrink less. The web player, with the parser and all renderers, is 63 KB
-gzipped and has no dependencies.
-
-### Exporting back to Lottie
-
-You don't have to replace your player to use Popkorn. Any scene exports to a
-Lottie file, either from the playground's export dialog (with a length and
-scale setting) or from code:
-
-```ts
-import { convertPopkorn } from "@popkorn/converters";
-```
-
-That makes Popkorn usable as an editing layer in front of the Lottie pipeline
-you already have. Import a file, change colors or timing as text, have an LLM
-make a variation, and ship the result to `lottie-web`, `lottie-ios` or
-`lottie-android` unchanged.
-
-The exporter samples the scene frame by frame. The animation comes across
-exactly as it plays, but interactivity (`:hover`, state machines, input
-bindings) doesn't, because Lottie has no equivalent for it.
-
-The same Export menu also writes GIF and MP4, for places that take only video
-or images, such as a README, a slide deck, or a social post. Because the
-timeline depends only on time, every export renders exactly the same frames
-the player shows.
-
-Treat the exports as a bridge to the Popkorn player. Each one captures the
-animation and nothing else. `:hover`, `@machine` state machines,
-`setVariable`, and events coming back to your app all need the Popkorn player.
-So a good path is to export Lottie where you can't change the runtime yet, and
-move each surface to the player (`<popkorn-player>` on the web, `PopkornView`
-in React Native) as you go.
+Lottie, MP4, and GIF exports are timeline-only. Whenever a surface needs
+`:hover`/`:active`, pointer tracking (`input(cursor.x)`), host variables
+(`setVariable`), or `@machine` state machines, switch the workspace target to
+**Popkorn** and embed `<popkorn-player>` on web or `PopkornView` in React
+Native. You can adopt it one component at a time while keeping Lottie
+everywhere else.
 
 ## If you use Rive
 
-There's no Rive importer, since Rive files are a binary format made in the
-editor. What transfers is the way you think about interactivity, because
-Popkorn's model is close to Rive's:
+There is no Rive importer, since `.riv` files are a binary format authored in
+the Rive editor. What transfers is the mental model for interactive motion,
+because Popkorn's state machine model maps cleanly onto Rive's:
 
-| Rive                          | Popkorn                                               |
-| ----------------------------- | ----------------------------------------------------- |
-| State machine                 | `@machine` with named states                          |
-| Timeline per state            | `:state(machine.state)` rules that start animations   |
+| Rive | Popkorn (on Popkorn player) |
+| --- | --- |
+| State machine | `@machine` with named states |
+| Timeline per state | `:state(machine.state)` rules that start animations |
 | Listener (pointer down, etc.) | `click(#id)`, `pointerdown(#id)`, `hoverstart(#id)` triggers |
-| Exit-time transition          | `on complete`                                         |
-| Number / boolean input        | `--variable` set from the host with `setVariable`     |
-| Trigger input                 | `event(name)`, fired from the host with `fire(name)`  |
-| Events reported to the app    | `popkorn:statechange` DOM event / `onStateChange` prop |
+| Exit-time transition | `on complete` |
+| Number / boolean input | `--variable` set from the host with `setVariable` |
+| Trigger input | `event(name)`, fired from the host with `fire(name)` |
+| Events reported to the app | `popkorn:statechange` DOM event / `onStateChange` prop |
 
 A light switch, start to finish:
 
@@ -144,12 +122,13 @@ The player handles pointer input on every platform, so a click-driven machine
 needs no host code. [State machines](state-machines.md) covers guards,
 timeouts, and several machines running at once.
 
-Rive also has features Popkorn doesn't: bones and skinning, meshes,
-constraints, layout, and a visual editor. If a scene depends on those, Rive is
-the better fit today.
+Rive also has features Popkorn does not have: bones and skinning, meshes,
+constraints, layout, and a dedicated visual rigging editor. If an animation
+depends on those, Rive is the stronger fit today.
 
 ## Where to next
 
-- Import one of your own files in the [playground](https://usepopkorn.dev).
-- [Introduction](introduction.md) explains the format itself.
-- [Format limitations](limitations.md) lists what the CSS dialect leaves out.
+- [Editing a Lottie with AI](importing.md): walkthrough for importing, prompting
+  changes, and exporting back to Lottie.
+- [Exporting to Lottie](exporting-to-lottie.md): compile details and warnings.
+- [Player API](player-api.md): embedding `<popkorn-player>` directly.

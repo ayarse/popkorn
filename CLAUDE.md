@@ -2,13 +2,17 @@
 
 ## Vision
 
-Popkorn is a portable **format** for motion graphics and a small **runtime**
-that plays it: a hand-authored CSS-subset format, played by a zero-dependency
-Canvas2D engine (with SVG and React Native/Skia backends). Its capability target
-is parity with Lottie players in *rendering and animation*, not After Effects
-tooling. The differentiator is that the format is hand-authorable, diffable, and
-LLM-friendly, where Lottie JSON is machine-generated and opaque. Every feature
-decision flows from that:
+Popkorn is a free, open-source **workspace for AI-generated vector animation**
+backed by a readable CSS-subset intermediate language and a zero-dependency
+Canvas2D runtime (with SVG and React Native/Skia backends). Users connect their
+own AI agent via MCP to generate animations from scratch or edit imported
+Lottie/SVG files, inspect and tweak on the canvas and timeline, and export
+Lottie JSON, MP4, GIF, or embed the Popkorn player directly. Feature decisions
+serve AI generation and editing first, with the format's hand-authorability and
+CSS familiarity as the reason models write and modify it reliably (where Lottie
+JSON is machine-generated and opaque). Its capability target is parity with
+Lottie players in *rendering and animation*, not After Effects tooling. Every
+feature decision flows from that:
 
 - **CSS idiom first.** When adding a capability, use the existing CSS
   property/semantics if one exists: motion paths are `offset-path`/
@@ -46,7 +50,9 @@ have actually happened here:
 
 1. **`scene/transform.ts` is the single source of truth for transform math.**
    Render walk and hit-testing both consume `computeLocalMatrix`/
-   `computeWorldMatrix` (motion-path placement and transform-origin included).
+   `computeWorldMatrix` (motion-path placement and transform-origin included;
+   the offset transform is outermost, then `transform:` translate, then the
+   origin sandwich around rotate/scale/skew).
    Never reimplement transform composition elsewhere; there were once three
    divergent copies and the hit-boxes were wrong.
 2. **Per-frame value resolution order is fixed:** reset to `node.base`
@@ -62,11 +68,15 @@ have actually happened here:
 4. **Timeline is a pure function of time.** One global clock, `seek(t)` twice
    gives identical frames; per-subtree `time-offset`/`time-scale` transform
    inherited time during the walk. Never store per-animation wall-clock state.
+   Scene length is `:root { duration }` when authored (loop/hold/export bound;
+   only an export-length hint in `@machine`/`:state()` scenes, whose clock is
+   unbounded). Keyframe and `time-remap` intervals are half-open: at a stop's
+   exact time that stop's value applies.
 5. **Paint order = document order among siblings, modified only by
    `z-index`** (stable sibling sort); hit-testing uses the same order
    reversed. Visibility windows (`visible-from`/`visible-until`) gate both.
-6–7. **Renderer invariants** (device-space clear and filter/mask composite
-   regions; no hand-copied paint semantics across the Canvas2D/SVG/Skia
+6–7. **Renderer invariants** (device-space clear; group/filter/mask composite
+   wrappers and regions; no hand-copied paint semantics across the Canvas2D/SVG/Skia
    backends, enforced by `renderer/conformance.ts`) are spelled out in
    `packages/popkorn-player/CLAUDE.md`. Read it before touching any renderer
    or backend, the Skia one in `popkorn-react-native` included.
@@ -80,16 +90,20 @@ mapping facts and per-format gates are in its own `CLAUDE.md`.
 `LottieFiles/test-files`, 160 .json files upstream as of 2026-07-17). Run
 `--batch <corpus>/data` before and after converter/player changes — the
 clean/warn/blocked counts are the scoreboard (baseline: 145/8/7/0 as of
-2026-11-22; only rare shape modifiers pb/op/zz/rd remain blocked,
-deliberately — shipping players skip them too). Real-file smoke
-checks live in the sticker/demo files under `examples/lottie/`.
+2026-12-11). The 7 blocked files hit only the rare shape modifiers
+pb/op/zz/rd (deliberate — shipping players skip them too); the code also
+blocks repeater `rp` and merge modes 3/4/5, which no corpus file uses.
+Real-file smoke checks live in the sticker/demo files under `examples/lottie/`.
 
 ## Deliberate skips (don't "helpfully" add these)
 
 JS expressions, text animators, merge-path subtract/intersect (union is
-supported), offset/zig-zag/pucker/round-corner modifiers, 3D/camera, effects
-beyond what Canvas2D gives nearly free. These match what shipping Lottie
-players actually support; revisit only with real files that need them.
+supported), offset/zig-zag/pucker/round-corner modifiers, the repeater, 3D/camera, effects
+beyond what Canvas2D gives nearly free. Most match what shipping Lottie
+players support (the repeater is the exception: no corpus or example file
+uses it); revisit only with real files that need them. Trim
+stays stroke-only with `trim-offset` clamped to 0..100% (owner decision; don't
+"fix" it).
 
 ## Workflow
 

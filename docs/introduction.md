@@ -1,128 +1,84 @@
 # Introduction
 
-Popkorn is a format and a runtime for motion graphics. The format is a text
-file written in a close dialect of CSS. The runtime is a small player that
-draws that file in the browser (Canvas2D or SVG) and on iOS and Android through
-React Native and Skia.
+Popkorn is a free, open-source (MIT) workspace for making and editing vector
+animations with AI. You connect your own agent (Claude Code, Codex, Antigravity,
+or any MCP client), describe what you want or drop in an existing Lottie file,
+inspect and refine the result on the canvas and timeline, and export Lottie
+JSON, MP4, or GIF.
 
-Popkorn renders without the DOM, and on mobile without a WebView. The
-browser's CSS engine never sees a scene. Popkorn's own parser reads the file, and its own renderer
-draws every frame: to a canvas (or an SVG element) on the web, and natively
-through Skia on iOS and Android. That's why the same file looks the same on
-every platform, and why it runs where there is no browser at all.
+You do not need an account, an API key, or a hosted prompt box. Everything runs
+in the browser workspace, and your own agent drives it over MCP.
 
-The [README](../README.md) shows what a scene looks like. This page explains
-how a scene works, so the rest of the docs make sense.
+## Two workflows
 
-## A scene is a tree of shapes
+1. **Generate an animation.** Describe what you want to your agent. It writes
+   the animation into the live workspace, renders frames to check its own work,
+   and iterates with you until you export Lottie, MP4, or GIF.
+2. **Edit an existing Lottie.** Drop a `.json` Lottie file (or `.svg`) into the
+   workspace. Popkorn converts the opaque JSON into readable source so your
+   agent can recolor a palette, adjust timing, or swap a shape in a few lines,
+   then export it straight back to Lottie.
 
-In a web page, CSS styles elements that already exist in the HTML. A Popkorn
-scene has no HTML. Each rule with an id selector creates a node, and the rule's
-`type:` says what kind:
+## Why there is an intermediate language
 
-```css
-:root { width: 400px; height: 300px; background: #10131c; }
+Language models struggle to write or edit Lottie JSON directly. A typical Lottie
+file is hundreds or thousands of lines of nested keyframe arrays with cryptic
+one-letter keys (`ty`, `ks`, `bm`, `o`, `i`), inverted paint order, and separate
+anchor/position math. One small mistake breaks the file or puts a shape in the
+wrong place.
 
-#sun {
-  type: circle;
-  cx: 200px; cy: 150px; r: 40px;
-  fill: #ffcf5c;
-}
-```
+Popkorn solves that by putting a readable **intermediate language** between your
+AI and the Lottie file. The language is a close dialect of CSS (`@keyframes`,
+`transform`, `offset-path`, `z-index`, SVG-style shape properties). Models have
+seen vast amounts of CSS, so they write and edit Popkorn reliably from a short
+guide without fine-tuning.
 
-`:root` is the canvas. It sets the size and background, and holds scene-wide
-custom properties.
+When you export, Popkorn compiles that scene into standard Lottie JSON (or
+renders it to MP4 or GIF). You never have to touch the code unless you want to:
+the source editor starts collapsed to a rail on the left, one click away if you
+want to inspect or tweak a value by hand.
 
-Nest one rule inside another with `>` and you get a parent and a child. A
-`type: group` node draws nothing itself. It exists to move, scale, fade or
-clip everything inside it together:
+## How scenes run
 
-```css
-#planet {
-  type: group;
-  transform: translate(200px, 150px);
-  > #body { type: circle; r: 20px; fill: #6ec1ff; }
-  > #moon { type: circle; cx: 40px; r: 6px; fill: #ccd; }
-}
-```
+Even though Popkorn looks like CSS, it does **not** render on the DOM or in a
+WebView. Popkorn has its own zero-dependency parser and renderer: Canvas2D and
+SVG on the web, and Skia on React Native.
 
-The children are drawn in the parent's coordinates, so animating the group's
-`transform` moves the planet and its moon as one unit. This nesting is the
-scene graph. It works like layers and parenting in After Effects, or like
-groups in Figma.
+Every scene runs on one deterministic clock. Seeking to 1.5 seconds always
+produces the exact same frame, which is why scrubbing on the timeline, letting
+your agent inspect rendered frames, and compiling to Lottie, MP4, or GIF all
+match.
 
-There is no layout. Nothing flows or wraps, and there's no `margin` or
-`display: flex`. Every shape sits at the coordinates you give it, the same way
-it would in SVG. The geometry properties come from SVG too (`cx`, `r`, `d`,
-`fill`, `stroke`), because CSS already defines them for SVG shapes.
+## When to stay with Lottie vs embed the Popkorn player
 
-## One timeline
+By default, the workspace targets **Lottie**. As you or your agent edit, Popkorn
+checks the scene against the Lottie exporter and surfaces live warnings if
+anything will not carry over (such as `:hover` states, `transition`, `@machine`
+state machines, cursor `input()` bindings, or text).
 
-Animation works the way CSS animation does: `@keyframes` describe a track, and
-`animation` plays it on a node. Easing, delays, iteration counts, `alternate`
-and fill modes all mean the same thing as in CSS.
+If you want to keep shipping to `lottie-web`, `lottie-ios`, or `lottie-android`
+without changing your app runtime, resolve those warnings and export Lottie. If
+you want pointer reactivity, interactive states, or state machines, switch the
+target to **Popkorn** and embed `<popkorn-player>` directly. See
+[Exporting to Lottie](exporting-to-lottie.md).
 
-All the animations in a scene run off a single clock. The picture at any
-moment depends only on the time, so jumping to 1.5 seconds always gives the
-same frame. That's why scrubbing, looping and export are exact, and why
-interaction can sit on top of animation without disturbing it. A `:hover`
-changes a property for as long as the pointer is there, while the keyframes
-keep running underneath.
+## Where the language docs live
 
-When a scene needs to remember something, like a switch that stays on after
-you let go, a `@machine` holds named states, and `:state()` rules restyle or
-start animations when the machine enters a state. See
-[State machines](state-machines.md).
+If you want to study or hand-write Popkorn scenes directly, the full language
+specification sits in **The Popkorn language** group:
 
-## Format and runtime
-
-The format and the runtime are kept separate on purpose. A scene file doesn't
-depend on the renderer that plays it: the same file runs on Canvas2D, SVG and
-Skia, and a shared conformance suite checks that all three draw it the same
-way.
-
-That separation is what makes the file the artifact you keep. You commit it,
-review it, and ship it, and the runtime is whatever plays it on the current
-platform.
-
-## Why a CSS dialect
-
-Popkorn uses a CSS feature whenever CSS already has one, with the same
-meaning. Motion paths are `offset-path`, holds are `step-end`, staggers are
-negative `animation-delay`, and layering is `z-index`. Where CSS has nothing
-suitable (shape types, trim paths, masks as motion designers use them),
-Popkorn adds as little as possible.
-
-Because of that, anyone who has written CSS can read a scene, and so can a
-language model: it writes working Popkorn from a short guide. Popkorn stays a
-close dialect of CSS, and [Format limitations](limitations.md) lists where it
-differs.
-
-## Where scenes come from
-
-Most scenes today start in one of two ways. You can import an existing Lottie
-or SVG file ([Importing](importing.md)), or describe a scene to your
-own agent, connected through the playground's Copilot panel, and ask it to change
-the one that's open
-([Prompting with AI](prompting.md)). Writing a scene by hand is always open
-too: for simple scenes, or if you like writing CSS, a text editor is enough.
-
-Whichever way a scene starts, you end up with the same kind of readable file.
-
-Design tools are next. A Figma plugin that exports Figma Motion timelines is in
-progress. The parser, converters and runtime are open source and published as
-separate packages, so an exporter for any design tool can be built the same
-way: it only has to write the text format.
-
-Scenes can also leave Popkorn. The playground exports any scene as a Lottie
-file, a GIF, or an MP4. The Lottie export is also available in code, as
-`convertPopkorn` in `@popkorn/converters`, so a scene made here can ship to an
-existing Lottie player. Every export is a recording of the animation alone,
-though. Interactivity, state machines and live bindings need the Popkorn
-player, so play scenes with it directly wherever you can.
+- [Format reference](reference.md): every shape, property, and animation rule.
+- [State machines](state-machines.md): interactive `@machine` blocks for the
+  Popkorn player.
+- [CSS art in Popkorn](css-art-in-popkorn.md): translating CSS art techniques
+  into a vector scene graph.
+- [Limitations](limitations.md): where the dialect diverges from browser CSS.
+- [Architecture](architecture.md): parser, scene graph, render loop, and
+  backends.
 
 ## Next
 
-- [Getting started](getting-started.md): write a scene and put it on a page.
-- [Coming from Lottie or Rive](coming-from-lottie-and-rive.md).
-- [The playground](https://usepopkorn.dev): no install needed.
+- [Getting Started](getting-started.md): connect your agent and export your
+  first animation.
+- [Prompting with AI](prompting.md): how to get great results from your agent.
+- [Editing a Lottie with AI](importing.md): round-tripping an existing Lottie.

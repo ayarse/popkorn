@@ -1,17 +1,68 @@
 # Prompting with AI
 
-Popkorn scenes are written in a close dialect of CSS (`@keyframes`,
-`transform`, `offset-path`, `z-index`), and language models have read a great
-deal of CSS. So a model can write and edit Popkorn from a short guide, with no
-fine-tuning. Most of the playground gallery was written this way, prompt by
-prompt; the rest are converted Lottie files.
+This is the main guide to making and editing vector animations in the Popkorn
+workspace with your own AI agent.
 
-The playground's **Copilot** panel connects your own agent (Claude Code, Codex,
-or any MCP client) to the scene that's open, so it can write one from a
-description or edit it in place. No account or API key is needed. A scene is
-plain text, so any other assistant works too: paste it in and ask for changes.
+Popkorn uses a close dialect of CSS as its intermediate language (`@keyframes`,
+`transform`, `offset-path`, `z-index`). Because models already know CSS, your
+agent can write and edit scenes reliably from a short built-in guide without
+fine-tuning, and Popkorn compiles the result to Lottie JSON, MP4, or GIF.
 
-## Creating a scene from scratch
+## 1. Connect your agent over MCP
+
+Open [usepopkorn.dev](https://usepopkorn.dev). On desktop, the **Copilot**
+panel is already open on the right and displays a private MCP URL tied to your
+browser tab. No account or API key is needed.
+
+1. Select your client (**Claude Code**, **Codex**, **Antigravity**, or **Other**
+   for any streamable-HTTP MCP client).
+2. Run or paste the command shown in the panel.
+3. Keep the Popkorn workspace tab open while your agent works.
+
+If you sign in, your MCP session URL syncs to your account so you do not have
+to reconfigure your client across browsers. You can rotate the link at any time
+with **New link**.
+
+## 2. Choose your export target
+
+In the **Export** menu, the **Target for AI & warnings** toggle (**Lottie** or
+**Popkorn player**) sets what your agent is building for. It is saved per scene
+in workspace storage and defaults to **Lottie**.
+
+- **Lottie (default):** every edit your agent makes (`apply_edit` or
+  `rewrite_scene`) automatically runs the Lottie exporter and appends any
+  compatibility warnings right into the tool response. Your agent sees
+  immediately if it accidentally used `:hover`, `transition`, text, or an
+  unsupported filter, and keeps the scene Lottie-clean.
+- **Popkorn:** tells your agent that the scene will ship on `@popkorn/player`,
+  unlocking `:hover`/`:active`, `transition`, `input()` pointer/scroll bindings,
+  and `@machine` state machines without Lottie warnings.
+
+## 3. Prompting well
+
+The workspace gives your agent tools to inspect the scene (`get_outline`,
+`read_rules`, `search`), make surgical edits (`apply_edit`) or full scenes
+(`rewrite_scene`), consult the Popkorn reference (`read_docs`, `read_example`),
+and visually inspect its own output (`render_frames`).
+
+Tips that reliably produce better animations:
+
+- **Name the beats and duration.** Instead of *"make a bell animation"*, say
+  *"a 2s looping notification bell that swings with a lagging clapper, settles
+  for a beat, and pulses a red badge"*.
+- **Specify transparent vs backdrop.** The agent keeps the stage transparent by
+  default so exports drop cleanly onto any UI. Say explicitly if you want a
+  background scene (a sky, a card, a dark stage).
+- **Ask for motion craft.** Ask for overshoot easing, squash-and-stretch,
+  staggered timing, or trim-path reveals. Popkorn supports per-keyframe
+  `cubic-bezier()` handles (including overshoot curves), path `d` morphs, and
+  `trim-end`.
+- **Keep edits focused.** For an existing or imported scene, ask for concrete
+  changes: *"warm up the palette"*, *"make the bounce 1.5x faster"*, *"remove
+  the background rectangle"*, *"swap the circle icon for a star and keep its
+  motion"*.
+
+## 4. Creating a scene from scratch
 
 <div style="position:relative;padding-bottom:56.25%;height:0;max-width:720px;margin:1rem 0;">
   <iframe style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;border-radius:8px;" src="https://www.youtube-nocookie.com/embed/12PuMy19l1s" title="Building a Popkorn scene from a prompt" allow="accelerometer; clipboard-write; encrypted-media; picture-in-picture" allowfullscreen></iframe>
@@ -21,13 +72,12 @@ plain text, so any other assistant works too: paste it in and ask for changes.
   <strong>Prompt</strong> · "Create a solar system animation from scratch"
 </p>
 
-Describe what you want and your agent writes the whole scene. Ask it to
-"create a solar system animation from scratch" and it stages the canvas, sets a
-palette, places and paints every shape, then adds the motion. The result is a
-`.css` file you can read line by line and keep editing, by hand or by asking for
-more.
+When you ask for a new scene, your agent calls `rewrite_scene` to stage the
+canvas, define custom `--color` variables, place shapes, and attach `@keyframes`.
+It then calls `render_frames` to view a contact sheet of key poses and fix any
+misplaced shapes or paint-order bugs before telling you it is done.
 
-## Editing art you already have
+## 5. Iterating and editing an existing Lottie
 
 <div style="position:relative;padding-bottom:56.25%;height:0;max-width:720px;margin:1rem 0;">
   <iframe style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;border-radius:8px;" src="https://www.youtube-nocookie.com/embed/XcvsOkNNqtw" title="Prompting edits on an imported animation" allow="accelerometer; clipboard-write; encrypted-media; picture-in-picture" allowfullscreen></iframe>
@@ -37,26 +87,20 @@ more.
   <strong>Imported Lottie</strong>, then two prompts · "Remove the airpods" → "Make him white and his hat red"
 </p>
 
-You can also bring in an existing animation, a Lottie file or an SVG, and
-prompt edits on it. A Lottie is machine-generated JSON and an SVG is mostly
-coordinates, so changing either usually means going back to the tool that made
-it. Import one into the playground and it becomes a readable Popkorn scene you
-can ask about directly: "change the palette to warm colors," "slow the intro and
-hold on the logo," "make this loop instead of playing once."
+Because the imported scene is readable Popkorn text, your agent starts with
+`get_outline` (which lists every rule and the scene's color palette), reads
+only the rules it needs, and applies surgical `apply_edit` replacements. Edit
+results also report if a shape accidentally shifted position or introduced a
+Lottie warning, so the agent can correct itself on the spot.
 
-Because the imported scene is plain Popkorn text, each edit lands as a small
-change you can read and refine, by asking again or by hand. The file you
-imported stays editable from then on, without the original authoring tool.
+See [Editing a Lottie with AI](importing.md) for the complete round-trip
+walkthrough, and [Exporting to Lottie](exporting-to-lottie.md) for what
+compiles cleanly to Lottie JSON.
 
-## Try it, and what's next
+## 6. Exporting your result
 
-Open the [playground](https://usepopkorn.dev), reveal the **Copilot** panel,
-and click **Connect your agent**. It gives you a link and a one-line command
-for Claude Code or Codex; any MCP client that speaks streamable HTTP works.
-Keep the tab open and prompt from your agent. Its edits land in the editor as
-it makes them.
-
-Popkorn is in very early proof-of-concept stages and the surface is still
-growing. The idea it's testing, that a CSS-shaped animation file can be read and
-written by a model as readily as by a person, already holds up in the gallery
-and the edits above.
+Once the animation looks right on the canvas and timeline, open **Export** in
+the player toolbar to download **Lottie (.json)**, **MP4**, or **GIF**, or
+choose **Popkorn player (embed)** to ship the scene directly. Files always leave
+through the Export menu in the workspace (the MCP server intentionally exposes
+no export tool).

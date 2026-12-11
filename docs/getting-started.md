@@ -1,100 +1,74 @@
 # Getting Started
 
-The fastest way to get a feel for Popkorn is the playground. When you're ready to
-put a scene in your own project, it's one web component.
+Open [usepopkorn.dev](https://usepopkorn.dev), connect your AI agent, prompt an
+animation (or import a Lottie you already have), and export. Nothing needs to be
+installed in your project to generate and export Lottie, MP4, or GIF files.
 
-## Try it live
+## 1. Open the workspace and connect your agent
 
-**▶ [usepopkorn.dev](https://usepopkorn.dev)**
+Visit **[usepopkorn.dev](https://usepopkorn.dev)**. On desktop, the canvas sits
+front and center, the timeline sits below, and the **Copilot** panel is open on
+the right with a private MCP URL for your browser tab.
 
-Nothing to install: it runs in your browser. Edit the example scenes, tweak values and
-watch them update, or import a Lottie or SVG to see it convert.
+Pick your client in the Copilot panel (**Claude Code**, **Codex**,
+**Antigravity**, or **Other**) and copy the setup command. For Claude Code:
 
-## Your first scene
-
-A Popkorn scene is a set of rules, one per shape, in a syntax that reads like
-CSS. Here is a complete scene: a red ball that falls, bounces, and warms in color
-when you point at it.
-
-```css
-:root {
-  width: 400px;
-  height: 400px;
-  background: #1a1a2e;
-}
-
-@keyframes bounce {
-  0% {
-    transform: translateY(0);
-    animation-timing-function: cubic-bezier(0.33, 0, 1, 1);
-  }
-  50% {
-    transform: translateY(180px);
-    animation-timing-function: cubic-bezier(0, 0, 0.67, 1);
-  }
-  100% {
-    transform: translateY(0);
-  }
-}
-
-#ball {
-  type: circle;
-  cx: 200px;
-  cy: 80px;
-  r: 36px;
-  fill: #ff6b6b;
-  animation: bounce 1.2s linear infinite;
-  transition: fill 250ms ease;
-  &:hover {
-    fill: #ffd166;
-  }
-}
+```sh
+claude mcp add --scope user --transport http popkorn <your-session-url>
 ```
 
-The `:root` rule sets the canvas size and background, and it's also where
-scene-wide variables and inputs live. `@keyframes bounce` is an animation track,
-written exactly as in CSS; the per-keyframe `animation-timing-function` gives the
-fall and rise the easing an animator would reach for. `#ball` is a shape:
-`type: circle` picks the shape, `cx`/`cy`/`r` place and size it, and `fill` paints
-it. Its `animation` runs the track, and `transition` with `&:hover` adds an
-interaction.
+Keep the workspace tab open while your agent works. Once your agent connects,
+the Copilot status dot turns active and its tool calls stream into the Activity
+log.
 
-Point at the ball and its color warms, tweened by the `transition`, while the
-bounce keeps going without a pause or restart. Interactions in Popkorn layer on
-top of running animations, because the whole scene plays on one continuous
-timeline.
+## 2. Prompt an animation (or import one)
 
-## Put it on a page
+You have two ways to start:
 
-The simplest way to render a scene in your own project is the `<popkorn-player>`
-web component.
+- **Generate from scratch:** describe the subject, motion, and mood in your
+  agent. For example: *"Create a looping payment checkmark badge that pops in
+  with overshoot, draws the checkmark smoothly, and bursts six ticks outward."*
+- **Edit an existing Lottie or SVG:** click **Import Lottie/SVG** in the header
+  (or drop a file on [/ai-lottie-editor](/ai-lottie-editor)). Popkorn converts
+  it into readable source, and Copilot switches its suggested prompts to edit
+  tasks like recoloring, retiming, or swapping an element.
 
-```html
-<script type="module">
-  import "@popkorn/player";
-</script>
+As your agent edits, the canvas updates live. Your agent can also call
+`render_frames` to view key poses and catch layout, paint-order, or timing
+issues before finishing.
 
-<popkorn-player width="400" height="400"></popkorn-player>
+## 3. Tweak on the canvas and timeline
 
-<script>
-  document.querySelector("popkorn-player").source = `
-    #dot { type: circle; cx: 200px; cy: 200px; r: 40px; fill: #e94560; }
-  `;
-</script>
-```
+- **Scrub and time:** expand the **Timeline** at the bottom to inspect layers,
+  scrub to any millisecond, and drag keyframe timing.
+- **Check Lottie compatibility:** the workspace defaults to the **Lottie**
+  target. If a scene uses a feature Lottie cannot carry (such as `:hover` or
+  `text`), a warning chip appears in the player toolbar and in your agent's edit
+  results.
+- **Inspect the code (optional):** click **Scene code** on the left rail any
+  time to open the underlying Popkorn source and edit a color, coordinate, or
+  easing curve by hand.
 
-Set the `.source` property to your scene text, or point the `src` attribute at a
-file. The full component API (attributes, properties, events) lives in the
-[`@popkorn/player` README](../packages/popkorn-player/README.md).
+## 4. Export
 
-## Bring existing art
+Open the **Export** menu in the player toolbar:
 
-You don't have to start from a blank file. If you already have a Lottie or an
-SVG, drop it into the [playground](https://usepopkorn.dev) with the **Import**
-button and it becomes a Popkorn scene you can read and tweak on the spot.
+- **Lottie (.json):** compiles the scene into standard Bodymovin Lottie JSON
+  ready for `lottie-web`, `lottie-ios`, `lottie-android`, or ThorVG.
+- **MP4 / GIF:** renders frame-accurate video or animated GIF in the browser.
+- **Popkorn player (embed):** downloads `scene.css` and gives you the
+  `<popkorn-player>` embed snippet if you want native interactivity, state
+  machines, or the smaller raw source file directly in your app.
 
-## Where to go next
+## Want to hand-write scenes or embed the player?
 
-- [Format reference](reference.md): every shape, property, and value.
-- [State machines](state-machines.md): interactive, multi-state behavior.
-- [Introduction](introduction.md): the bigger picture, if you skipped it.
+- [Prompting with AI](prompting.md): detailed guide to prompting, iterating,
+  and choosing your export target.
+- [Editing a Lottie with AI](importing.md): full walkthrough for importing,
+  prompting edits, and exporting back to Lottie.
+- [Exporting to Lottie](exporting-to-lottie.md): what compiles cleanly and what
+  warnings mean.
+- [Player API](player-api.md): embedding `<popkorn-player>` on web or React
+  Native.
+- [Format reference](reference.md): hand-authoring the Popkorn language
+  directly.
