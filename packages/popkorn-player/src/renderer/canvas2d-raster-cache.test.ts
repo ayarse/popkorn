@@ -175,6 +175,7 @@ test("LRU evicts by pixel area once the pool passes 4x the main buffer", () => {
     r.cacheComposite!(key, "s", region, () => {
       drawn++;
     });
+  r.beginFrame();
   probe("a");
   expect(drawn).toBe(0); // still cached at the budget — and now the youngest
 
@@ -183,6 +184,74 @@ test("LRU evicts by pixel area once the pool passes 4x the main buffer", () => {
   expect(drawn).toBe(0);
   probe("b");
   expect(drawn).toBe(1);
+});
+
+test("past budget within one frame, a capture draws through instead of evicting this frame's rasters", () => {
+  // Budget 65536 px = four 128x128 rasters, all blitted this frame.
+  const { r, rasters } = newRenderer(128, 128);
+  const region: DeviceRect = { x: 0, y: 0, width: 100, height: 100 };
+  const draw = () => {};
+  for (const key of ["a", "b", "c", "d", "e"]) {
+    r.cacheComposite!(key, "s", region, draw);
+    r.cacheComposite!(key, "s", region, draw);
+  }
+  expect(rasters.length).toBe(4);
+  // Every later frame: the four still hit, the fifth never allocates.
+  for (let f = 0; f < 3; f++) {
+    r.beginFrame();
+    let drawn = 0;
+    for (const key of ["a", "b", "c", "d"])
+      r.cacheComposite!(key, "s", region, () => drawn++);
+    r.cacheComposite!("e", "s", region, () => drawn++);
+    expect(drawn).toBe(1);
+  }
+  expect(rasters.length).toBe(4);
+});
+
+test("a group raster blits with the group's opacity and blend, which stay out of the signature", () => {
+  const { r, log } = newRenderer(200, 200);
+  let drawn = 0;
+  const draw = () => {
+    drawn++;
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: scratch band for the uncached group path
+  (r as any).ensureOffscreen = (_i: number, w: number, h: number) =>
+    recCtx(w, h, "band", log);
+  const alphas: number[] = [];
+  const gcos: string[] = [];
+  // biome-ignore lint/suspicious/noExplicitAny: spying on the private blit
+  const blit = (r as any).blitRaster.bind(r);
+  // biome-ignore lint/suspicious/noExplicitAny: spying on the private blit
+  (r as any).blitRaster = (
+    src: any,
+    reg: any,
+    f: any,
+    a = 1,
+    g = "source-over",
+  ) => {
+    alphas.push(a);
+    gcos.push(g);
+    blit(src, reg, f, a, g);
+  };
+  r.cacheComposite!("g", "s", REGION, draw, 0.2, "multiply"); // through compositeGroup
+  r.cacheComposite!("g", "s", REGION, draw, 0.5, "multiply"); // capture
+  r.cacheComposite!("g", "s", REGION, draw, 0.8, "screen"); // hit
+  expect(drawn).toBe(2);
+  expect(alphas).toEqual([0.2, 0.5, 0.8]);
+  expect(gcos).toEqual(["multiply", "multiply", "screen"]);
+  expect(log.blits.at(-1)?.src).toBe("raster0");
+});
+
+test("a group with a blend outside multiply/screen/plus-lighter is never cached", () => {
+  const { r, rasters, log } = newRenderer(200, 200);
+  // biome-ignore lint/suspicious/noExplicitAny: scratch band for the uncached group path
+  (r as any).ensureOffscreen = (_i: number, w: number, h: number) =>
+    recCtx(w, h, "band", log);
+  let drawn = 0;
+  for (let i = 0; i < 4; i++)
+    r.cacheComposite!("g", "s", REGION, () => drawn++, 0.5, "color-dodge");
+  expect(drawn).toBe(4);
+  expect(rasters.length).toBe(0);
 });
 
 test("resize drops every cached raster (all were captured in the old device space)", () => {

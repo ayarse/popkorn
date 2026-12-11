@@ -117,13 +117,30 @@ any & CacheRenderer {
       drawContent();
       drawMask();
     },
+    compositeGroup(
+      opacity: number,
+      blend: string,
+      drawContent: () => void,
+      region?: DeviceRect,
+    ) {
+      sink.push(`group(${opacity},${blend},${JSON.stringify(region)})`);
+      drawContent();
+      return true;
+    },
     cacheComposite(
       key: string,
       signature: string,
       region: DeviceRect,
       draw: () => void,
+      opacity?: number,
+      blend?: string,
     ) {
       const rk = JSON.stringify(region);
+      // A group raster is its content; the group's own opacity/blend apply at the blit.
+      const blit = () => {
+        if (blend !== undefined)
+          sink.push(`group(${opacity},${blend},${JSON.stringify(region)})`);
+      };
       const hit = store.get(key);
       if (hit && hit.signature === signature && hit.region === rk) {
         r.hits++;
@@ -131,21 +148,26 @@ any & CacheRenderer {
           const fresh = capture(draw);
           expect(fresh).toEqual(hit.cmds);
         }
+        blit();
         for (const c of hit.cmds) sink.push(c);
-        return;
+        return true;
       }
       r.misses++;
       if (admit.get(key) !== signature) {
         admit.set(key, signature);
+        blit();
         draw();
-        return;
+        return true;
       }
       const cmds = capture(draw);
       store.set(key, { signature, region: rk, cmds });
+      blit();
       for (const c of cmds) sink.push(c);
+      return true;
     },
   };
-  if (!cache) delete r.cacheComposite;
+  // biome-ignore lint/suspicious/noExplicitAny: optional members removed per test
+  if (!cache) delete (r as any).cacheComposite;
   return r;
 }
 
@@ -432,4 +454,78 @@ test("gallery: no cached composite ever differs from a freshly drawn one", () =>
   }
   expect(files.length).toBeGreaterThan(0);
   expect(hits).toBeGreaterThan(0);
+});
+
+// Group composites: content-keyed, so the group's own fade re-blits one raster.
+const FADING_GROUP = (extra = "", dot = "") => `
+:root { width: 400px; height: 300px; }
+@keyframes fade { 0% { opacity: 0.2; } 100% { opacity: 0.9; } }
+@keyframes grow { 0% { r: 10px; } 100% { r: 40px; } }
+#g { type: group; animation: fade 2s linear infinite; ${extra}
+  > #a { type: rect; x: 10px; y: 10px; width: 40px; height: 40px; fill: #f97316; stroke: #fde68a; stroke-width: 3px; }
+  > #dot { type: circle; cx: 80px; cy: 80px; r: 20px; fill: #ffcc00; ${dot} } }
+`;
+
+test("group cache: an opacity-only change hits", () => {
+  const r = createCacheRenderer();
+  const loop = new RenderLoop(r);
+  loop.setScene(build(FADING_GROUP()));
+  loop.pause();
+  for (let t = 0; t <= 500; t += 100) loop.seek(t);
+  expect(r.hits).toBe(4);
+  // Each hit blitted at that frame's opacity.
+  expect(r.log.filter((c: string) => c.startsWith("group(")).length).toBe(6);
+});
+
+test("group cache: an animated descendant misses every frame", () => {
+  const r = createCacheRenderer();
+  const loop = new RenderLoop(r);
+  loop.setScene(build(FADING_GROUP("", "animation: grow 2s linear infinite;")));
+  loop.pause();
+  for (let t = 0; t <= 500; t += 100) loop.seek(t);
+  expect(r.hits).toBe(0);
+});
+
+test("group cache: a content change invalidates, a blend change does not", () => {
+  const r = createCacheRenderer();
+  const loop = new RenderLoop(r);
+  const root = build(FADING_GROUP("mix-blend-mode: multiply;"));
+  loop.setScene(root);
+  loop.pause();
+  for (let t = 0; t <= 300; t += 100) loop.seek(t);
+  const before = r.hits;
+  expect(before).toBe(2);
+  const g = root.children[0];
+  g.mixBlendMode = "screen";
+  loop.seek(400);
+  expect(r.hits).toBe(before + 1);
+  expect(r.log.filter((c: string) => c.startsWith("group(")).at(-1)).toContain(
+    "screen",
+  );
+  g.children[1].base.fill = "#00ff00";
+  loop.seek(500);
+  loop.seek(600);
+  expect(r.hits).toBe(before + 1); // admit, then capture: both miss
+  loop.seek(700);
+  expect(r.hits).toBe(before + 2);
+});
+
+test("group cache: hover on a descendant invalidates", () => {
+  const r = createCacheRenderer();
+  const loop = new RenderLoop(r);
+  loop.setScene(build(FADING_GROUP("", "&:hover { fill: #00ff00; }")));
+  loop.setSceneSize(400, 300);
+  loop.pause();
+  for (let t = 0; t <= 300; t += 100) loop.seek(t);
+  const before = r.hits;
+  expect(before).toBeGreaterThan(0);
+  const st = loop.getInputTracker().getState();
+  st.cursor.x = 80;
+  st.cursor.y = 80;
+  // Hover flips on a live tick; drive that step directly so seek stays the clock.
+  // biome-ignore lint/suspicious/noExplicitAny: private live-tick seam
+  (loop as any).interactionManager.update(st, 0, false);
+  loop.seek(400);
+  expect(r.hits).toBe(before);
+  expect(r.log.some((c: string) => c.includes("#00ff00"))).toBe(true);
 });

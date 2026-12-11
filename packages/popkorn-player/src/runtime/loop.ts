@@ -1088,15 +1088,25 @@ export class RenderLoop {
       paintSource,
     );
     if (!region) return true;
-    // NOTE: not raster-cached; hashing the subtree every frame measured costlier than redrawing (opacity usually animates).
-    return this.renderer.compositeGroup!(
-      inheritedAlpha * node.opacity,
-      node.mixBlendMode,
-      () => {
-        this.renderer.setTransform(parentWorld);
-        this.renderNode(node, opts, 1, false, "isolated");
-      },
+    const opacity = inheritedAlpha * node.opacity;
+    const blend = node.mixBlendMode;
+    const draw = () => {
+      this.renderer.setTransform(parentWorld);
+      this.renderNode(node, opts, 1, false, "isolated");
+    };
+    // Content token excludes the node's own opacity/blend, so a fade alone re-blits the raster.
+    const token = this.renderer.cacheComposite
+      ? subtreeToken(node, true)
+      : null;
+    if (token === null)
+      return this.renderer.compositeGroup!(opacity, blend, draw, region);
+    return this.renderer.cacheComposite!(
+      `${this.nodeKey(node)}:group${paintSource ? "S" : ""}${opts.skipMask ? "M" : ""}`,
+      `${token}|${parentWorld.join(",")}|${regionKey(region)}`,
       region,
+      draw,
+      opacity,
+      blend,
     );
   }
 

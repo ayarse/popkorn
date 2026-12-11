@@ -115,8 +115,12 @@ function hashTransform(h: ContentHash, t: Transform): void {
   h.str(t.transformOrigin.y.unit);
 }
 
-/** One node's own state, mirroring what `renderNode` reads before recursing. */
-function hashNodeState(h: ContentHash, node: SceneNode): void {
+/** One node's own state, mirroring what `renderNode` reads before recursing; `isolated` skips the group-blit opacity/blend. */
+function hashNodeState(
+  h: ContentHash,
+  node: SceneNode,
+  isolated: boolean,
+): void {
   h.flag(node.hidden);
   h.flag(node.displayNone);
   // Must mirror renderNode's early return: hashing less than the walk paints is a false hit.
@@ -124,7 +128,7 @@ function hashNodeState(h: ContentHash, node: SceneNode): void {
 
   hashTransform(h, node.transform);
   h.num(node.zIndex);
-  h.num(node.opacity);
+  if (!isolated) h.num(node.opacity);
   h.str(node.fill);
   h.str(node.stroke);
   h.num(node.strokeWidth);
@@ -138,7 +142,7 @@ function hashNodeState(h: ContentHash, node: SceneNode): void {
   h.num(node.strokeMiterLimit);
   h.str(node.fillRule);
   h.str(node.paintOrder);
-  h.str(node.mixBlendMode);
+  if (!isolated) h.str(node.mixBlendMode);
   h.num(node.offsetDistance);
   h.flag(node.offsetRotate.auto);
   h.num(node.offsetRotate.angle);
@@ -152,12 +156,17 @@ function hashNodeState(h: ContentHash, node: SceneNode): void {
 }
 
 /** Paint-order subtree hash, including each mask source (it lives elsewhere but is painted here). */
-function hashSubtree(h: ContentHash, node: SceneNode, depth = 0): void {
+function hashSubtree(
+  h: ContentHash,
+  node: SceneNode,
+  depth = 0,
+  isolated = false,
+): void {
   if (depth > MAX_DEPTH) {
     h.poisoned = true;
     return;
   }
-  hashNodeState(h, node);
+  hashNodeState(h, node, isolated);
   if (node.hidden || node.displayNone) return;
   for (const layer of node.maskLayers) {
     h.str(layer.mode);
@@ -169,9 +178,9 @@ function hashSubtree(h: ContentHash, node: SceneNode, depth = 0): void {
   }
 }
 
-/** Null when it can't be hashed honestly (must not be cached). */
-export function subtreeToken(node: SceneNode): string | null {
+/** Null when it can't be hashed honestly (must not be cached); `isolated` = a group composite's content, whose own opacity/blend land at the blit. */
+export function subtreeToken(node: SceneNode, isolated = false): string | null {
   const h = new ContentHash();
-  hashSubtree(h, node);
+  hashSubtree(h, node, 0, isolated);
   return h.poisoned ? null : h.toString();
 }

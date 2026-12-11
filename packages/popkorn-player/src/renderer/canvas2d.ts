@@ -34,6 +34,8 @@ interface RasterEntry {
   ctx: CanvasRenderingContext2D;
   signature: string;
   region: DeviceRect;
+  // Last frame it was blitted or stored; this frame's entries are never evicted.
+  frame: number;
 }
 
 function entryArea(e: RasterEntry): number {
@@ -70,6 +72,11 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   // A draw during capture lacked final pixels (image/webfont pending): blit but don't store.
   private rasterIncomplete = false;
   private capturing = false;
+  private rasterFrame = 0;
+  // Grid-sized blend scratches keyed by size and slot; see blendInScratch.
+  private blendScratch = new Map<number, CanvasRenderingContext2D | null>();
+  // Area of rasters blitted or stored this frame.
+  private rasterFrameArea = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     super();
@@ -82,6 +89,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   }
 
   beginFrame(): void {
+    this.rasterFrame++;
+    this.rasterFrameArea = 0;
     // Reset to device space BEFORE clearRect, or the letterbox band keeps stale pixels.
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.main.clearRect(0, 0, this.main.canvas.width, this.main.canvas.height);
@@ -91,6 +100,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   endFrame(): void {}
 
   // The CSS keyword is the globalCompositeOperation, except `normal` -> `source-over`.
+  // NOTE: a single-paint node's blend outside CHEAP_BLENDS still hits Firefox's slow path; routing it through blendInScratch needs a per-shape composite.
   setBlendMode(mode: BlendMode): void {
     super.setBlendMode(mode);
     this.ctx.globalCompositeOperation = blendToGCO(mode);
@@ -383,26 +393,35 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     signature: string,
     region: DeviceRect,
     draw: () => void,
-  ): void {
-    if (region.width <= 0 || region.height <= 0) return;
+    opacity = 1,
+    blend?: BlendMode,
+  ): boolean {
+    if (region.width <= 0 || region.height <= 0) return true;
+    const gco = blend === undefined ? "source-over" : blendToGCO(blend);
+    // Retained rasters feeding a slow blend degraded later Firefox canvases in the same page; never cache those.
+    if (blend !== undefined && !CHEAP_BLENDS.has(gco))
+      return this.drawThrough(draw, region, opacity, blend);
     const hit = this.rasters.get(key);
     if (hit && hit.signature === signature) {
       // Re-insert to move it to the young end of the LRU.
       this.rasters.delete(key);
       this.rasters.set(key, hit);
-      this.blitRaster(hit.ctx, region);
-      return;
+      this.touch(hit);
+      this.blitRaster(hit.ctx, region, undefined, opacity, gco);
+      return true;
     }
     // First sighting of this signature: draw through without a buffer.
     if (this.rasterAdmit.get(key) !== signature) {
       this.rasterAdmit.set(key, signature);
-      draw();
-      return;
+      return this.drawThrough(draw, region, opacity, blend);
     }
 
-    // Drop the superseded entry before capturing: the capture may reuse its canvas.
     const w = gridUp(region.width);
     const h = gridUp(region.height);
+    // Rasters already blitted this frame can't be evicted; past budget, draw through rather than thrash.
+    if (this.rasterFrameArea + w * h > this.rasterBudget())
+      return this.drawThrough(draw, region, opacity, blend);
+    // Drop the superseded entry before capturing: the capture may reuse its canvas.
     let buf: CanvasRenderingContext2D | null = null;
     if (hit) {
       this.rasters.delete(key);
@@ -411,10 +430,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
         buf = hit.ctx;
     }
     buf ??= this.newRaster(w, h);
-    if (!buf) {
-      draw();
-      return;
-    }
+    if (!buf) return this.drawThrough(draw, region, opacity, blend);
 
     const outerIncomplete = this.rasterIncomplete;
     const outerCapturing = this.capturing;
@@ -427,12 +443,40 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       this.capturing = outerCapturing;
     }
 
-    this.blitRaster(buf, region);
+    this.blitRaster(buf, region, undefined, opacity, gco);
     const incomplete = this.rasterIncomplete;
     // An enclosing capture inherits incompleteness.
     this.rasterIncomplete = outerIncomplete || incomplete;
-    if (incomplete) return;
-    this.store(key, { ctx: buf, signature, region });
+    if (incomplete) return true;
+    const entry: RasterEntry = { ctx: buf, signature, region, frame: -1 };
+    this.touch(entry);
+    this.store(key, entry);
+    return true;
+  }
+
+  /** Uncached path: a group's own isolated composite, otherwise `draw` straight through. */
+  private drawThrough(
+    draw: () => void,
+    region: DeviceRect,
+    opacity: number,
+    blend: BlendMode | undefined,
+  ): boolean {
+    if (blend !== undefined)
+      return this.compositeGroup(opacity, blend, draw, region);
+    draw();
+    return true;
+  }
+
+  /** Count an entry toward this frame's pinned area once. */
+  private touch(e: RasterEntry): void {
+    if (e.frame === this.rasterFrame) return;
+    e.frame = this.rasterFrame;
+    this.rasterFrameArea += entryArea(e);
+  }
+
+  /** Raster pool budget: 4x the main buffer's pixels. */
+  private rasterBudget(): number {
+    return 4 * Math.max(1, this.main.canvas.width * this.main.canvas.height);
   }
 
   /** Dedicated raster allocation, never the depth-banded scratch pool. */
@@ -440,13 +484,12 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     return createOffscreen(w, h);
   }
 
-  /** Insert and LRU-evict to a budget of 4x the main buffer's pixels. */
+  /** Insert and LRU-evict to the raster budget. */
   private store(key: string, entry: RasterEntry): void {
     this.rasters.delete(key);
     this.rasters.set(key, entry);
     this.rasterArea += entryArea(entry);
-    const budget =
-      4 * Math.max(1, this.main.canvas.width * this.main.canvas.height);
+    const budget = this.rasterBudget();
     for (const [k, e] of this.rasters) {
       if (this.rasterArea <= budget || k === key) break;
       this.rasters.delete(k);
@@ -463,6 +506,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     gco: GlobalCompositeOperation = "source-over",
   ): void {
     const dst = this.ctx;
+    if (!CHEAP_BLENDS.has(gco) && this.blendInScratch(src, r, alpha, gco))
+      return;
     dst.save();
     dst.setTransform(1, 0, 0, 1, 0, 0);
     dst.globalAlpha = alpha;
@@ -480,6 +525,60 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       r.height,
     );
     dst.restore();
+  }
+
+  /** Blend `src` over a copy of the target's backdrop in a scratch, then write the region back (exact 1:1 copies). */
+  // Firefox's software fallback for other blends reads back the whole source canvas and leaves the target slow for later frames.
+  private blendInScratch(
+    src: CanvasRenderingContext2D,
+    r: DeviceRect,
+    alpha: number,
+    gco: GlobalCompositeOperation,
+  ): boolean {
+    const w = gridUp(r.width);
+    const h = gridUp(r.height);
+    const backdrop = this.scratch(w, h, 0);
+    const top = this.scratch(w, h, 1);
+    if (!backdrop || !top) return false;
+    const dst = this.ctx;
+    const dx = r.x - this.originX;
+    const dy = r.y - this.originY;
+    const rw = r.width;
+    const rh = r.height;
+    // Region-sized source, so the slow path never touches a big band buffer.
+    top.clearRect(0, 0, rw, rh);
+    top.drawImage(src.canvas, 0, 0, rw, rh, 0, 0, rw, rh);
+    backdrop.clearRect(0, 0, rw, rh);
+    backdrop.drawImage(dst.canvas, dx, dy, rw, rh, 0, 0, rw, rh);
+    backdrop.globalAlpha = alpha;
+    backdrop.globalCompositeOperation = gco;
+    backdrop.drawImage(top.canvas, 0, 0, rw, rh, 0, 0, rw, rh);
+    backdrop.globalAlpha = 1;
+    backdrop.globalCompositeOperation = "source-over";
+    dst.save();
+    dst.setTransform(1, 0, 0, 1, 0, 0);
+    dst.globalAlpha = 1;
+    dst.globalCompositeOperation = "source-over";
+    dst.clearRect(dx, dy, rw, rh);
+    dst.drawImage(backdrop.canvas, 0, 0, rw, rh, dx, dy, rw, rh);
+    dst.restore();
+    return true;
+  }
+
+  /** Grid-sized scratch for a single blit, pooled by size and slot. */
+  private scratch(
+    w: number,
+    h: number,
+    slot: number,
+  ): CanvasRenderingContext2D | null {
+    const key = (w * 65536 + h) * 2 + slot;
+    let t = this.blendScratch.get(key);
+    if (t === undefined) {
+      if (this.blendScratch.size >= 16) this.blendScratch.clear();
+      t = createOffscreen(w, h);
+      this.blendScratch.set(key, t);
+    }
+    return t;
   }
 
   /** The whole backing buffer, used when a caller supplies no region. */
@@ -600,9 +699,11 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     if (c.height !== height) c.height = height;
     // Drop the buffer pool and cached rasters: both belong to the old device space.
     this.offscreen.length = 0;
+    this.blendScratch.clear();
     this.rasters.clear();
     this.rasterAdmit.clear();
     this.rasterArea = 0;
+    this.rasterFrameArea = 0;
   }
 
   private applyFillAndStroke(bounds: PaintBox): void {
@@ -657,6 +758,14 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     return grad;
   }
 }
+
+// Blends Firefox's accelerated canvas composites without a software fallback.
+const CHEAP_BLENDS = new Set<GlobalCompositeOperation>([
+  "source-over",
+  "multiply",
+  "screen",
+  "lighter",
+]);
 
 /** CSS blend keyword -> globalCompositeOperation (`normal` = source-over, `plus-lighter` = lighter). */
 function blendToGCO(mode: BlendMode): GlobalCompositeOperation {

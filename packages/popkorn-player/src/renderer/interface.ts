@@ -100,12 +100,15 @@ export interface Renderer {
   filtersUseUserSpace?(): boolean;
 
   // Composite raster cache: same key+signature+region blits the stored raster without running `draw`.
+  // With `blend`, `draw` paints group content and the raster blits as compositeGroup(opacity, blend) would; false = declined.
   cacheComposite?(
     key: string,
     signature: string,
     region: DeviceRect,
     draw: () => void,
-  ): void;
+    opacity?: number,
+    blend?: BlendMode,
+  ): boolean;
 
   // Style (called before draw)
   setFill(color: Color | null): void;
