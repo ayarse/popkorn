@@ -584,6 +584,11 @@ export class Converter {
   private clampIp = -Infinity;
   private clampOp = Infinity;
 
+  /** Frame -> seconds floored to the ms, so a rounded boundary never lands past its frame. */
+  frameSec(frame: number): string {
+    return num(Math.floor((frame * 1000) / this.fr) / 1000, 3);
+  }
+
   warnOnce(msg: string) {
     warnOnce(this.warnings, msg);
   }
@@ -1008,9 +1013,9 @@ export class Converter {
       own: Rule = rule,
     ): Rule => {
       if (visFrom != null)
-        own.decls.push(`visible-from: ${num(visFrom / this.fr, 3)}s`);
+        own.decls.push(`visible-from: ${this.frameSec(visFrom)}s`);
       if (visUntil != null)
-        own.decls.push(`visible-until: ${num(visUntil / this.fr, 3)}s`);
+        own.decls.push(`visible-until: ${this.frameSec(visUntil)}s`);
       const filterDecl = this.effectFilterDecl(l);
       if (filterDecl) rule.decls.push(filterDecl);
       if (typeof l.ind === "number") {
@@ -1110,7 +1115,7 @@ export class Converter {
       if (remapDecl) {
         group.decls.push(remapDecl);
       } else {
-        if (st) group.decls.push(`time-offset: ${num(st / this.fr, 3)}s`);
+        if (st) group.decls.push(`time-offset: ${this.frameSec(st)}s`);
         if (typeof l.sr === "number" && l.sr !== 1 && l.sr > 0) {
           group.decls.push(`time-scale: ${num(1 / l.sr, 4)}`);
         }

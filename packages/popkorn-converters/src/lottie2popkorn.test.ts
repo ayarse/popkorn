@@ -1894,3 +1894,36 @@ test("animated skew and rotation sample to lottie-web's matrix at keyframes", ()
     for (let i = 0; i < 6; i++) expect(have[i]).toBeCloseTo(want[i], 4);
   }
 });
+
+test("layer windows and time-offset floor to the ms, never past their frame", () => {
+  const shape = (ind: number, ip: number, op: number) => ({
+    ...stackLayer(ind, `L${ind}`, 0),
+    ip,
+    op,
+  });
+  const css = new Converter().convert({
+    fr: 60,
+    ip: 0,
+    op: 400,
+    w: 100,
+    h: 100,
+    assets: [{ id: "c", layers: [shape(1, 0, 400)] }],
+    layers: [
+      shape(1, 64, 106),
+      {
+        ty: 0,
+        ind: 2,
+        refId: "c",
+        ip: 64,
+        op: 400,
+        st: 64,
+        w: 100,
+        h: 100,
+        ks: {},
+      },
+    ],
+  });
+  expect(css).toContain("visible-from: 1.066s");
+  expect(css).toContain("visible-until: 1.766s");
+  expect(css).toContain("time-offset: 1.066s");
+});

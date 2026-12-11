@@ -150,14 +150,24 @@ function cubicBezier(t: number, bezier: CubicBezier): number {
 
   let x = t;
   for (let i = 0; i < 8; i++) {
-    const xEst = bezierAxis(x, x1, x2);
-    const dx = t - xEst;
-    if (Math.abs(dx) < 1e-6) break;
+    const dx = t - bezierAxis(x, x1, x2);
+    if (Math.abs(dx) < 1e-6) return bezierAxis(x, y1, y2);
     const slope = sampleCurveDerivativeX(x, x1, x2);
     if (Math.abs(slope) < 1e-6) break;
     x += dx / slope;
+    if (x < 0 || x > 1) break;
   }
 
+  // Bisection: Newton overshoots where the x slope flattens (x1 or x2 at 0/1).
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 32; i++) {
+    x = (lo + hi) / 2;
+    const dx = t - bezierAxis(x, x1, x2);
+    if (Math.abs(dx) < 1e-6) break;
+    if (dx > 0) lo = x;
+    else hi = x;
+  }
   return bezierAxis(x, y1, y2);
 }
 

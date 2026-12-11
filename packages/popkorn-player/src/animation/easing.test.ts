@@ -114,3 +114,16 @@ describe("linear() easing (CSS Easing L2)", () => {
     expect(applyEasing(0.25, e)).toBe(0.7);
   });
 });
+
+// x1 = x2 = 1 flattens the x slope at t = 1, where Newton alone diverges.
+test("cubic-bezier stays in range where its x slope vanishes", () => {
+  const e = { type: "cubic-bezier", x1: 1, y1: 0, x2: 1, y2: 1 } as const;
+  let prev = 0;
+  for (let i = 0; i <= 1000; i++) {
+    const y = applyEasing(i / 1000, e);
+    expect(y).toBeGreaterThanOrEqual(prev - 1e-6);
+    expect(y).toBeLessThanOrEqual(1 + 1e-6);
+    prev = y;
+  }
+  expect(applyEasing(0.998, e)).toBeCloseTo(0.95637, 4);
+});
