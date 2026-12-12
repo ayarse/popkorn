@@ -170,6 +170,50 @@ test("sampler: quarter circle within tolerance", () => {
   expect(mid.y).toBeCloseTo(Math.SQRT1_2 * 100, 0);
 });
 
+test("sampler: tangent is continuous along a cubic, exact at the ends, abrupt at corners", () => {
+  const mp = buildMotionPath(parsePath("M 10 10 C 30 10 90 70 90 90"));
+  // Analytic tangent B'(t)/3 of that cubic.
+  const tangent = (t: number) => {
+    const mt = 1 - t;
+    return Math.atan2(
+      mt * mt * 0 + 2 * mt * t * 60 + t * t * 20,
+      mt * mt * 20 + 2 * mt * t * 60 + t * t * 0,
+    );
+  };
+  expect(samplePathAt(mp, 0).angle).toBeCloseTo(0, 9);
+  expect(samplePathAt(mp, 1).angle).toBeCloseTo(Math.PI / 2, 9);
+
+  const N = 4000;
+  let prev = samplePathAt(mp, 0).angle;
+  let maxStep = 0;
+  for (let i = 1; i <= N; i++) {
+    const a = samplePathAt(mp, i / N).angle;
+    maxStep = Math.max(maxStep, Math.abs(a - prev));
+    prev = a;
+  }
+  expect(maxStep).toBeLessThan(0.005); // per-segment angle was ~0.05 rad jumps
+
+  // Mid-segment angles stay within 0.5 deg of the analytic tangent at the matching parameter.
+  for (let k = 0; k < 32; k++) {
+    const d = (mp.cumulative[k] + mp.cumulative[k + 1]) / 2 / mp.length;
+    const err = Math.abs(samplePathAt(mp, d).angle - tangent((k + 0.5) / 32));
+    expect(err).toBeLessThan(0.5 * (Math.PI / 180));
+  }
+
+  const corner = buildMotionPath(parsePath("M 0 0 L 100 0 L 100 100"));
+  expect(samplePathAt(corner, 0.4999).angle).toBeCloseTo(0, 9);
+  expect(samplePathAt(corner, 0.5001).angle).toBeCloseTo(Math.PI / 2, 9);
+
+  // Closed smooth loop: the angle at 0% and 100% agree despite the zero-length Z.
+  const loop = buildMotionPath(
+    parsePath("M 100 0 A 100 100 0 0 1 -100 0 A 100 100 0 0 1 100 0 Z"),
+  );
+  const a0 = samplePathAt(loop, 0).angle;
+  const a1 = samplePathAt(loop, 1).angle;
+  expect(Math.cos(a0 - a1)).toBeCloseTo(1, 9);
+  expect(Number.isNaN(a1)).toBe(false);
+});
+
 // --- (3) offset-distance drives the local matrix -----------------------------
 
 test("offset-distance animates via the registry and moves the local matrix", () => {

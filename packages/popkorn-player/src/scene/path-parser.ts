@@ -483,10 +483,83 @@ export function computePathBounds(commands: PathCommand[]): {
 // NOTE: fixed samples per curve (allocation-free, deterministic); adaptive subdivision would be tighter.
 const LENGTH_SAMPLES = 32;
 
+type TangentSink = (ax: number, ay: number, bx: number, by: number) => void;
+
+// Cubic derivative (over 3) at the previous sample and at t; out of line so the length-only walk stays fast.
+function cubicTangent(
+  out: TangentSink,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x: number,
+  y: number,
+  t: number,
+): void {
+  const s = t - 1 / LENGTH_SAMPLES;
+  const ms = 1 - s;
+  const mt = 1 - t;
+  out(
+    ms * ms * (x1 - x0) + 2 * ms * s * (x2 - x1) + s * s * (x - x2),
+    ms * ms * (y1 - y0) + 2 * ms * s * (y2 - y1) + s * s * (y - y2),
+    mt * mt * (x1 - x0) + 2 * mt * t * (x2 - x1) + t * t * (x - x2),
+    mt * mt * (y1 - y0) + 2 * mt * t * (y2 - y1) + t * t * (y - y2),
+  );
+}
+
+// Quadratic derivative (over 2) at the previous sample and at t.
+function quadTangent(
+  out: TangentSink,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  x: number,
+  y: number,
+  t: number,
+): void {
+  const s = t - 1 / LENGTH_SAMPLES;
+  out(
+    (1 - s) * (x1 - x0) + s * (x - x1),
+    (1 - s) * (y1 - y0) + s * (y - y1),
+    (1 - t) * (x1 - x0) + t * (x - x1),
+    (1 - t) * (y1 - y0) + t * (y - y1),
+  );
+}
+
+// Ellipse derivative at the previous sample and at angle a, signed by the sweep so it follows travel.
+function arcTangent(
+  out: TangentSink,
+  rx: number,
+  ry: number,
+  cosR: number,
+  sinR: number,
+  startAngle: number,
+  endAngle: number,
+  a: number,
+): void {
+  const sweep = endAngle - startAngle;
+  const p = a - sweep / LENGTH_SAMPLES;
+  const ax = -rx * Math.sin(p) * sweep;
+  const ay = ry * Math.cos(p) * sweep;
+  const bx = -rx * Math.sin(a) * sweep;
+  const by = ry * Math.cos(a) * sweep;
+  out(
+    ax * cosR - ay * sinR,
+    ax * sinR + ay * cosR,
+    bx * cosR - by * sinR,
+    bx * sinR + by * cosR,
+  );
+}
+
 // Fixed-step flattener shared by length, hit-test and motion path, driven by the same walk as rendering.
+// `tangent`, when given, gets the curve's tangent at the start (ax, ay) and end (bx, by) of each drawn segment, before its point.
 function flattenPath(
   commands: PathCommand[],
   emit: (x: number, y: number, isMove: boolean) => void,
+  tangent?: TangentSink,
 ): void {
   let currentX = 0;
   let currentY = 0;
@@ -498,6 +571,14 @@ function flattenPath(
     currentX = x;
     currentY = y;
   };
+  const line = (x: number, y: number) => {
+    if (tangent) {
+      const dx = x - currentX;
+      const dy = y - currentY;
+      tangent(dx, dy, dx, dy);
+    }
+    point(x, y);
+  };
 
   applyCommandsToPath(
     {
@@ -506,7 +587,7 @@ function flattenPath(
         currentX = startX = x;
         currentY = startY = y;
       },
-      lineTo: point,
+      lineTo: tangent ? line : point,
       bezierCurveTo(x1, y1, x2, y2, x, y) {
         const x0 = currentX;
         const y0 = currentY;
@@ -517,6 +598,7 @@ function flattenPath(
           const b = 3 * mt * mt * t;
           const c = 3 * mt * t * t;
           const d = t * t * t;
+          if (tangent) cubicTangent(tangent, x0, y0, x1, y1, x2, y2, x, y, t);
           point(
             a * x0 + b * x1 + c * x2 + d * x,
             a * y0 + b * y1 + c * y2 + d * y,
@@ -529,6 +611,7 @@ function flattenPath(
         for (let k = 1; k <= LENGTH_SAMPLES; k++) {
           const t = k / LENGTH_SAMPLES;
           const mt = 1 - t;
+          if (tangent) quadTangent(tangent, x0, y0, x1, y1, x, y, t);
           point(
             mt * mt * x0 + 2 * mt * t * x1 + t * t * x,
             mt * mt * y0 + 2 * mt * t * y1 + t * t * y,
@@ -540,13 +623,15 @@ function flattenPath(
         const sinR = Math.sin(rotation);
         for (let k = 1; k <= LENGTH_SAMPLES; k++) {
           const a = startAngle + ((endAngle - startAngle) * k) / LENGTH_SAMPLES;
+          if (tangent)
+            arcTangent(tangent, rx, ry, cosR, sinR, startAngle, endAngle, a);
           const ex = rx * Math.cos(a);
           const ey = ry * Math.sin(a);
           point(cx + ex * cosR - ey * sinR, cy + ex * sinR + ey * cosR);
         }
       },
       closePath() {
-        point(startX, startY);
+        (tangent ? line : point)(startX, startY);
       },
     },
     commands,
@@ -591,29 +676,60 @@ export interface MotionPath {
   points: { x: number; y: number }[];
   cumulative: number[]; // arc length at each point; cumulative[0] === 0
   length: number;
+  // Tangent angle (radians) at the start/end of segment i -> i+1, unwrapped so end - start is the short turn.
+  startAngles: number[];
+  endAngles: number[];
+}
+
+// Direction of (tx, ty), or of the chord when the curve's derivative vanishes there (coincident control point).
+function tangentAngle(tx: number, ty: number, cx: number, cy: number): number {
+  return Math.abs(tx) + Math.abs(ty) > 1e-12
+    ? Math.atan2(ty, tx)
+    : Math.atan2(cy, cx);
 }
 
 // M jumps add zero length, so samplePathAt snaps across the gap instead of interpolating it.
 export function buildMotionPath(commands: PathCommand[]): MotionPath {
   const points: { x: number; y: number }[] = [];
   const cumulative: number[] = [];
+  const startAngles: number[] = [];
+  const endAngles: number[] = [];
   let total = 0;
-  flattenPath(commands, (x, y, isMove) => {
-    if (points.length > 0 && !isMove) {
-      const last = points[points.length - 1];
-      total += Math.hypot(x - last.x, y - last.y);
-    }
-    points.push({ x, y });
-    cumulative.push(total);
-  });
+  let tax = 0;
+  let tay = 0;
+  let tbx = 0;
+  let tby = 0;
+  flattenPath(
+    commands,
+    (x, y, isMove) => {
+      if (points.length > 0) {
+        const last = points[points.length - 1];
+        const cx = x - last.x;
+        const cy = y - last.y;
+        if (!isMove) total += Math.hypot(cx, cy);
+        const a0 = isMove ? 0 : tangentAngle(tax, tay, cx, cy);
+        const a1 = isMove ? 0 : tangentAngle(tbx, tby, cx, cy);
+        startAngles.push(a0);
+        endAngles.push(a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)));
+      }
+      points.push({ x, y });
+      cumulative.push(total);
+    },
+    (ax, ay, bx, by) => {
+      tax = ax;
+      tay = ay;
+      tbx = bx;
+      tby = by;
+    },
+  );
   if (points.length === 0) {
     points.push({ x: 0, y: 0 });
     cumulative.push(0);
   }
-  return { points, cumulative, length: total };
+  return { points, cumulative, length: total, startAngles, endAngles };
 }
 
-// Angle in radians.
+// Angle in radians: the curve's tangent, interpolated across each flattened segment so it is continuous on smooth curves.
 export function samplePathAt(
   mp: MotionPath,
   distance01: number,
@@ -640,10 +756,14 @@ export function samplePathAt(
   const segLen = cum[i + 1] - cum[i];
   const f = segLen > 0 ? (target - cum[i]) / segLen : 0;
 
+  // Zero-length tail segments (a closing Z on the start point, a trailing M) have no direction: use the last drawn one.
+  let j = i;
+  while (j > 0 && cum[j + 1] - cum[j] === 0) j--;
+  const a0 = mp.startAngles[j];
   return {
     x: a.x + (b.x - a.x) * f,
     y: a.y + (b.y - a.y) * f,
-    angle: Math.atan2(b.y - a.y, b.x - a.x),
+    angle: j === i ? a0 + (mp.endAngles[j] - a0) * f : mp.endAngles[j],
   };
 }
 
