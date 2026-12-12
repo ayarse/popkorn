@@ -379,7 +379,8 @@ async function scan(n, cols, rows) {
   };
   const frames = [];
   for (let i = 0; i < n; i++) {
-    const t = n > 1 ? (i / (n - 1)) * duration : 0;
+    // the frame at exactly `op` is outside Lottie's drawable range, so the last sample is the last whole frame
+    const t = n > 1 ? Math.min((i / (n - 1)) * duration, duration - 1 / anim.frameRate) : 0;
     await seekAll(t, true);
     await nextFrame();
     const lc = lotCanvas();
