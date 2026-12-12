@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { wrapTime } from "./loop.js";
-import { computeViewport, deviceToScene } from "./viewport.js";
+import { capBackingDpr, computeViewport, deviceToScene } from "./viewport.js";
 
 // Scene 800×600 fitted into a 400×300 CSS element at dpr 2 => device 800×600,
 // so contain/cover/fill all map exactly (same aspect). Use a mismatched aspect
@@ -83,4 +83,18 @@ test("wrapTime: within the first pass is untouched", () => {
 
 test("wrapTime: no-op when duration is 0", () => {
   expect(wrapTime(2500, 0)).toBe(2500);
+});
+
+test("capBackingDpr: ordinary sizes keep dpr; zoomed surfaces shrink uniformly under the caps", () => {
+  expect(capBackingDpr(800, 600, 2)).toBe(2);
+  expect(capBackingDpr(2560, 1440, 1.5)).toBe(1.5);
+  // 800×600 at 16x CSS zoom on a 2x display: 25600×19200 requested.
+  const dpr = capBackingDpr(12800, 9600, 2);
+  const bw = Math.round(12800 * dpr);
+  const bh = Math.round(9600 * dpr);
+  expect(bw).toBeLessThanOrEqual(8192);
+  expect(bw * bh).toBeLessThanOrEqual(16_777_216);
+  expect(bw / bh).toBeCloseTo(12800 / 9600, 3);
+  // A long thin strip hits the side cap before the area cap.
+  expect(Math.round(20000 * capBackingDpr(20000, 10, 1))).toBe(8192);
 });

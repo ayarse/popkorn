@@ -15,6 +15,7 @@ import {
   isNumberValue,
   isStringValue,
   isVariableRefValue,
+  toCanonical,
 } from "@popkorn/parser";
 import { planCalcBatches, runCalcLane } from "./calc-batch.js";
 import { type CompiledCalc, compileCalc, runCalc } from "./calc-compile.js";
@@ -195,7 +196,7 @@ export class VariableResolver {
     // Hot path: skip boxing the calc result into a Value.
     if (isCalcValue(value)) {
       const n = this.runCalcValue(value);
-      return n ? n.value : 0;
+      return n ? toCanonical(n.value, n.unit) : 0;
     }
     const resolved = this.resolveValue(value);
 
@@ -203,7 +204,7 @@ export class VariableResolver {
       return resolved.value;
     }
     if (isLengthValue(resolved)) {
-      return resolved.value;
+      return toCanonical(resolved.value, resolved.unit);
     }
     // Booleans (host/trigger vars) coerce to 1/0 in a numeric binding.
     if (isKeywordValue(resolved)) {

@@ -103,6 +103,8 @@ export function parsePaint(
   return null;
 }
 
+const ANGLE_UNITS: readonly string[] = ["deg", "rad", "grad", "turn"];
+
 // Flattened gradient args → GradientData; null without color stops.
 function parseGradient(func: FunctionValue): GradientData | null {
   // `repeating-<kind>()` tiles the stop run; otherwise the kind carries through.
@@ -114,7 +116,7 @@ function parseGradient(func: FunctionValue): GradientData | null {
   let i = 0;
 
   const num = (v?: Value): number | null =>
-    v && (isLengthValue(v) || isNumberValue(v)) ? v.value : null;
+    v && (isLengthValue(v) || isNumberValue(v)) ? getNumericValue(v) : null;
 
   // `in <space> [<method> hue]`, either side of the direction.
   // NOTE: only oklab/oklch are realized; other spaces degrade to sRGB.
@@ -157,9 +159,9 @@ function parseGradient(func: FunctionValue): GradientData | null {
     i === 0 &&
     args.length > 0 &&
     isLengthValue(args[0]) &&
-    args[0].unit === "deg"
+    ANGLE_UNITS.includes(args[0].unit)
   ) {
-    angle = args[0].value;
+    angle = getNumericValue(args[0]);
     i = 1;
   }
   eatInterpolation();
@@ -233,8 +235,13 @@ function parseGradient(func: FunctionValue): GradientData | null {
     if (next && isLengthValue(next) && next.unit === "%") {
       offset = next.value / 100;
       i++;
-    } else if (isConic && next && isLengthValue(next) && next.unit === "deg") {
-      offset = next.value / 360;
+    } else if (
+      isConic &&
+      next &&
+      isLengthValue(next) &&
+      ANGLE_UNITS.includes(next.unit)
+    ) {
+      offset = getNumericValue(next) / 360;
       i++;
     }
     stops.push({ color, offset: offset ?? -1 });
@@ -395,7 +402,6 @@ export function parseFilter(value: Value): FilterOp[] | null {
     ) {
       ops.push({ type: v.name, amount: frac(v.args[0], 1) });
     } else if (v.name === "hue-rotate") {
-      // NOTE: angle read in degrees; turn/rad units aren't unwound here.
       ops.push({
         type: "hue-rotate",
         amount: v.args[0] ? getNumericValue(v.args[0]) : 0,

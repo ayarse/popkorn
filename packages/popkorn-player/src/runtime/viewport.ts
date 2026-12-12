@@ -18,6 +18,27 @@ export const IDENTITY_VIEWPORT: Viewport = {
   offsetY: 0,
 };
 
+// NOTE: iOS Safari's 16,777,216 px canvas area is the binding ceiling; desktop browsers allow far more.
+const MAX_BACKING_SIDE = 8192;
+const MAX_BACKING_AREA = 16_000_000;
+
+/** `dpr` lowered just enough that the elemW×elemH backing store stays within canvas limits. */
+export function capBackingDpr(
+  elemW: number,
+  elemH: number,
+  dpr: number,
+): number {
+  const w = elemW * dpr;
+  const h = elemH * dpr;
+  const k = Math.min(
+    1,
+    MAX_BACKING_SIDE / w,
+    MAX_BACKING_SIDE / h,
+    Math.sqrt(MAX_BACKING_AREA / (w * h)),
+  );
+  return k < 1 ? dpr * k : dpr;
+}
+
 /** Pure; a 0-size scene falls back to a 1:1 dpr mapping. */
 export function computeViewport(
   sceneW: number,

@@ -44,6 +44,7 @@ export {
   isVariableRefValue,
   mapValue,
   someValue,
+  toCanonical,
 } from "./ast.js";
 export type { Diagnostic, Severity } from "./diagnostics.js";
 export { offsetToLineCol } from "./diagnostics.js";

@@ -4,6 +4,7 @@ import { SVGRenderer } from "./renderer/svg.js";
 import { type ClickDetail, RenderLoop } from "./runtime/loop.js";
 import { type TimelineTrack, timelineTracks } from "./runtime/timeline.js";
 import {
+  capBackingDpr,
   computeViewport,
   type FitMode,
   viewportMatrix,
@@ -650,7 +651,10 @@ export class PopkornPlayer extends HTMLElementBase {
     const rect = surface.getBoundingClientRect();
     const elemW = rect.width || this.sceneWidth;
     const elemH = rect.height || this.sceneHeight;
-    const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+    const rawDpr =
+      (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+    // A bitmap has a size ceiling (CSS-zoomed ancestors inflate rect); SVG doesn't.
+    const dpr = this.useSvg ? rawDpr : capBackingDpr(elemW, elemH, rawDpr);
 
     const bw = Math.max(1, Math.round(elemW * dpr));
     const bh = Math.max(1, Math.round(elemH * dpr));

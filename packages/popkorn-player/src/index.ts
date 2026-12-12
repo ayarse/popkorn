@@ -8,6 +8,7 @@ export type {
 } from "@popkorn/parser";
 export { parse } from "@popkorn/parser";
 export { applyEasing } from "./animation/easing.js";
+export { getPropHandler } from "./animation/registry.js";
 export {
   AnimationScheduler,
   computeSceneDuration,

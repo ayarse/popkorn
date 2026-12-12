@@ -519,6 +519,20 @@ function toRadians(n: CalcNumeric): number {
 
 const radToDeg = (r: number): number => (r * 180) / Math.PI;
 
+/** A unit-carrying number in the units the scene consumes: angles become degrees. */
+export function toCanonical(value: number, unit: string): number {
+  switch (unit) {
+    case "rad":
+      return radToDeg(value);
+    case "grad":
+      return value * 0.9;
+    case "turn":
+      return value * 360;
+    default:
+      return value;
+  }
+}
+
 // Writes into `out` (the per-frame VM's scratch) when given, else allocates.
 function setNumeric(
   out: CalcNumeric | undefined,
@@ -657,7 +671,7 @@ export function evalCalcStatic(value: CalcValue): Value | null {
 // Value extractors
 export function getNumericValue(value: Value): number {
   if (value.type === "number") return value.value;
-  if (value.type === "length") return value.value;
+  if (value.type === "length") return toCanonical(value.value, value.unit);
   if (value.type === "calc") {
     const folded = evalCalcStatic(value);
     return folded ? getNumericValue(folded) : 0;

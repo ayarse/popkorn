@@ -1309,3 +1309,22 @@ test("mask-composite: three layers fold top-first; the Lottie add/subtract/inter
         ).toBeCloseTo(m1 * (1 - m2) * m3, 6);
       }
 });
+
+test("angle units (deg/rad/grad/turn) resolve to degrees: static, @keyframes and var()", () => {
+  const ast = parse(`:root { --a: 0.25turn; }
+    @keyframes spin { from { transform: rotate(0turn); } to { transform: rotate(1turn); } }
+    #s { type: rect; width: 1; height: 1; transform: rotate(0.5turn) skewX(100grad); }
+    #k { type: rect; width: 1; height: 1; animation: spin 1s linear; }
+    #v { type: rect; width: 1; height: 1; transform: rotate(var(--a)); offset-rotate: 3.141592653589793rad; }`);
+  const loop = new RenderLoop(createRecordingRenderer());
+  loop.getVariableResolver().setVariables(ast.variables);
+  const scene = buildSceneGraph(ast);
+  loop.setScene(scene);
+  loop.seek(500);
+  const [s, k, v] = scene.children;
+  expect(s.transform.rotate).toBeCloseTo(180);
+  expect(s.transform.skewX).toBeCloseTo(90);
+  expect(k.transform.rotate).toBeCloseTo(180);
+  expect(v.transform.rotate).toBeCloseTo(90);
+  expect(v.offsetRotate.angle).toBeCloseTo(180);
+});
