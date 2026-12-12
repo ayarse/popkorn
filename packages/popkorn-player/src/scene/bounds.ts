@@ -22,7 +22,7 @@ const ANTIALIAS_SLOP = 2;
 // Glyph ink (descenders, overshoot, bearings) exceeds the advance/em box; pad by a fraction of font size.
 const TEXT_INK_SLOP = 0.25;
 
-interface Box {
+export interface Box {
   minX: number;
   minY: number;
   maxX: number;
@@ -114,7 +114,7 @@ function filterBleed(ops: FilterOp[]): {
   return { l, t, r, b };
 }
 
-function transformBox(box: Box, m: Matrix3x3): Box {
+export function transformBox(box: Box, m: Matrix3x3): Box {
   // Refit an AABB around all four corners (rotation/skew).
   const xs = [box.minX, box.maxX, box.maxX, box.minX];
   const ys = [box.minY, box.minY, box.maxY, box.maxY];
@@ -132,7 +132,7 @@ function transformBox(box: Box, m: Matrix3x3): Box {
   return { minX, minY, maxX, maxY };
 }
 
-function union(a: Box | null, b: Box | null): Box | null {
+export function union(a: Box | null, b: Box | null): Box | null {
   if (!a) return b;
   if (!b) return a;
   return {

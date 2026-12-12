@@ -39,6 +39,7 @@ point the `src` attribute at a file to fetch.
 | `controls`   | boolean | Show the built-in play/pause/scrub bar.              |
 | `autoplay`   | boolean | Whether playback auto-starts (default true; set `autoplay="false"` to opt out). |
 | `fit`        | string  | How the scene fits the host: `contain` (default), `cover`, `fill`, or `none`. |
+| `interactive` | boolean | Whether the pointer drives the scene (default true; set `interactive="false"` to suspend `:hover`, `:active`, machine pointer input and cursor changes). |
 
 ### Properties
 
@@ -53,6 +54,7 @@ point the `src` attribute at a file to fetch.
 | `controls`    | boolean         | Get/set whether the controls bar is shown.              |
 | `autoplay`    | boolean         | Get/set whether playback auto-starts.                   |
 | `fit`         | string          | Get/set the fit mode.                                   |
+| `interactive` | boolean         | Get/set whether the pointer drives the scene.           |
 | `currentTime` | number (read-only) | Current timeline position in milliseconds.          |
 | `duration`    | number (read-only) | Scene duration in milliseconds: `:root { duration }` if set, else the latest animation end. `Infinity` for an unbounded scene (one driven by a `@machine`, or built entirely from infinite loops with no `:root { duration }`). |
 | `paused`      | boolean (read-only) | Whether the timeline is currently frozen.           |
@@ -71,6 +73,10 @@ point the `src` attribute at a file to fetch.
 | `getVariable(name)`          | Read an author-declared `--variable`'s current value.           |
 | `fire(name)`                 | Fire a trigger variable or a machine event into the scene.      |
 | `getTimelineTracks()`        | A serializable snapshot of every animated node's timing and keyframes, for building an external timeline UI. |
+| `getNodeQuad(ref)`           | The node's four corners (top-left, top-right, bottom-right, bottom-left of its own box) in viewport client px, at the current frame, or `null`. `ref` is a node key or an id. |
+| `pointToNodeParent(ref, clientX, clientY)` | A client point converted into the node's parent space, where its `translate` is expressed, or `null`. |
+| `getNodeKey(id)`             | The node key of the first node with that id, or `null`. |
+| `hitTestAt(clientX, clientY)` | The topmost shape under a client point as `{ id, key, selector, path }`, or `null`. |
 
 ### Events
 
@@ -110,6 +116,49 @@ Marking the group `cursor: pointer` retargets `detail.id` to the group itself,
 so you can match `id` directly and `path` is only needed when the group isn't
 marked. This one listener covers every click case, so there is no separate
 per-shape click helper to learn.
+
+### Editing hooks
+
+`getNodeQuad`, `pointToNodeParent`, `getNodeKey` and `hitTestAt` let a host draw
+a selection box over a scene element and drag it, with all transform math left
+to the player. Points go in and come out in viewport client px, the space of
+`getBoundingClientRect()` and pointer `clientX`/`clientY`. They account for the
+fit mode, the device pixel ratio, the controls bar, every scene transform, and a
+CSS scale or translate on an ancestor of the player (pan and zoom). A rotated or
+skewed ancestor is not supported.
+
+Each takes a `ref`: a node key or an id. Ids are not unique: two `.class` rules,
+or the same nested `#id` under different parents, build nodes with the same id,
+and an id ref picks the first in source order. A key names exactly one node.
+It is `@` followed by the child-index path from the root (`@` is the root, `@0`
+its first child, `@0.2` that child's third child). `hitTestAt` returns one and
+`getNodeKey(id)` gives the key of an id's first match. A key is only valid until
+the scene is rebuilt with a different structure, so look it up again after a
+source change that adds, removes or reorders elements.
+
+`getNodeQuad(ref)` returns corners rather than a rectangle, so a rotated element
+gets a rotated box. The box is the shape's own geometry (no stroke or filter
+spread); a group's box is the union of its visible descendants in the group's
+own space. It is `null` for an unknown ref, a hidden element, or one with no
+geometry.
+
+`pointToNodeParent` turns a pointer drag into a translate delta: convert the
+start and current pointer positions and subtract. Under an `offset-path` the
+translate sits inside the path's frame, so the delta is not exact there.
+
+`hitTestAt` returns `{ id, key, selector, path }` for the shape actually under
+the point, not the interactive ancestor `popkorn:click` reports, and skips
+`pointer-events: none` subtrees and anything outside the clipped artboard. It
+works with `interactive="false"`, which an editor sets so a click selects rather
+than triggers. `popkorn:click` still fires while interaction is suspended.
+
+```js
+player.interactive = false;
+player.addEventListener("pointerdown", (e) => {
+  const hit = player.hitTestAt(e.clientX, e.clientY);
+  if (hit) drawBox(player.getNodeQuad(hit.key));
+});
+```
 
 For interactive scenes, the player also dispatches `popkorn:statechange` and
 `popkorn:machine-event` (see [State machines](state-machines.md)).

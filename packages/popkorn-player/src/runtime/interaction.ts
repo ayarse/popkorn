@@ -454,6 +454,14 @@ export class InteractionManager {
     return block ?? [];
   }
 
+  /** Drop hover and active back to normal (pointer input suspended). */
+  release(now: number = performance.now()): void {
+    if (this.hoveredNode) this.setNodeState(this.hoveredNode, "normal", now);
+    if (this.activeNode) this.setNodeState(this.activeNode, "normal", now);
+    this.hoveredNode = null;
+    this.activeNode = null;
+  }
+
   getHoveredNode(): SceneNode | null {
     return this.hoveredNode;
   }

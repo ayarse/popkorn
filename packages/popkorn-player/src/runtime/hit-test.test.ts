@@ -7,7 +7,7 @@ import type { Matrix3x3 } from "../scene/matrix.js";
 import { createSceneNode, snapshotNode } from "../scene/node.js";
 import { parsePath } from "../scene/path-parser.js";
 import type { FillRule, MaskMode, SceneNode } from "../scene/types.js";
-import { hitTest, hitTestClick } from "./hit-test.js";
+import { hitTest, hitTestClick, hitTestShape } from "./hit-test.js";
 import { type ClickDetail, RenderLoop } from "./loop.js";
 
 // These tests are DOM-free ON PURPOSE: they run headless where `Path2D` is
@@ -165,6 +165,92 @@ test("hitTestClick: credits the nearest interactive ancestor (cursor:pointer gro
   // Topmost shape is #leaf, but the click credits the cursor:pointer group.
   expect(hit?.node.id).toBe("btn");
   expect(hit?.path).toEqual(["root", "btn"]);
+});
+
+test("hitTestShape: returns the clicked leaf, not the interactive ancestor", () => {
+  const root = buildSceneGraph(
+    parse(`
+      :root { width: 200px; height: 200px; }
+      #btn {
+        type: group;
+        cursor: pointer;
+        > #leaf { type: circle; cx: 100px; cy: 100px; r: 30px; fill: #f00; }
+      }
+    `),
+  );
+  const hit = hitTestShape(root, { x: 100, y: 100 });
+  expect(hit?.node.id).toBe("leaf");
+  expect(hit?.path).toEqual(["root", "btn", "leaf"]);
+  expect(hitTestClick(root, { x: 100, y: 100 })?.node.id).toBe("btn");
+  expect(hitTestShape(root, { x: 5, y: 5 })).toBeNull();
+
+  // The loop wrapper adds the selector and the artboard clip gate.
+  const loop = new RenderLoop(noopRenderer());
+  loop.setScene(root);
+  loop.setSceneSize(200, 200);
+  expect(loop.hitTestShapeAt({ x: 100, y: 100 })?.selector).toBe("#leaf");
+  expect(loop.hitTestShapeAt({ x: 100, y: 100 })?.key).toBe("@0.0");
+  root.children[0].children[0].shapeData = {
+    type: "circle",
+    cx: 250,
+    cy: 100,
+    r: 30,
+  };
+  expect(loop.hitTestShapeAt({ x: 250, y: 100 })).toBeNull();
+});
+
+test("interactive off: hover overrides release, click and uncredited hit stay live", () => {
+  const g = globalThis as unknown as {
+    requestAnimationFrame?: (cb: (t: number) => void) => number;
+    cancelAnimationFrame?: (id: number) => void;
+  };
+  const prevRaf = g.requestAnimationFrame;
+  const prevCancel = g.cancelAnimationFrame;
+  const q: ((t: number) => void)[] = [];
+  g.requestAnimationFrame = (cb) => q.push(cb);
+  g.cancelAnimationFrame = () => {};
+  try {
+    const root = buildSceneGraph(
+      parse(`
+        :root { width: 200px; height: 200px; }
+        #box {
+          type: rect; x: 50px; y: 50px; width: 100px; height: 100px; fill: #ffffff;
+          &:hover { fill: #ff0000; }
+        }
+      `),
+    );
+    const loop = new RenderLoop(noopRenderer());
+    loop.setScene(root);
+    loop.setSceneSize(200, 200);
+    let clicks = 0;
+    loop.setClickCallback(() => {
+      clicks++;
+    });
+    const box = root.children[0];
+    const cursor = loop.getInputTracker().getState().cursor;
+    cursor.x = 100;
+    cursor.y = 100;
+    loop.start();
+    expect(box.fill).toBe("#ff0000");
+
+    loop.setInteractive(false);
+    q.shift()?.(16);
+    expect(box.fill).toBe("#ffffff");
+    expect(box.interactionState).toBe("normal");
+    // popkorn:click and the uncredited hit stay live.
+    cursor.pressed = true;
+    q.shift()?.(32);
+    expect(clicks).toBe(1);
+    expect(loop.hitTestShapeAt({ x: 100, y: 100 })?.id).toBe("box");
+
+    loop.setInteractive(true);
+    q.shift()?.(48);
+    expect(box.fill).toBe("#ff0000");
+    loop.stop();
+  } finally {
+    g.requestAnimationFrame = prevRaf;
+    g.cancelAnimationFrame = prevCancel;
+  }
 });
 
 // --- Click-edge event synthesis for a machine-less scene --------------------

@@ -39,6 +39,7 @@ import {
   resetNodeToBase,
 } from "../scene/node.js";
 import { polystarCommands } from "../scene/polystar.js";
+import { nodeKey } from "../scene/quad.js";
 import { applyTextTransform } from "../scene/shape-bounds.js";
 import {
   computeLocalMatrix,
@@ -57,7 +58,7 @@ import type {
   SceneNode,
 } from "../scene/types.js";
 import { subtreeToken } from "./content-hash.js";
-import { hitTestClick } from "./hit-test.js";
+import { hitTestClick, hitTestShape, type Point } from "./hit-test.js";
 import { InputTracker, inputPathOf } from "./inputs.js";
 import {
   applyStateStyles,
@@ -98,6 +99,8 @@ type GroupPass = "auto" | "inline" | "isolated";
 const MASK_CONTENT: RenderOpts = { paintSource: true, skipMask: true };
 const MASK_SOURCE: RenderOpts = { paintSource: true };
 
+const NO_POINTER_EVENTS: PointerTriggerEvent[] = [];
+
 /** A filtered node's per-frame composite plan, keyed by the transform/flags it was derived under. */
 interface FilterPlan {
   key: string;
@@ -137,6 +140,8 @@ export class RenderLoop {
   // Click target at the last pointerdown edge, matched on release to synthesize `popkorn:click`.
   private downClick: ReturnType<typeof hitTestClick> = null;
   private clickCallback: ((detail: ClickDetail) => void) | null = null;
+  // False suspends :hover/:active and machine pointer events; edge state still tracks.
+  private interactive = true;
   // Root transform (scene → device px); identity = no fit.
   private viewport: Matrix3x3 = IDENTITY_MATRIX;
   // Warn once when a `filter` can't be applied by the renderer; then draw unfiltered.
@@ -221,6 +226,26 @@ export class RenderLoop {
   /** Fires on press+release over the same node; machine-less scenes too. */
   setClickCallback(cb: ((detail: ClickDetail) => void) | null): void {
     this.clickCallback = cb;
+  }
+
+  /** Toggle pointer-driven scene behaviour; the timeline and `hitTestShapeAt` are unaffected. */
+  setInteractive(enabled: boolean): void {
+    this.interactive = enabled;
+  }
+
+  /** Topmost shape at a scene point, uncredited; the artboard clip gates it like pointer input. */
+  hitTestShapeAt(point: Point): (ClickDetail & { key: string }) | null {
+    if (!this.sceneRoot || this.clippedOut(point.x, point.y)) return null;
+    const hit = hitTestShape(this.sceneRoot, point);
+    if (!hit) return null;
+    return {
+      id: hit.node.id,
+      key: nodeKey(hit.node),
+      selector: nodeLabel(hit.node),
+      path: hit.path,
+      x: point.x,
+      y: point.y,
+    };
   }
 
   /** Enqueue an external `on event(name)` occurrence for the next live frame. */
@@ -337,7 +362,9 @@ export class RenderLoop {
     // `timestamp` anchors any transition a hover/active flip starts.
     const st = this.inputTracker.getState();
     this.pointerClippedOut = this.clippedOut(st.cursor.x, st.cursor.y);
-    this.interactionManager.update(st, timestamp, this.pointerClippedOut);
+    if (this.interactive)
+      this.interactionManager.update(st, timestamp, this.pointerClippedOut);
+    else this.interactionManager.release(timestamp);
 
     // `live` gates machine evaluation and trigger reset so seek()/redraw() stay pure.
     this.drawFrame(timestamp, true);
@@ -383,7 +410,8 @@ export class RenderLoop {
         if (this.machineRunner.hasMachines()) {
           const outputs = this.machineRunner.evaluate(t, {
             variableResolver: this.variableResolver,
-            pointerEvents: events,
+            // Suspended: edge state still tracks (hover is released), machines just see none.
+            pointerEvents: this.interactive ? events : NO_POINTER_EVENTS,
           });
           if (this.machineEventCallback)
             for (const o of outputs) this.machineEventCallback(o);

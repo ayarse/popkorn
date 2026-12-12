@@ -49,6 +49,12 @@ export function hitTestClick(root: SceneNode, point: Point): ClickHit | null {
   return { node: target, path: ancestorPath(target) };
 }
 
+/** Topmost shape under the point, never credited to an ancestor (editor selection). */
+export function hitTestShape(root: SceneNode, point: Point): ClickHit | null {
+  const shape = walk(root, point).shape;
+  return shape ? { node: shape, path: ancestorPath(shape) } : null;
+}
+
 function walk(root: SceneNode, point: Point): Found {
   const found: Found = { shape: null, shapeCredit: null, credited: null };
   hitTestNode(root, point, IDENTITY_MATRIX, null, found);

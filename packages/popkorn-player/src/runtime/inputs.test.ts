@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { scrollProgress } from "./inputs.js";
+import { InputTracker, scrollProgress } from "./inputs.js";
+import { computeViewport } from "./viewport.js";
 
 // scroll.progress = scrollY / max(1, scrollHeight - innerHeight)
 
@@ -14,4 +15,36 @@ test("scrollProgress stays 0 when content is shorter than the viewport", () => {
   // Zero/negative range must not divide by zero -> NaN/Infinity.
   expect(scrollProgress(0, 500, 800)).toBe(0);
   expect(Number.isFinite(scrollProgress(0, 800, 800))).toBe(true);
+});
+
+test("client↔scene mapping follows the on-screen rect, so CSS zoom on an ancestor holds", () => {
+  const g = globalThis as { window?: unknown };
+  const prevWindow = g.window;
+  g.window = { addEventListener() {}, removeEventListener() {} };
+  try {
+    // Layout 200x100 CSS px at dpr 2 → 400x200 backing; an ancestor scale(2) shows it at 400x200 client px.
+    let rect = { left: 10, top: 20, width: 400, height: 200 };
+    const surface = {
+      addEventListener() {},
+      removeEventListener() {},
+      getBoundingClientRect: () => rect,
+    };
+    const t = new InputTracker();
+    t.attach(surface as unknown as HTMLCanvasElement);
+    // Scene 100x50 contained in 400x200 device px: scale 4.
+    t.setViewport(computeViewport(100, 50, 200, 100, 2, "contain"), 400, 200);
+    const s = t.clientToScene(10 + 200, 20 + 100)!;
+    expect(s.x).toBeCloseTo(50, 6);
+    expect(s.y).toBeCloseTo(25, 6);
+    const c = t.sceneToClient(50, 25)!;
+    expect(c.x).toBeCloseTo(210, 6);
+    expect(c.y).toBeCloseTo(120, 6);
+    // Unzoomed (rect = layout size) the same scene point lands half as far in.
+    rect = { left: 10, top: 20, width: 200, height: 100 };
+    expect(t.sceneToClient(50, 25)!.x).toBeCloseTo(110, 6);
+    expect(t.clientToScene(110, 70)!.y).toBeCloseTo(25, 6);
+    t.detach();
+  } finally {
+    g.window = prevWindow;
+  }
 });

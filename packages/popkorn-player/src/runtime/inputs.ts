@@ -3,6 +3,8 @@
 import { isFunctionValue, isKeywordValue, type Value } from "@popkorn/parser";
 import { deviceToScene, IDENTITY_VIEWPORT, type Viewport } from "./viewport.js";
 
+type Point = { x: number; y: number };
+
 export interface InputState {
   cursor: {
     x: number;
@@ -30,7 +32,9 @@ export class InputTracker {
   private canvas: HTMLCanvasElement | null = null;
   // Device px → scene coords, so hit-testing and input(cursor.*) survive fit/DPR.
   private viewport: Viewport = IDENTITY_VIEWPORT;
-  private dpr: number = 1;
+  // Backing-buffer size; over the on-screen rect it gives client→device px, CSS zoom included.
+  private deviceWidth = 0;
+  private deviceHeight = 0;
 
   attach(canvas: HTMLCanvasElement): void {
     this.canvas = canvas;
@@ -54,22 +58,55 @@ export class InputTracker {
     return this.state;
   }
 
-  setViewport(viewport: Viewport, dpr: number): void {
+  setViewport(
+    viewport: Viewport,
+    deviceWidth: number,
+    deviceHeight: number,
+  ): void {
     this.viewport = viewport;
-    this.dpr = dpr;
+    this.deviceWidth = deviceWidth;
+    this.deviceHeight = deviceHeight;
   }
 
   update(time: number): void {
     this.state.time = time;
   }
 
-  private handleMouseMove = (e: MouseEvent): void => {
-    if (!this.canvas) return;
+  /** Viewport client px → scene coords; null when detached or not laid out. */
+  // NOTE: the surface rect is an AABB, so a rotated/skewed ancestor transform maps wrongly; only scale/translate hold.
+  clientToScene(clientX: number, clientY: number): Point | null {
+    if (!this.canvas) return null;
     const rect = this.canvas.getBoundingClientRect();
-    // CSS px → device px (×dpr) → scene (inverse viewport).
-    const deviceX = (e.clientX - rect.left) * this.dpr;
-    const deviceY = (e.clientY - rect.top) * this.dpr;
-    const scene = deviceToScene(this.viewport, deviceX, deviceY);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    // Client px → device px (backing / on-screen size per axis; 1:1 before the first size) → scene.
+    return deviceToScene(
+      this.viewport,
+      ((clientX - rect.left) * (this.deviceWidth || rect.width)) / rect.width,
+      ((clientY - rect.top) * (this.deviceHeight || rect.height)) / rect.height,
+    );
+  }
+
+  /** Scene coords → viewport client px; inverse of `clientToScene`. */
+  sceneToClient(x: number, y: number): Point | null {
+    if (!this.canvas) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const vp = this.viewport;
+    return {
+      x:
+        rect.left +
+        ((vp.offsetX + x * vp.scaleX) * rect.width) /
+          (this.deviceWidth || rect.width),
+      y:
+        rect.top +
+        ((vp.offsetY + y * vp.scaleY) * rect.height) /
+          (this.deviceHeight || rect.height),
+    };
+  }
+
+  private handleMouseMove = (e: MouseEvent): void => {
+    const scene = this.clientToScene(e.clientX, e.clientY);
+    if (!scene) return;
     this.state.cursor.x = scene.x;
     this.state.cursor.y = scene.y;
   };

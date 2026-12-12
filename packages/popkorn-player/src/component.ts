@@ -9,6 +9,14 @@ import {
   viewportMatrix,
 } from "./runtime/viewport.js";
 import { buildSceneGraph } from "./scene/builder.js";
+import {
+  findNodeById,
+  nodeKey,
+  nodeQuad,
+  type Quad,
+  resolveNodeRef,
+  sceneToNodeParent,
+} from "./scene/quad.js";
 
 // Inert stub base class when there's no DOM (RN, bun tests) so the barrel import stays headless-safe.
 const HTMLElementBase: typeof HTMLElement =
@@ -57,6 +65,7 @@ export class PopkornPlayer extends HTMLElementBase {
       "fit",
       "autoplay",
       "renderer",
+      "interactive",
     ];
   }
 
@@ -225,6 +234,9 @@ export class PopkornPlayer extends HTMLElementBase {
       case "fit":
         this.syncSize();
         break;
+      case "interactive":
+        this.renderLoop?.setInteractive(this.interactive);
+        break;
       case "renderer": {
         // Backend swap re-inits, restoring timeline position and play state.
         if (!this.renderLoop) break; // not initialized yet; init will read it
@@ -347,6 +359,15 @@ export class PopkornPlayer extends HTMLElementBase {
     this.setAttribute("fit", value);
   }
 
+  /** Default TRUE: only `interactive="false"` suspends :hover/:active, machine pointer input and cursor changes. */
+  get interactive(): boolean {
+    return this.getAttribute("interactive") !== "false";
+  }
+
+  set interactive(value: boolean) {
+    this.setAttribute("interactive", value ? "true" : "false");
+  }
+
   play(): void {
     this.renderLoop?.start();
   }
@@ -434,6 +455,63 @@ export class PopkornPlayer extends HTMLElementBase {
     return this.renderLoop?.getStateMachineRunner().snapshot() ?? [];
   }
 
+  // --- Editor geometry: viewport client px in and out; a ref is a "@…" node key or an id ---
+
+  /** Corners of the node's local box (TL, TR, BR, BL) in viewport client px, at the current frame. */
+  getNodeQuad(ref: string): Quad | null {
+    const node = this.resolveRef(ref);
+    const quad = node && nodeQuad(node);
+    if (!quad) return null;
+    const tracker = this.renderLoop!.getInputTracker();
+    const out: Quad = [quad[0], quad[1], quad[2], quad[3]];
+    for (let i = 0; i < 4; i++) {
+      const c = tracker.sceneToClient(quad[i].x, quad[i].y);
+      if (!c) return null;
+      out[i] = c;
+    }
+    return out;
+  }
+
+  /** A client point in the node's parent space, where its translate is expressed. */
+  pointToNodeParent(
+    ref: string,
+    clientX: number,
+    clientY: number,
+  ): { x: number; y: number } | null {
+    const node = this.resolveRef(ref);
+    if (!node) return null;
+    const p = this.renderLoop!.getInputTracker().clientToScene(
+      clientX,
+      clientY,
+    );
+    return p && sceneToNodeParent(node, p);
+  }
+
+  /** Key of the first node with `id` in document order. */
+  getNodeKey(id: string): string | null {
+    const root = this.renderLoop?.getScene();
+    const node = root && findNodeById(root, id);
+    return node ? nodeKey(node) : null;
+  }
+
+  /** Topmost shape under a client point, without crediting interactive ancestors. */
+  hitTestAt(
+    clientX: number,
+    clientY: number,
+  ): { id: string; key: string; selector: string; path: string[] } | null {
+    const loop = this.renderLoop;
+    const p = loop?.getInputTracker().clientToScene(clientX, clientY);
+    const hit = p && loop!.hitTestShapeAt(p);
+    return hit
+      ? { id: hit.id, key: hit.key, selector: hit.selector, path: hit.path }
+      : null;
+  }
+
+  private resolveRef(ref: string) {
+    const root = this.renderLoop?.getScene();
+    return root ? resolveNodeRef(root, ref) : null;
+  }
+
   private boolAttr(name: string): boolean {
     const v = this.getAttribute(name);
     return v !== null && v !== "false";
@@ -486,6 +564,7 @@ export class PopkornPlayer extends HTMLElementBase {
       // Artboard clipping on by default; `:root { overflow: visible }` opts out.
       this.renderLoop.setClip(ast.canvas?.overflow !== "visible");
       this.renderLoop.setLoop(this.boolAttr("loop"));
+      this.renderLoop.setInteractive(this.interactive);
       this.renderLoop.setFrameCallback((t) => this.onFrame(t));
       // Non-looping end -> `complete` once; looping/machine scenes never fire it.
       this.renderLoop.setCompleteCallback(() => {
@@ -590,7 +669,7 @@ export class PopkornPlayer extends HTMLElementBase {
       this.fit,
     );
     this.renderLoop.setViewport(viewportMatrix(vp));
-    this.renderLoop.getInputTracker().setViewport(vp, dpr);
+    this.renderLoop.getInputTracker().setViewport(vp, bw, bh);
 
     // Paused/stopped: force a repaint; running loops repaint next frame.
     if (!this.renderLoop.running) this.renderLoop.redraw();

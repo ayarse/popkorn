@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
+import { parse } from "@popkorn/parser";
 import { maskDeviceBounds, subtreeDeviceBounds } from "./bounds.js";
+import { buildSceneGraph } from "./builder.js";
 import { IDENTITY_MATRIX } from "./matrix.js";
 import { createSceneNode } from "./node.js";
+import {
+  findNodeById,
+  nodeKey,
+  nodeQuad,
+  resolveNodeRef,
+  sceneToNodeParent,
+} from "./quad.js";
 import type { SceneNode } from "./types.js";
 
 const BUF = 1000;
@@ -270,4 +279,88 @@ test("an image with no explicit size falls back to its crop, else unbounded", ()
     viewBox: null,
   } as never;
   expect(bounds(unsized)).toEqual({ x: 0, y: 0, width: BUF, height: BUF });
+});
+
+// --- Editor quads: exact geometry box through computeWorldMatrix, no padding ---
+
+const close = (q: { x: number; y: number }[] | null, want: number[][]) => {
+  expect(q).not.toBeNull();
+  q!.forEach((p, i) => {
+    expect(p.x).toBeCloseTo(want[i][0], 6);
+    expect(p.y).toBeCloseTo(want[i][1], 6);
+  });
+};
+
+test("nodeQuad: a rotated rect yields rotated corners, stroke ignored", () => {
+  const root = buildSceneGraph(
+    parse(`#r { type: rect; x: 0; y: 0; width: 20px; height: 10px;
+      stroke: #000; stroke-width: 8px; transform: translate(100px, 50px) rotate(90deg); }`),
+  );
+  close(nodeQuad(findNodeById(root, "r")!), [
+    [100, 50],
+    [100, 70],
+    [90, 70],
+    [90, 50],
+  ]);
+});
+
+test("nodeQuad: a shape nested in a translated and scaled group", () => {
+  const root = buildSceneGraph(
+    parse(`#g { type: group; transform: translate(10px, 20px) scale(2);
+      > #c { type: circle; cx: 5px; cy: 5px; r: 5px; } }`),
+  );
+  close(nodeQuad(findNodeById(root, "c")!), [
+    [10, 20],
+    [30, 20],
+    [30, 40],
+    [10, 40],
+  ]);
+});
+
+test("nodeQuad: a rotated group's box is the union in its local space", () => {
+  const root = buildSceneGraph(
+    parse(`#g { type: group; transform: translate(100px, 100px) rotate(90deg);
+      > #a { type: rect; x: 0; y: 0; width: 10px; height: 10px; }
+      > #b { type: rect; x: 30px; y: 20px; width: 10px; height: 10px; }
+      > #h { type: rect; x: 500px; y: 500px; width: 10px; height: 10px; display: none; } }`),
+  );
+  // Local union is (0,0)-(40,30); rotated, not refit to a world AABB.
+  close(nodeQuad(findNodeById(root, "g")!), [
+    [100, 100],
+    [100, 140],
+    [70, 140],
+    [70, 100],
+  ]);
+  const g = findNodeById(root, "g")!;
+  g.hidden = true;
+  expect(nodeQuad(findNodeById(root, "a")!)).toBeNull();
+  expect(findNodeById(root, "nope")).toBeNull();
+});
+
+test("sceneToNodeParent: maps into the scaled parent frame", () => {
+  const root = buildSceneGraph(
+    parse(`#g { type: group; transform: translate(10px, 20px) scale(2);
+      > #c { type: circle; cx: 5px; cy: 5px; r: 5px; } }`),
+  );
+  const p = sceneToNodeParent(findNodeById(root, "c")!, { x: 30, y: 40 });
+  expect(p.x).toBeCloseTo(10, 6);
+  expect(p.y).toBeCloseTo(10, 6);
+});
+
+test("node keys resolve duplicate ids to exactly one node", () => {
+  const root = buildSceneGraph(
+    parse(`.dot { type: circle; cx: 10px; cy: 10px; r: 5px; }
+      .dot { type: circle; cx: 50px; cy: 10px; r: 5px; }
+      #g { type: group; > #c { type: circle; cx: 0; cy: 0; r: 1px; } }`),
+  );
+  const second = root.children[1];
+  expect(nodeKey(second)).toBe("@1");
+  expect(resolveNodeRef(root, "@1")).toBe(second);
+  // An id ref takes the first match in document order.
+  expect(resolveNodeRef(root, "dot")).toBe(root.children[0]);
+  expect(nodeQuad(resolveNodeRef(root, "@1")!)![0].x).toBeCloseTo(45, 6);
+  expect(nodeKey(resolveNodeRef(root, "c")!)).toBe("@2.0");
+  expect(resolveNodeRef(root, "@")).toBe(root);
+  expect(resolveNodeRef(root, "@9")).toBeNull();
+  expect(resolveNodeRef(root, "@0.x")).toBeNull();
 });
