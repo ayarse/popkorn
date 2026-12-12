@@ -34,6 +34,11 @@ const RECONNECT_MAX_MS = 30_000;
 
 const STORAGE_KEY = "popkorn.agent.mcp-session";
 
+// NOTE: the protocol has no turn id; a turn starts at announce(request) or after this idle gap between tool calls.
+const AGENT_TURN_GAP_MS = 60_000;
+let agentTurn = 0;
+let lastAgentCall = 0;
+
 function readStoredId(): string | null {
   try {
     return localStorage.getItem(STORAGE_KEY);
@@ -55,15 +60,22 @@ function writeStoredId(id: string) {
  * between React renders. */
 export async function liveToolContext(
   sourceRef: { current: string },
-  applyRef: { current: (css: string) => void },
+  applyRef: { current: (css: string, coalesceKey?: string) => void },
   targetRef?: { current: ExportTarget },
   selectionRef?: { current: string | null },
 ): Promise<ToolContext> {
+  const now = Date.now();
+  if (now - lastAgentCall > AGENT_TURN_GAP_MS) agentTurn++;
+  lastAgentCall = now;
   return {
     getSource: () => sourceRef.current,
+    // One agent turn's edits share an undo entry.
     commit: (next) => {
       sourceRef.current = next;
-      applyRef.current(next);
+      applyRef.current(next, `agent:${agentTurn}`);
+    },
+    startTurn: () => {
+      agentTurn++;
     },
     getExportTarget: () => targetRef?.current ?? "lottie",
     getSelection: () => selectionRef?.current ?? null,
@@ -80,7 +92,7 @@ export async function liveToolContext(
  * stable across reloads, browsers, and devices. */
 export function useOwnAgent(
   source: string,
-  onApplySource: (css: string) => void,
+  onApplySource: (css: string, coalesceKey?: string) => void,
   exportTarget: ExportTarget = "lottie",
   selectedSelector: string | null = null,
 ) {

@@ -20,6 +20,8 @@ import type { ExportTarget } from "./export-target";
 export type ToolContext = {
   getSource(): string;
   commit(next: string): void;
+  // Marks the start of a new agent request (announce with `request`).
+  startTurn?: () => void;
   // Workspace export target; defaults to "lottie" when omitted.
   getExportTarget?: () => ExportTarget;
   // Currently selected element selector from canvas or timeline (e.g. "#ball").
@@ -927,6 +929,7 @@ export function executeTool(
   try {
     switch (name) {
       case "announce":
+        if (args.request) ctx.startTurn?.();
         return "Shown in the workspace panel.";
       case "get_outline":
         return toolGetOutline(ctx);

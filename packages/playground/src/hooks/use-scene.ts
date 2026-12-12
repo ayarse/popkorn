@@ -112,6 +112,7 @@ export function useScene() {
   function syncHistory() {
     setCanUndo(history.canUndo || pendingTyped.current !== null);
     setCanRedo(history.canRedo);
+    setMinified(history.minified);
   }
 
   function flushTyped() {
@@ -129,9 +130,9 @@ export function useScene() {
   }
 
   /** Programmatic source change: the player follows immediately. */
-  function commit(css: string, coalesceKey?: string) {
+  function commit(css: string, coalesceKey?: string, minified?: boolean) {
     flushTyped();
-    history.push(css, coalesceKey);
+    history.push(css, coalesceKey, minified);
     syncHistory();
     show(css);
   }
@@ -154,11 +155,14 @@ export function useScene() {
   }
 
   // A fresh scene replaces the format/size state that no longer applies.
-  function loadScene(css: string, example: string | null) {
-    commit(css);
+  function loadScene(
+    css: string,
+    example: string | null,
+    coalesceKey?: string,
+  ) {
+    commit(css, coalesceKey, false);
     setCurrentExample(example);
     setCommunity(null);
-    setMinified(false);
     setSizeDelta(null);
   }
 
@@ -252,8 +256,7 @@ export function useScene() {
     try {
       const next = serialize(parse(source), opts);
       setSizeDelta({ before: bytes(source), after: bytes(next) });
-      commit(next);
-      setMinified(minifiedAfter);
+      commit(next, undefined, minifiedAfter);
       setError(null);
     } catch (e: any) {
       setError(`Could not ${verb}: ${e.message}`);
@@ -351,9 +354,9 @@ export function useScene() {
       : importLottie(text, `"${file.name}"`);
   }
 
-  // Scene written by the user's agent.
-  function applyGenerated(css: string) {
-    loadScene(css, null);
+  // Scene written by the user's agent; one turn's edits share `coalesceKey`.
+  function applyGenerated(css: string, coalesceKey?: string) {
+    loadScene(css, null, coalesceKey);
     setImportResult(null);
     setError(null);
   }

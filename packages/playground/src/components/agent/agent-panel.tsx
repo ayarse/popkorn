@@ -35,7 +35,7 @@ export type AgentPanelProps = {
   open: boolean;
   onClose: () => void;
   source: string;
-  onApplySource: (css: string) => void;
+  onApplySource: (css: string, coalesceKey?: string) => void;
   exportTarget: ExportTarget;
   lottieWarnings: string[];
   selectedSelector?: string | null;

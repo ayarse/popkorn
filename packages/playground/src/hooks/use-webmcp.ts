@@ -14,7 +14,7 @@ type ModelContext = {
  * where the API is absent. */
 export function useWebMcp(
   source: string,
-  onApplySource: (css: string) => void,
+  onApplySource: (css: string, coalesceKey?: string) => void,
   exportTarget: ExportTarget = "lottie",
   selectedSelector: string | null = null,
 ) {

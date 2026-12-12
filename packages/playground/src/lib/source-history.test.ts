@@ -45,6 +45,25 @@ describe("SourceHistory", () => {
     expect(h.undo()).toBe("x");
   });
 
+  test("minified flag travels with each entry", () => {
+    const h = new SourceHistory("a");
+    h.push("A", undefined, true);
+    h.push("Ab");
+    expect(h.minified).toBe(true);
+    h.push("c", "agent", false);
+    h.push("d", "agent");
+    expect(h.minified).toBe(false);
+    expect(h.undo()).toBe("Ab");
+    expect(h.minified).toBe(true);
+    h.undo();
+    h.undo();
+    expect(h.minified).toBe(false);
+    h.redo();
+    expect(h.minified).toBe(true);
+    h.push("A", undefined, false);
+    expect([h.present, h.minified, h.canRedo]).toEqual(["A", false, true]);
+  });
+
   test("reset drops both stacks", () => {
     const h = new SourceHistory("a");
     h.push("b");
