@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   animSpan,
+  type LayerNode,
+  layerRows,
   MIN_DURATION,
   normalizeTimelineTime,
   trimStart,
@@ -56,5 +58,50 @@ describe("timeline geometry", () => {
     expect(normalizeTimelineTime(4000, 3000, 3000, false, false)).toBe(3000);
     // Zero-duration scenes stay at 0
     expect(normalizeTimelineTime(9000, Infinity, 0, false, false)).toBe(0);
+  });
+
+  test("layerRows lists every node in tree order, unanimated ones empty", () => {
+    const node = (
+      id: string,
+      children: LayerNode[] = [],
+      animated = false,
+      className?: string,
+    ): LayerNode => ({
+      id,
+      className,
+      children,
+      animations: animated ? [{}] : [],
+      stateStyles: [],
+    });
+    const root = node("root", [
+      node("bg"),
+      node("g", [node("a", [], true), node("d1", [], false, "dot")]),
+      node("b", [], true),
+    ]);
+    const a = { nodeName: "#a", animations: [] };
+    const b = { nodeName: "#b", animations: [] };
+    const rows = layerRows(root, [a, b]);
+    expect(rows.map((r) => r.nodeName)).toEqual([
+      "#bg",
+      "#g",
+      "#a",
+      ".dot",
+      "#b",
+    ]);
+    expect(rows[2]).toEqual({ ...a, key: "@1.0" });
+    expect(rows[4]).toEqual({ ...b, key: "@2" });
+    expect(rows.map((r) => r.key)).toEqual(["@0", "@1", "@1.0", "@1.1", "@2"]);
+    // A stale track that the tree doesn't match is kept, at the end.
+    const c = { nodeName: "#gone", animations: [] };
+    expect(layerRows(root, [a, c, b]).map((r) => r.nodeName)).toEqual([
+      "#bg",
+      "#g",
+      "#a",
+      ".dot",
+      "#b",
+      "#gone",
+      "#b",
+    ]);
+    expect(layerRows(root, [a, c, b]).at(-1)?.key).toBeUndefined();
   });
 });

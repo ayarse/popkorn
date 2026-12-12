@@ -55,5 +55,12 @@ export function useTimelineZoom() {
     };
   }, []);
 
-  return { zoom, setZoom, ppm: pxPerMs(zoom), viewportW, scrollRef };
+  return {
+    zoom,
+    setZoom,
+    ppm: pxPerMs(zoom),
+    viewportW,
+    scrollRef,
+    scrollEl: elRef,
+  };
 }

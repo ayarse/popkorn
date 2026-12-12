@@ -2,6 +2,7 @@ import type { PopkornPlayer } from "@popkorn/player";
 import {
   type RefObject,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -12,6 +13,9 @@ import {
   LABEL_W,
   LANE_PAD,
   type LaneHandler,
+  type LayerNode,
+  type LayerRow,
+  layerRows,
   type TimelineCtx,
 } from "@/components/timeline/geometry";
 import { LayerBlock } from "@/components/timeline/layer-block";
@@ -50,9 +54,10 @@ export interface TimelineControl {
  */
 export function TimelinePanel({
   player,
+  sceneRoot,
   source,
   onEditSource,
-  selectedSelector,
+  selectedKey,
   onSelectSelector,
   onUndo,
   onRedo,
@@ -64,10 +69,13 @@ export function TimelinePanel({
   controlRef,
 }: {
   player: PopkornPlayer | null;
+  /** The built scene; in edit mode its unanimated nodes get rows too. */
+  sceneRoot?: LayerNode | null;
   source: string;
-  onEditSource: (next: string) => void;
-  selectedSelector?: string | null;
-  onSelectSelector?: (selector: string | null) => void;
+  onEditSource: (next: string, coalesceKey?: string) => void;
+  /** Scene key of the selected node; its row is highlighted in edit mode. */
+  selectedKey?: string | null;
+  onSelectSelector?: (selector: string, key?: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -78,15 +86,17 @@ export function TimelinePanel({
   controlRef?: RefObject<TimelineControl | null>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [selected, setSelected] = useState<number | null>(null);
   const [editErr, setEditErr] = useState<string | null>(null);
   const [selectedKf, setSelectedKf] = useState<KfRef | null>(null);
   const tl = usePlayerTimeline(player);
-  const { zoom, setZoom, ppm, viewportW, scrollRef } = useTimelineZoom();
+  const { zoom, setZoom, ppm, viewportW, scrollRef, scrollEl } =
+    useTimelineZoom();
   const laneRef = useRef<HTMLDivElement>(null); // x-origin of the lanes
   // Latest source, read inside edit commits (which may fire after a re-render).
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  // Key of the row last clicked, so selecting from the timeline doesn't scroll it.
+  const clickedKey = useRef<string | null>(null);
 
   const { seek, holdPlayback, displayEnd, clock } = tl;
   useImperativeHandle(
@@ -131,14 +141,14 @@ export function TimelinePanel({
   }, []);
 
   const commit = useCallback(
-    (r: TimelineEditResult, label: string): boolean => {
+    (r: TimelineEditResult, label: string, coalesceKey?: string): boolean => {
       if (!r.ok) {
         report(`${label} failed: ${r.error}`);
         return false;
       }
       if (r.source === sourceRef.current) return true;
       holdPlayback();
-      onEditSource(r.source);
+      onEditSource(r.source, coalesceKey);
       return true;
     },
     [holdPlayback, onEditSource, report],
@@ -147,6 +157,21 @@ export function TimelinePanel({
   // Tracks refresh after every rebuild, so this follows each committed edit.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read the source per track snapshot
   const users = useMemo(() => keyframesUsage(sourceRef.current), [tl.tracks]);
+
+  const rows = useMemo<LayerRow[]>(
+    () => (editing && sceneRoot ? layerRows(sceneRoot, tl.tracks) : tl.tracks),
+    [editing, sceneRoot, tl.tracks],
+  );
+
+  const shownKey = editing ? selectedKey : null;
+  useEffect(() => {
+    if (!expanded || !shownKey) return;
+    if (clickedKey.current !== shownKey)
+      scrollEl.current
+        ?.querySelector(`[data-key="${shownKey}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+    clickedKey.current = null;
+  }, [expanded, shownKey, scrollEl]);
 
   const ctx: TimelineCtx = useMemo(
     () => ({
@@ -184,10 +209,11 @@ export function TimelinePanel({
         )
           setSelectedKf(null);
       },
-      easeKf: (name, offset, easing) =>
+      easeKf: (name, offset, easing, coalesceKey) =>
         commit(
           setKeyframeEasing(sourceRef.current, name, offset, easing),
           "Easing",
+          coalesceKey,
         ),
       makeUnique: (selector, name) =>
         commit(
@@ -230,14 +256,8 @@ export function TimelinePanel({
         editErr={editErr}
         zoom={zoom}
         onZoom={setZoom}
-        onUndo={() => {
-          holdPlayback();
-          onUndo();
-        }}
-        onRedo={() => {
-          holdPlayback();
-          onRedo();
-        }}
+        onUndo={onUndo}
+        onRedo={onRedo}
         canUndo={canUndo}
         canRedo={canRedo}
         autoKey={editing ? autoKey : undefined}
@@ -269,7 +289,7 @@ export function TimelinePanel({
               />
               <div className="relative overflow-hidden">
                 <PlayheadLine clock={tl.clock} ppm={ppm} />
-                {tl.tracks.map((track, i) => (
+                {rows.map((track, i) => (
                   <LayerBlock
                     // biome-ignore lint/suspicious/noArrayIndexKey: scene order stable within a snapshot
                     key={i}
@@ -279,15 +299,11 @@ export function TimelinePanel({
                     laneW={laneW}
                     layerOpen={tl.openLayers.has(track.nodeName)}
                     openAnims={tl.openAnims}
-                    selected={
-                      selectedSelector
-                        ? selectedSelector === track.nodeName
-                        : selected === i
-                    }
-                    onSelect={(idx) => {
-                      setSelected(idx);
+                    selected={!!shownKey && track.key === shownKey}
+                    onSelect={() => {
                       if (track.nodeName && track.nodeName !== "root") {
-                        onSelectSelector?.(track.nodeName);
+                        clickedKey.current = track.key ?? null;
+                        onSelectSelector?.(track.nodeName, track.key);
                       }
                     }}
                     onToggleLayer={tl.toggleLayer}

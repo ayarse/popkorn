@@ -1,4 +1,3 @@
-import type { TimelineTrack } from "@popkorn/player";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo } from "react";
 import {
@@ -7,7 +6,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { LABEL_W, type TimelineCtx } from "./geometry";
+import { LABEL_W, type LayerRow, type TimelineCtx } from "./geometry";
 import { Pill } from "./pill";
 import { PropertyRow } from "./property-row";
 import { layerHue } from "./scale";
@@ -26,7 +25,7 @@ export const LayerBlock = memo(function LayerBlock({
   onToggleAnim,
 }: {
   index: number;
-  track: TimelineTrack;
+  track: LayerRow;
   ctx: TimelineCtx;
   laneW: number;
   layerOpen: boolean;
@@ -37,34 +36,56 @@ export const LayerBlock = memo(function LayerBlock({
   onToggleAnim: (key: string) => void;
 }) {
   const hue = layerHue(index);
+  const animated = track.animations.length > 0;
 
   return (
-    <div className={cn("group/layer", selected && "bg-primary/[0.04]")}>
-      <div className="flex items-stretch">
+    <div className="group/layer">
+      <div data-key={track.key} className="flex scroll-mt-14 items-stretch">
         <button
           type="button"
+          aria-current={selected || undefined}
           onClick={() => {
             onSelect(index);
             onToggleLayer(track.nodeName);
           }}
           style={{ width: LABEL_W }}
-          className="sticky left-0 z-10 flex h-7 shrink-0 items-center gap-1 border-r border-border/40 bg-background px-1 text-xs text-foreground hover:bg-secondary/40 group-hover/layer:bg-secondary/20"
+          className={cn(
+            "sticky left-0 z-10 flex h-7 shrink-0 items-center gap-1 border-r border-border/40 bg-background px-1 text-xs text-foreground hover:bg-secondary/40 group-hover/layer:bg-secondary/20",
+            // Opaque base under a tint: the sticky label covers lanes scrolled beneath it.
+            selected &&
+              "bg-linear-to-r from-primary/15 to-primary/15 shadow-[inset_2px_0_0_var(--color-primary)]",
+          )}
         >
-          {layerOpen ? (
+          {!animated ? (
+            <span className="size-3 shrink-0" />
+          ) : layerOpen ? (
             <ChevronDown className="size-3 shrink-0 opacity-60" />
           ) : (
             <ChevronRight className="size-3 shrink-0 opacity-60" />
           )}
           <span
-            className="size-2 shrink-0 rounded-full"
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              !animated && "opacity-30",
+            )}
             style={{ background: `hsl(${hue} 70% 60%)` }}
           />
-          <span className="truncate font-mono">{track.nodeName}</span>
+          <span
+            className={cn(
+              "truncate font-mono",
+              !animated && !selected && "text-muted-foreground",
+            )}
+          >
+            {track.nodeName}
+          </span>
         </button>
         <div
           onPointerDown={ctx.onLaneDown}
           onPointerMove={ctx.onLaneMove}
-          className="h-7 cursor-pointer border-b border-border/20 bg-secondary/[0.04]"
+          className={cn(
+            "h-7 cursor-pointer border-b border-border/20",
+            selected ? "bg-primary/[0.08]" : "bg-secondary/[0.04]",
+          )}
           style={{ width: laneW }}
         />
       </div>

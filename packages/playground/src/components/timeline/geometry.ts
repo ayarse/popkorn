@@ -1,8 +1,10 @@
 import type {
   TimelineAnimation,
   TimelineAnimationProperty,
+  TimelineTrack,
   TimingFunction,
 } from "@popkorn/player";
+import { ruleSelector } from "@/components/edit/scene-keys";
 import { snapMs } from "./scale";
 import type { Clock } from "./use-player-timeline";
 
@@ -72,7 +74,12 @@ export interface TimelineCtx {
     value: string,
   ) => boolean;
   deleteKf: (name: string, property: string, offset: number) => void;
-  easeKf: (name: string, offset: number, easing: string | null) => void;
+  easeKf: (
+    name: string,
+    offset: number,
+    easing: string | null,
+    coalesceKey?: string,
+  ) => void;
   makeUnique: (selector: string, name: string) => void;
   report: (msg: string) => void;
   onLaneDown: LaneHandler;
@@ -178,4 +185,40 @@ export function normalizeTimelineTime(
     return rawMs;
   }
   return ((rawMs % displayEnd) + displayEnd) % displayEnd;
+}
+
+/** The slice of a scene node the layer list reads. */
+export interface LayerNode {
+  id: string;
+  className?: string;
+  children: LayerNode[];
+  animations: readonly unknown[];
+  stateStyles: readonly { animations: readonly unknown[] }[];
+}
+
+/** A timeline row; `key` is the scene node's child-index path when known. */
+export type LayerRow = TimelineTrack & { key?: string };
+
+/** Every node below the root as a row, in the tree order `getTimelineTracks` walks; unanimated nodes get an empty track. */
+export function layerRows(
+  root: LayerNode,
+  tracks: TimelineTrack[],
+): LayerRow[] {
+  const rows: LayerRow[] = [];
+  let i = 0;
+  const walk = (n: LayerNode, key: string) => {
+    const name = ruleSelector(n);
+    const animated =
+      n.animations.length > 0 || n.stateStyles.some((s) => s.animations.length);
+    // A track from a different build than `root` is skipped here and appended below.
+    if (animated && tracks[i]?.nodeName === name)
+      rows.push({ ...tracks[i++], key });
+    else if (key !== "@") rows.push({ nodeName: name, animations: [], key });
+    n.children.forEach((c, ci) => {
+      walk(c, key === "@" ? `@${ci}` : `${key}.${ci}`);
+    });
+  };
+  walk(root, "@");
+  rows.push(...tracks.slice(i));
+  return rows;
 }

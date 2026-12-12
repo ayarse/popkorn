@@ -8,6 +8,7 @@ import { type PanelTab, PanelTabs } from "@/components/edit/panel-tabs";
 import {
   reconcileSelection,
   type Selection,
+  selectionAt,
   selectionFor,
 } from "@/components/edit/scene-keys";
 import { ImportModal } from "@/components/import-modal";
@@ -142,9 +143,16 @@ function App({
     player.addEventListener("popkorn:click", onClick);
     return () => player.removeEventListener("popkorn:click", onClick);
   }, [player]);
+  // Undo/redo for the buttons and shortcuts; the timeline restores the play position on the next ready.
+  const stepHistory = (redo: boolean) => {
+    if (!(redo ? scene.canRedo : scene.canUndo)) return;
+    timelineRef.current?.hold();
+    if (redo) scene.redo();
+    else scene.undo();
+  };
+  const stepRef = useRef(stepHistory);
+  stepRef.current = stepHistory;
   // Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z or Ctrl+Y redoes, except inside text fields and the editor.
-  const sceneRef = useRef(scene);
-  sceneRef.current = scene;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -158,8 +166,7 @@ function App({
       const redo = (key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey);
       if (!redo && !(key === "z" && !e.shiftKey)) return;
       e.preventDefault();
-      if (redo) sceneRef.current.redo();
-      else sceneRef.current.undo();
+      stepRef.current(redo);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -343,22 +350,24 @@ function App({
         {!isMobile && (
           <TimelinePanel
             player={player}
+            sceneRoot={sceneRoot}
             source={scene.source}
             onEditSource={scene.replaceSource}
-            selectedSelector={selectedSelector}
-            onSelectSelector={(sel) =>
+            selectedKey={selection?.key ?? null}
+            onSelectSelector={(sel, key) =>
               setSelection(
-                sel === null
-                  ? null
-                  : ((sceneRoot && selectionFor(sceneRoot, sel)) ?? {
-                      selector: sel,
-                      id: sel.replace(/^[#.]/, ""),
-                      key: null,
-                    }),
+                (sceneRoot &&
+                  (key
+                    ? selectionAt(sceneRoot, key)
+                    : selectionFor(sceneRoot, sel))) ?? {
+                  selector: sel,
+                  id: sel.replace(/^[#.]/, ""),
+                  key: null,
+                },
               )
             }
-            onUndo={scene.undo}
-            onRedo={scene.redo}
+            onUndo={() => stepHistory(false)}
+            onRedo={() => stepHistory(true)}
             canUndo={scene.canUndo}
             canRedo={scene.canRedo}
             editing={editing}

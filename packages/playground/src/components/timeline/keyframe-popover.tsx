@@ -1,20 +1,12 @@
 import type { TimelineAnimation } from "@popkorn/player";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { BezierEditor } from "@/components/bezier-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { formatTimingFunction } from "@/lib/easing";
 import type { TimelineCtx } from "./geometry";
 import { fmtSeconds } from "./scale";
-
-const PRESETS: [value: string, label: string][] = [
-  ["linear", "Linear"],
-  ["ease", "Ease"],
-  ["ease-in", "In"],
-  ["ease-out", "Out"],
-  ["ease-in-out", "In-out"],
-  ["step-end", "Hold"],
-];
 
 /** Value + easing editor for one selected keyframe stop. */
 export function KeyframeEditor({
@@ -33,13 +25,13 @@ export function KeyframeEditor({
   const src = ctx.readKf(anim.name, property, offset);
   const users = ctx.users.get(anim.name) ?? [];
   const id = useId();
+  const gesture = useRef(0);
   if (!src)
     return (
       <p className="text-xs text-muted-foreground">
         This keyframe isn't written in the source.
       </p>
     );
-  const preset = PRESETS.some(([v]) => v === src.easing) ? src.easing : "";
 
   return (
     <div className="space-y-3 text-xs">
@@ -82,32 +74,20 @@ export function KeyframeEditor({
           id={`${id}-easing`}
           className="block text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
         >
-          Easing to next keyframe
+          Easing to next keyframe{src.easing === null && " (from animation)"}
         </span>
-        <ToggleGroup
-          type="single"
-          aria-labelledby={`${id}-easing`}
-          value={preset ?? ""}
-          onValueChange={(v) => v && ctx.easeKf(anim.name, offset, v)}
-          className="flex-wrap gap-1"
-        >
-          {PRESETS.map(([v, label]) => (
-            <ToggleGroupItem
-              key={v}
-              value={v}
-              className="px-1.5 py-1 text-[11px]"
-            >
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <TextField
-          key={`e:${src.easing ?? ""}`}
-          id={`${id}-bezier`}
-          label="Custom"
-          placeholder="cubic-bezier(0.2, 0, 0, 1)"
-          initial={preset ? "" : (src.easing ?? "")}
-          onApply={(v) => ctx.easeKf(anim.name, offset, v)}
+        {/* NOTE: commits only; a live write per frame rebuilds the whole scene, too heavy for large ones. */}
+        <BezierEditor
+          value={src.easing ?? formatTimingFunction(anim.timingFunction)}
+          onChange={(v, phase) => {
+            if (phase !== "commit") return;
+            ctx.easeKf(
+              anim.name,
+              offset,
+              v,
+              `ease:${anim.name}:${gesture.current++}`,
+            );
+          }}
         />
         {src.easing !== null && (
           <button
@@ -137,13 +117,11 @@ function TextField({
   id,
   label,
   initial,
-  placeholder,
   onApply,
 }: {
   id: string;
   label: string;
   initial: string;
-  placeholder?: string;
   onApply: (value: string) => void;
 }) {
   const [text, setText] = useState(initial);
@@ -156,7 +134,6 @@ function TextField({
       <Input
         id={id}
         value={text}
-        placeholder={placeholder}
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
         onBlur={apply}

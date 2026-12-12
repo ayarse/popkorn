@@ -264,7 +264,8 @@ const KfDiamond = memo(function KfDiamond({
       </PopoverAnchor>
       <PopoverContent
         side="top"
-        className="w-64 p-3"
+        collisionPadding={8}
+        className="max-h-[var(--radix-popover-content-available-height)] w-64 overflow-y-auto p-3"
         // The lane scrubs on pointerdown; React bubbles through the portal.
         onPointerDown={(e) => e.stopPropagation()}
         onOpenAutoFocus={(e) => {
