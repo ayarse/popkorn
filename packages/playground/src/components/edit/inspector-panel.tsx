@@ -2,25 +2,41 @@ import type { PopkornPlayer, SceneNode } from "@popkorn/player";
 import {
   ArrowDown,
   ArrowUp,
+  Blend,
   BringToFront,
   ChevronRight,
   Group,
   type LucideIcon,
+  Minus,
   Pencil,
+  Plus,
+  RotateCw,
   SendToBack,
+  Timer,
   Trash2,
   Users,
 } from "lucide-react";
-import {
-  type ReactNode,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { parseColor, sceneColors } from "@/components/edit/color";
+import { PaintRow, type Palette } from "@/components/edit/color-field";
 import { commitEdit } from "@/components/edit/commit";
+import { EasingField } from "@/components/edit/easing-field";
+import {
+  claimedProps,
+  ENUMS,
+  GEOMETRY,
+  otherDecls,
+} from "@/components/edit/enums";
+import {
+  type Commit,
+  EnumField,
+  type FieldModel,
+  NumberField,
+  Row,
+  Section,
+  TextField,
+} from "@/components/edit/fields";
 import { type LayerAction, runLayerAction } from "@/components/edit/layer-ops";
 import {
   ancestorKeys,
@@ -33,28 +49,59 @@ import {
 } from "@/components/edit/scene-keys";
 import {
   cssString,
-  GEOMETRY,
-  keepUnit,
   lastValue,
-  pickerColor,
+  parseNumber,
   SHORTHAND_OF,
-  stepNumber,
   varName,
 } from "@/components/edit/values";
-import { labelClass } from "@/components/ui/label";
+import { formatTimingFunction } from "@/lib/easing";
 import {
   describeRule,
   getDeclarations,
+  parseTransformList,
   type SourceEditResult,
-  setDeclaration,
+  setDeclarations,
+  setTransformChannels,
 } from "@/lib/source-edits";
-import { retimeAnimation } from "@/lib/timeline-edits";
+import {
+  readAnimationTimingFunction,
+  retimeAnimation,
+  setAnimationTimingFunction,
+} from "@/lib/timeline-edits";
 import { cn } from "@/lib/utils";
 
 type Decl = { property: string; value: string };
-type Commit = (value: string | null, coalesceKey?: string) => void;
+type Model = FieldModel & { bound: string | null; commitRule: Commit };
 
-/** Reads and writes the selected rule's declarations; every write goes through `onEdit`. */
+const STAGE: Selection = { selector: "root", id: "root", key: null };
+
+/** In-field labels for geometry and text numbers. */
+const SHORT: Record<string, ReactNode> = {
+  x: "X",
+  y: "Y",
+  width: "W",
+  height: "H",
+  cx: "X",
+  cy: "Y",
+  r: "R",
+  rx: "RX",
+  ry: "RY",
+  "outer-radius": "R",
+  "inner-radius": "r",
+  sides: "#",
+  rotation: <RotateCw className="size-3" />,
+  "font-size": "Sz",
+  "line-height": "LH",
+  "z-index": "Z",
+};
+
+/** Unit for a value typed into an empty geometry field (px otherwise). */
+const UNIT_OF: Record<string, string> = { sides: "", rotation: "deg" };
+
+/** Paint types whose fill-rule matters (docs: Fill Rule). */
+const WINDING = new Set(["path", "star", "polygon"]);
+
+/** Reads and writes the selected rule's declarations (`:root` when nothing is selected); every write goes through `onEdit`. */
 export function InspectorPanel({
   tabs,
   source,
@@ -72,26 +119,39 @@ export function InspectorPanel({
   selection: Selection | null;
   onSelect: (selection: Selection | null) => void;
 }) {
+  const sel = selection ?? STAGE;
   return (
     <div className="flex w-[360px] shrink-0 flex-col border-l border-border bg-popover text-popover-foreground">
       {tabs}
-      {selection ? (
-        <RuleInspector
-          key={selection.selector}
-          source={source}
-          onEdit={onEdit}
-          player={player}
-          sceneRoot={sceneRoot}
-          selection={selection}
-          onSelect={onSelect}
-        />
-      ) : (
-        <p className="p-4 text-[12px] text-muted-foreground">
-          Click an element on the canvas to inspect it.
-        </p>
-      )}
+      <RuleInspector
+        key={selection ? sel.selector : ""}
+        source={source}
+        onEdit={onEdit}
+        player={player}
+        sceneRoot={sceneRoot}
+        selection={sel}
+        isStageView={!selection}
+        onSelect={onSelect}
+      />
     </div>
   );
+}
+
+/** `source` with an empty `:root` rule in front, for a first stage edit. */
+const withRoot = (source: string) =>
+  `:root {\n}\n${source.trim() ? `\n${source}` : ""}`;
+
+/** The rotate channel of a plain transform list; null when it can't be edited as a number. */
+function rotationOf(transform: string | undefined): number | null {
+  if (transform === undefined) return 0;
+  const fns = parseTransformList(transform);
+  if (!fns) return null;
+  const f = [...fns]
+    .reverse()
+    .find((f) => f.name === "rotate" || f.name === "matrix");
+  if (!f) return 0;
+  const p = f.name === "rotate" ? parseNumber(f.args[0]) : null;
+  return p && (p.unit === "" || p.unit === "deg") ? p.n : null;
 }
 
 function RuleInspector({
@@ -100,6 +160,7 @@ function RuleInspector({
   player,
   sceneRoot,
   selection,
+  isStageView,
   onSelect,
 }: {
   source: string;
@@ -107,10 +168,12 @@ function RuleInspector({
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
   selection: Selection;
+  isStageView: boolean;
   onSelect: (selection: Selection | null) => void;
 }) {
   const { selector } = selection;
   const base = selector.replace(/:state\(.*$/, "");
+  const isStage = base === "root";
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -120,19 +183,25 @@ function RuleInspector({
   const node = sceneRoot && key ? nodeAtKey(sceneRoot, key) : null;
   const type = node?.shapeData?.type ?? "group";
 
-  const decls: Decl[] = useMemo(
-    () => getDeclarations(source, selector) ?? [],
+  const ruleDecls = useMemo(
+    () => getDeclarations(source, selector),
     [source, selector],
   );
+  const hasRule = ruleDecls !== null;
+  const decls: Decl[] = ruleDecls ?? [];
   const rootDecls: Decl[] = useMemo(
     () => getDeclarations(source, "root") ?? [],
     [source],
+  );
+  const palette: Palette = useMemo(
+    () => sceneColors(source, rootDecls),
+    [source, rootDecls],
   );
   const info = useMemo(
     () => describeRule(source, selector),
     [source, selector],
   );
-  const count = sceneRoot ? countBySelector(sceneRoot, base) : 1;
+  const count = sceneRoot && !isStage ? countBySelector(sceneRoot, base) : 1;
   const shared = count > 1 || info?.isSymbol || info?.hasRepeat;
 
   const animations = useMemo(
@@ -154,39 +223,126 @@ function RuleInspector({
       coalesceKey,
     });
 
-  // A field bound to `var(--x)` defined on root edits that custom property instead.
-  const field = (property: string, opts: { color?: boolean } = {}) => {
-    const raw = lastValue(decls, property);
-    const v = raw && varName(raw);
-    const rootValue = v ? lastValue(rootDecls, v) : undefined;
-    const bound = v && rootValue !== undefined ? v : null;
-    const sh = SHORTHAND_OF[property];
-    const shValue = raw === undefined && sh ? lastValue(decls, sh) : undefined;
-    const commit: Commit = (value, coalesceKey) =>
-      apply(
-        // Clearing a bound field unbinds this rule; the variable stays for its other users.
-        bound && value !== null
-          ? setDeclaration(sourceRef.current, "root", bound, value)
-          : setDeclaration(sourceRef.current, selector, property, value),
-        bound ?? property,
-        coalesceKey && `${selector}:${property}:${coalesceKey}`,
-      );
-    return (
-      <Field
-        key={property}
-        label={property}
-        value={bound ? rootValue : raw}
-        tag={bound ?? undefined}
-        hint={shValue !== undefined ? `from ${sh}: ${shValue}` : undefined}
-        color={opts.color}
-        onCommit={commit}
-      />
+  /** One validated write to `sel`; a stage edit with no `:root` rule creates it. */
+  const write = (
+    sel: string,
+    entries: Record<string, string | null>,
+    what: string,
+    coalesceKey?: string,
+  ) => {
+    let src = sourceRef.current;
+    if (sel === "root" && getDeclarations(src, "root") === null) {
+      if (Object.values(entries).every((v) => v === null)) return;
+      src = withRoot(src);
+    }
+    apply(
+      setDeclarations(src, sel, entries),
+      what,
+      coalesceKey && `${selector}:${what}:${coalesceKey}`,
     );
   };
 
+  // A field bound to `var(--x)` defined on root edits that custom property instead.
+  const model = (property: string, writeAs = property): Model => {
+    const raw = lastValue(decls, property);
+    const v = raw && varName(raw);
+    const rootValue = v ? lastValue(rootDecls, v) : undefined;
+    const bound = v && rootValue !== undefined && !isStage ? v : null;
+    const sh = SHORTHAND_OF[property];
+    const shValue = raw === undefined && sh ? lastValue(decls, sh) : undefined;
+    const commitRule: Commit = (value, k) =>
+      write(
+        selector,
+        { [raw === undefined ? writeAs : property]: value },
+        property,
+        k,
+      );
+    return {
+      property,
+      value: bound ? rootValue : raw,
+      tag: bound ?? undefined,
+      hint: shValue !== undefined ? `from ${sh}: ${shValue}` : undefined,
+      bound,
+      commitRule,
+      // Clearing a bound field unbinds this rule; the variable stays for its other users.
+      commit: (value, k) =>
+        bound && value !== null
+          ? write("root", { [bound]: value }, bound, k)
+          : commitRule(value, k),
+    };
+  };
+
+  const num = (property: string, unit = "px") => (
+    <NumberField
+      key={property}
+      model={model(property)}
+      label={SHORT[property] ?? property.slice(0, 2)}
+      unit={unit}
+    />
+  );
+  const pick = (property: string, label: string, fallback?: string) => (
+    <EnumField
+      key={property}
+      model={model(property)}
+      spec={
+        fallback === undefined
+          ? ENUMS[property]
+          : { ...ENUMS[property], fallback }
+      }
+      label={label}
+    />
+  );
+  const pairs = (nodes: ReactNode[]) =>
+    nodes.reduce<ReactNode[]>((rows, n, i) => {
+      if (i % 2 === 0)
+        rows.push(
+          // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional in a fixed layout
+          <Row key={i}>
+            {n}
+            {nodes[i + 1]}
+          </Row>,
+        );
+      return rows;
+    }, []);
+
+  /** Section header add/remove for a paint; remove drops the declaration (or a shorthand-set one, via `none`). */
+  const paintAction = (
+    m: Model,
+    label: string,
+    add: Record<string, string | null>,
+  ) => {
+    const on = m.value !== undefined && m.value !== "none";
+    const shorthandOnly = m.value === undefined && m.hint;
+    return on || shorthandOnly ? (
+      <IconButton
+        icon={Minus}
+        label={`Remove ${label}`}
+        onClick={() =>
+          shorthandOnly ? m.commitRule("none") : m.commitRule(null)
+        }
+      />
+    ) : (
+      <IconButton
+        icon={Plus}
+        label={`Add ${label}`}
+        onClick={() => write(selector, add, m.property)}
+      />
+    );
+  };
+  const paint = (m: Model, label: string) =>
+    m.value !== undefined && m.value !== "none" ? (
+      <PaintRow
+        model={m}
+        label={label}
+        bound={m.bound}
+        commitRule={m.commitRule}
+        palette={palette}
+      />
+    ) : null;
+
   const retime =
-    (name: string, ruleSelector: string, which: "duration" | "delay") =>
-    (value: string | null) => {
+    (name: string, ruleSelector: string, which: "duration" | "delay"): Commit =>
+    (value, k) => {
       const m = value && /^(-?[\d.]+)\s*(ms|s)?$/.exec(value.trim());
       if (!m) {
         toast.error(`Couldn't change ${which}`, {
@@ -200,13 +356,62 @@ function RuleInspector({
           [which]: ms,
         }),
         which,
+        k && `${ruleSelector}:${name}:${which}:${k}`,
       );
     };
 
-  const d = lastValue(decls, "d");
   const isText = type === "text" || lastValue(decls, "type") === "text";
   const content = lastValue(decls, "content");
   const quoted = content !== undefined && /^(["'])[\s\S]*\1$/.test(content);
+  const has = (p: string) => lastValue(decls, p) !== undefined;
+  const hasAnim = decls.some((d) => d.property.startsWith("animation"));
+  // Unset longhands show what the parsed animation uses (Figma's "mixed" when several share the rule).
+  const ownAnims = animations.filter((a) => a.ruleSelector === selector);
+  const animFallback = (get: (a: (typeof ownAnims)[number]) => string) =>
+    ownAnims.length === 1
+      ? get(ownAnims[0])
+      : ownAnims.length > 1
+        ? "mixed"
+        : undefined;
+
+  const fill = model("fill", isStage ? "background" : "fill");
+  const stroke = model("stroke");
+  const strokeOn = stroke.value !== undefined && stroke.value !== "none";
+  const transform = model("transform");
+  const rotation = rotationOf(transform.value);
+  const others = otherDecls(decls, claimedProps({ type, isText, isStage }));
+  const vars = isStage ? others.filter((d) => d.property.startsWith("--")) : [];
+  const rest = isStage
+    ? others.filter((d) => !d.property.startsWith("--"))
+    : others;
+  const looseRow = (d: Decl) => {
+    const m = model(d.property);
+    return parseColor(m.value ?? "") ? (
+      <div
+        key={d.property}
+        className="grid grid-cols-[84px_1fr] items-center gap-2"
+      >
+        <span
+          className="truncate font-mono text-[11px] text-muted-foreground"
+          title={d.property}
+        >
+          {d.property}
+        </span>
+        <PaintRow
+          model={m}
+          label={d.property}
+          bound={m.bound}
+          commitRule={m.commitRule}
+          palette={{
+            ...palette,
+            vars: palette.vars.filter((v) => v.name !== d.property),
+          }}
+        />
+      </div>
+    ) : (
+      <TextField key={d.property} model={m} />
+    );
+  };
 
   const [renaming, setRenaming] = useState<string | null>(null);
   const layer = (action: LayerAction) =>
@@ -215,7 +420,6 @@ function RuleInspector({
       selection,
       action,
     );
-  const isRoot = base === "root";
   const what = shared
     ? `${base}, used by ${count} element${count === 1 ? "" : "s"}`
     : base;
@@ -223,7 +427,7 @@ function RuleInspector({
   return (
     <div className="flex flex-1 flex-col overflow-y-auto">
       <header className="space-y-2 border-b border-border p-3">
-        {key && sceneRoot && (
+        {!isStageView && key && sceneRoot && (
           <nav aria-label="Ancestors" className="flex flex-wrap items-center">
             {ancestorKeys(key).map((k, i, all) => {
               const n = nodeAtKey(sceneRoot, k);
@@ -276,60 +480,67 @@ function RuleInspector({
             />
           ) : (
             <h2 className="truncate font-mono text-[13px] font-semibold">
-              {selector}
+              {isStageView ? "Scene" : selector}
             </h2>
           )}
           <span className="shrink-0 text-[11px] text-muted-foreground">
-            {type}
+            {isStage ? ":root" : type}
           </span>
         </div>
+        {isStageView && (
+          <p className="text-[11px] text-muted-foreground">
+            {hasRule
+              ? "Nothing selected: editing the stage. Click an element to inspect it."
+              : "No :root rule yet; the first edit here adds one."}
+          </p>
+        )}
         {shared && (
           <p className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[11px] text-amber-500">
             <Users className="size-3.5 shrink-0" />
             Editing {base}, used by {count} element{count === 1 ? "" : "s"}
           </p>
         )}
-        {!isRoot && (
+        {!isStage && (
           <div role="toolbar" aria-label="Layer" className="flex gap-0.5">
             {base.startsWith("#") && (
-              <LayerButton
+              <IconButton
                 icon={Pencil}
                 label={`Rename ${base}`}
                 onClick={() => setRenaming(base.slice(1))}
               />
             )}
-            <LayerButton
+            <IconButton
               icon={BringToFront}
               label="Bring to front"
               onClick={() => layer({ kind: "reorder", direction: "front" })}
             />
-            <LayerButton
+            <IconButton
               icon={ArrowUp}
               label="Bring forward"
               keys="Meta+]"
               hint="⌘]"
               onClick={() => layer({ kind: "reorder", direction: "forward" })}
             />
-            <LayerButton
+            <IconButton
               icon={ArrowDown}
               label="Send backward"
               keys="Meta+["
               hint="⌘["
               onClick={() => layer({ kind: "reorder", direction: "backward" })}
             />
-            <LayerButton
+            <IconButton
               icon={SendToBack}
               label="Send to back"
               onClick={() => layer({ kind: "reorder", direction: "back" })}
             />
-            <LayerButton
+            <IconButton
               icon={Group}
               label={`Group ${base}`}
               keys="Meta+G"
               hint="⌘G"
               onClick={() => layer({ kind: "group" })}
             />
-            <LayerButton
+            <IconButton
               icon={Trash2}
               label={`Delete ${what}`}
               keys="Delete"
@@ -341,63 +552,197 @@ function RuleInspector({
         )}
       </header>
 
-      {isText && (
-        <Section title="Text">
-          <Field
-            label="content"
-            value={quoted ? content?.slice(1, -1) : content}
-            plain
-            autoFocus={selection.focus === "content"}
-            // The focus request is spent once the field has taken it.
-            onAutoFocus={() => onSelect({ ...selection, focus: undefined })}
-            onCommit={(v) =>
-              apply(
-                setDeclaration(
-                  sourceRef.current,
-                  selector,
-                  "content",
-                  v !== null && (quoted || content === undefined)
-                    ? cssString(v)
-                    : v,
-                ),
-                "content",
-              )
-            }
-          />
-        </Section>
-      )}
-
-      <Section title="Paint">
-        {field("fill", { color: true })}
-        {field("stroke", { color: true })}
-        {field("stroke-width")}
-        {field("opacity")}
-      </Section>
-
-      {(GEOMETRY[type] || d !== undefined) && (
-        <Section title="Geometry">
-          {GEOMETRY[type]?.map((p) => field(p))}
-          {d !== undefined && (
-            <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-              <span className="text-[11px] text-muted-foreground">d</span>
-              <span
-                className="truncate font-mono text-[11px] text-muted-foreground"
-                title={d}
-              >
-                {d}
-              </span>
-            </div>
+      {isStage ? (
+        <>
+          <Section title="Stage">
+            {pairs([
+              num("width"),
+              num("height"),
+              <NumberField
+                key="duration"
+                model={model("duration")}
+                label={<Timer className="size-3" />}
+                name="duration"
+                unit="ms"
+              />,
+              pick("overflow", "Clip"),
+            ])}
+          </Section>
+          <Section
+            title="Background"
+            action={paintAction(fill, "background", { background: "#ffffff" })}
+          >
+            {paint(fill, "background")}
+          </Section>
+          {vars.length > 0 && (
+            <Section title="Variables">{vars.map(looseRow)}</Section>
           )}
-        </Section>
+        </>
+      ) : (
+        <>
+          {isText && (
+            <Section title="Text">
+              <TextField
+                model={{
+                  ...model("content"),
+                  value: quoted ? content?.slice(1, -1) : content,
+                  commit: (v) =>
+                    write(
+                      selector,
+                      {
+                        content:
+                          v !== null && (quoted || content === undefined)
+                            ? cssString(v)
+                            : v,
+                      },
+                      "content",
+                    ),
+                }}
+                plain
+                autoFocus={selection.focus === "content"}
+                // The focus request is spent once the field has taken it.
+                onAutoFocus={() => onSelect({ ...selection, focus: undefined })}
+              />
+              <TextField model={model("font-family")} label="font" plain />
+              {pairs([
+                num("font-size"),
+                num("line-height", ""),
+                pick("font-weight", "Wt"),
+                pick("font-style", "St"),
+                has("text-align") && !has("text-anchor")
+                  ? pick("text-align", "Al")
+                  : pick("text-anchor", "Al"),
+                pick("text-transform", "Aa"),
+                ...(has("text-align") && has("text-anchor")
+                  ? [pick("text-align", "Al")]
+                  : []),
+              ])}
+            </Section>
+          )}
+
+          <Section title="Layout">
+            {pairs((GEOMETRY[type] ?? []).map((p) => num(p, UNIT_OF[p])))}
+            {pairs([
+              rotation !== null ? (
+                <NumberField
+                  key="rotation"
+                  model={{
+                    property: "rotation",
+                    value: `${rotation}deg`,
+                    commit: (v, k) => {
+                      const n = v === null ? 0 : Number.parseFloat(v);
+                      const next =
+                        Number.isFinite(n) &&
+                        setTransformChannels(transform.value ?? "none", {
+                          rotate: n,
+                        });
+                      if (next) transform.commit(next, k);
+                    },
+                  }}
+                  label={<RotateCw className="size-3" />}
+                  name="rotation (transform rotate)"
+                />
+              ) : null,
+            ])}
+            {(type === "path" || has("d")) && (
+              <TextField model={model("d")} plain />
+            )}
+            <TextField model={transform} />
+            <TextField model={model("transform-origin")} label="origin" />
+          </Section>
+
+          <Section title="Appearance">
+            {pairs([
+              <NumberField
+                key="opacity"
+                model={model("opacity")}
+                label={<Blend className="size-3" />}
+                suffix="%"
+                name="opacity (%)"
+                unit=""
+                scale={100}
+                min={0}
+                max={100}
+              />,
+              pick("mix-blend-mode", "Bl"),
+              pick("display", "Dis"),
+              num("z-index", ""),
+            ])}
+          </Section>
+
+          <Section
+            title="Fill"
+            action={paintAction(fill, "fill", { fill: "#d9d9d9" })}
+          >
+            {paint(fill, "fill")}
+            {(WINDING.has(type) || has("fill-rule")) &&
+              pick("fill-rule", "Rule")}
+          </Section>
+
+          <Section
+            title="Stroke"
+            action={paintAction(stroke, "stroke", {
+              stroke: "#000000",
+              ...(has("stroke-width") ? {} : { "stroke-width": "1px" }),
+            })}
+          >
+            {paint(stroke, "stroke")}
+            {(strokeOn ||
+              [
+                "stroke-width",
+                "stroke-linecap",
+                "stroke-linejoin",
+                "stroke-dasharray",
+                "paint-order",
+              ].some(has)) &&
+              pairs([
+                num("stroke-width"),
+                pick("stroke-dasharray", "Dash"),
+                pick("stroke-linecap", "Cap"),
+                pick("stroke-linejoin", "Join"),
+                pick("paint-order", "Ord"),
+              ])}
+          </Section>
+
+          <Section title="Effects">
+            <TextField model={model("filter")} />
+            <TextField model={model("box-shadow")} label="shadow" />
+          </Section>
+        </>
       )}
 
-      <Section title="Transform">
-        {field("transform")}
-        {field("transform-origin")}
-      </Section>
-
-      {animations.length > 0 && (
-        <Section title="Animations">
+      {(animations.length > 0 || hasAnim) && (
+        <Section title="Animation">
+          {hasAnim && (
+            <>
+              {pairs([
+                pick(
+                  "animation-direction",
+                  "Dir",
+                  animFallback((a) => a.direction),
+                ),
+                pick(
+                  "animation-fill-mode",
+                  "Fill",
+                  animFallback((a) => a.fillMode),
+                ),
+                pick(
+                  "animation-iteration-count",
+                  "×",
+                  animFallback((a) =>
+                    a.iterationCount === Number.POSITIVE_INFINITY
+                      ? "infinite"
+                      : String(a.iterationCount),
+                  ),
+                ),
+              ])}
+              {animations.length > 1 && (
+                <p className="text-[10px] text-muted-foreground">
+                  These apply to every animation on {selector}.
+                </p>
+              )}
+            </>
+          )}
           {animations.map((a) => (
             <div
               key={`${a.ruleSelector}/${a.name}`}
@@ -412,154 +757,56 @@ function RuleInspector({
                   </span>
                 )}
               </div>
-              <Field
-                label="duration"
-                value={`${a.duration}ms`}
-                onCommit={retime(a.name, a.ruleSelector, "duration")}
-              />
-              <Field
-                label="delay"
-                value={`${a.delay}ms`}
-                onCommit={retime(a.name, a.ruleSelector, "delay")}
+              <Row>
+                <NumberField
+                  model={{
+                    property: `${a.name} duration`,
+                    value: `${a.duration}ms`,
+                    commit: retime(a.name, a.ruleSelector, "duration"),
+                  }}
+                  label={<Timer className="size-3" />}
+                  min={0}
+                />
+                <NumberField
+                  model={{
+                    property: `${a.name} delay`,
+                    value: `${a.delay}ms`,
+                    commit: retime(a.name, a.ruleSelector, "delay"),
+                  }}
+                  label="Del"
+                />
+              </Row>
+              <EasingField
+                label={`${a.name} easing`}
+                value={
+                  readAnimationTimingFunction(source, a.ruleSelector, a.name) ??
+                  formatTimingFunction(a.timingFunction)
+                }
+                onCommit={(v, k) =>
+                  v !== null &&
+                  apply(
+                    setAnimationTimingFunction(
+                      sourceRef.current,
+                      a.ruleSelector,
+                      a.name,
+                      v,
+                    ),
+                    "easing",
+                    k && `${a.ruleSelector}:${a.name}:easing:${k}`,
+                  )
+                }
               />
             </div>
           ))}
         </Section>
       )}
+
+      {rest.length > 0 && <Section title="Other">{rest.map(looseRow)}</Section>}
     </div>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-2 border-b border-border p-3">
-      <h3 className={labelClass}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** Commits on Enter or blur; Arrow keys step numbers (Shift ×10) keeping the unit. Empty removes. */
-function Field({
-  label,
-  value,
-  tag,
-  hint,
-  color,
-  plain,
-  autoFocus,
-  onAutoFocus,
-  onCommit,
-}: {
-  label: string;
-  value: string | undefined;
-  /** Free text: no unit carry-over, no arrow stepping. */
-  plain?: boolean;
-  /** Focus and select the text on mount. */
-  autoFocus?: boolean;
-  onAutoFocus?: () => void;
-  /** The custom property this field edits through `var()`. */
-  tag?: string;
-  hint?: string;
-  color?: boolean;
-  onCommit: Commit;
-}) {
-  const id = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
-  useEffect(() => {
-    if (!autoFocus) return;
-    inputRef.current?.focus();
-    inputRef.current?.select();
-    onAutoFocus?.();
-  }, []);
-  const [draft, setDraft] = useState<string | null>(null);
-  const session = useRef(0);
-  const shown = draft ?? value ?? "";
-  const swatch = color && (value === undefined || pickerColor(value) !== null);
-
-  const commit = (text: string) => {
-    const v = text.trim();
-    if (v === (value ?? "")) return;
-    onCommit(v === "" ? null : plain ? v : keepUnit(v, value));
-  };
-
-  return (
-    <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-      <label
-        htmlFor={id}
-        className="truncate text-[11px] text-muted-foreground"
-        title={tag ? `${label} → ${tag}` : label}
-      >
-        {label}
-      </label>
-      <div className="flex min-w-0 items-center gap-1.5">
-        {swatch && (
-          <input
-            type="color"
-            aria-label={`${label} colour`}
-            value={pickerColor(shown) ?? "#000000"}
-            onFocus={() => session.current++}
-            onChange={(e) => {
-              setDraft(null);
-              onCommit(e.target.value, `pick${session.current}`);
-            }}
-            className="size-6 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        )}
-        <input
-          ref={inputRef}
-          id={id}
-          value={shown}
-          placeholder={hint ?? "—"}
-          title={hint}
-          spellCheck={false}
-          onFocus={() => {
-            session.current++;
-            setDraft(value ?? "");
-          }}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            if (draft !== null) commit(draft);
-            setDraft(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commit(shown);
-              setDraft(null);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              setDraft(value ?? "");
-            } else if (
-              !plain &&
-              (e.key === "ArrowUp" || e.key === "ArrowDown")
-            ) {
-              const step =
-                (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1);
-              const next = stepNumber(shown, step);
-              if (!next) return;
-              e.preventDefault();
-              setDraft(null);
-              onCommit(next, `step${session.current}`);
-            }
-          }}
-          className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background/60 px-2 font-mono text-[11px] text-foreground placeholder:text-muted-foreground/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-        {tag && (
-          <span
-            className="shrink-0 rounded bg-secondary px-1 font-mono text-[10px] text-muted-foreground"
-            title={`Edits ${tag} on root`}
-          >
-            {tag}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function LayerButton({
+function IconButton({
   icon: Icon,
   label,
   keys,

@@ -9,8 +9,10 @@ import {
   moveKeyframe,
   offsetAtTime,
   propertyEdit,
+  readAnimationTimingFunction,
   readKeyframe,
   retimeAnimation,
+  setAnimationTimingFunction,
   setKeyframeEasing,
   upsertKeyframe,
   upsertKeyframeAt,
@@ -449,4 +451,52 @@ test("border-radius: read, upsert and auto-key through the written shorthand", (
     }),
   );
   expect(out).toContain("50% { border-radius: 5px; }");
+});
+
+// --- animation timing function -----------------------------------------------
+
+const KF =
+  "@keyframes spin { to { opacity: 0; } } @keyframes fade { to { opacity: 1; } }\n";
+
+test("timing: shorthand item replaced in place, other items untouched", () => {
+  const src = `${KF}#d { animation: spin 2s linear, fade 1s ease-in; }`;
+  expect(readAnimationTimingFunction(src, "#d", "fade")).toBe("ease-in");
+  const out = ok(
+    setAnimationTimingFunction(src, "#d", "fade", "cubic-bezier(0.2, 0, 0, 1)"),
+  );
+  expect(out).toBe(
+    `${KF}#d { animation: spin 2s linear, fade 1s cubic-bezier(0.2, 0, 0, 1); }`,
+  );
+  expect(readAnimationTimingFunction(out, "#d", "fade")).toBe(
+    "cubic-bezier(0.2, 0, 0, 1)",
+  );
+});
+
+test("timing: shorthand without one gets it after the name", () => {
+  const src = `${KF}#d { animation: spin 2s infinite; }`;
+  expect(readAnimationTimingFunction(src, "#d", "spin")).toBeNull();
+  expect(ok(setAnimationTimingFunction(src, "#d", "spin", "ease-out"))).toBe(
+    `${KF}#d { animation: spin ease-out 2s infinite; }`,
+  );
+});
+
+test("timing: a later longhand wins and expands per animation", () => {
+  const src = `${KF}#d { animation: spin 2s, fade 1s; animation-timing-function: linear; }`;
+  expect(readAnimationTimingFunction(src, "#d", "fade")).toBe("linear");
+  expect(ok(setAnimationTimingFunction(src, "#d", "fade", "ease"))).toBe(
+    `${KF}#d { animation: spin 2s, fade 1s; animation-timing-function: linear, ease; }`,
+  );
+});
+
+test("timing: longhand-only rule gets a longhand inserted", () => {
+  const src = `${KF}#d {\n  animation-name: spin, fade;\n  animation-duration: 1s;\n}`;
+  expect(ok(setAnimationTimingFunction(src, "#d", "fade", "step-end"))).toBe(
+    `${KF}#d {\n  animation-name: spin, fade;\n  animation-timing-function: ease, step-end;\n  animation-duration: 1s;\n}`,
+  );
+});
+
+test("timing: rejects non-easings and unknown animations", () => {
+  const src = `${KF}#d { animation: spin 2s; }`;
+  expect(setAnimationTimingFunction(src, "#d", "spin", "bogus").ok).toBe(false);
+  expect(setAnimationTimingFunction(src, "#d", "nope", "ease").ok).toBe(false);
 });

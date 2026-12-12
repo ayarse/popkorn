@@ -6,12 +6,11 @@ import type {
 } from "@popkorn/parser";
 import {
   buildSceneGraph,
+  getPropHandler,
   parse,
   type SceneNode,
   type TimelineAnimation,
 } from "@popkorn/player";
-// NOTE: the registry isn't a public player export yet; a one-line index export would replace this path.
-import { getPropHandler } from "../../../popkorn-player/src/animation/registry";
 import {
   applySplices,
   commitValidated,
@@ -253,6 +252,133 @@ export function retimeAnimation(
   }
 
   return commitValidated(applySplices(source, splices), errsBefore);
+}
+
+// --- animation timing function -----------------------------------------------
+
+// An easing token inside one `animation:` shorthand item.
+const ITEM_EASING_RE =
+  /(?:cubic-bezier|steps|linear)\([^)]*\)|(?<![\w-])(?:ease-in-out|ease-in|ease-out|ease|linear|step-start|step-end)(?![\w-])/;
+
+/** Where the animation's timing function is decided, following the player's shorthand-then-longhand order. */
+function locateTiming(
+  source: string,
+  decls: Declaration[],
+  animationName: string,
+): {
+  slots: number;
+  index: number;
+  /** The declaration that decides the timing; null when it is the default. */
+  at: { decl: Declaration; kind: "shorthand" | "longhand" } | null;
+  /** Anchor for inserting a longhand. */
+  anchor: Declaration;
+} | null {
+  const text = (d: Declaration) =>
+    source.slice(d.valueSpan.start, d.valueSpan.end);
+  let slots = 0;
+  let index = -1;
+  let anchor: Declaration | null = null;
+  let at: { decl: Declaration; kind: "shorthand" | "longhand" } | null = null;
+  for (const d of decls) {
+    if (d.property === "animation-timing-function")
+      at = { decl: d, kind: "longhand" };
+    // The shorthand resets every longhand before it.
+    else if (d.property === "animation") at = { decl: d, kind: "shorthand" };
+    else if (d.property !== "animation-name") continue;
+    if (d.property === "animation-timing-function") continue;
+    const items = splitTopLevel(text(d));
+    const i = items.findIndex((it) => includesName(it.text, animationName));
+    if (i !== -1) [slots, index, anchor] = [items.length, i, d];
+  }
+  // NOTE: assumes one shorthand (or animation-name) lists this animation, as authored scenes do.
+  if (at?.kind === "shorthand" && at.decl !== anchor) at = null;
+  return anchor && { slots, index, at, anchor };
+}
+
+/** The animation's timing function as written in the source; null when unset (the player's `ease`). */
+export function readAnimationTimingFunction(
+  source: string,
+  selector: string,
+  animationName: string,
+): string | null {
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return null;
+  const resolved = resolveDeclarations(cur.sheet.rules, selector);
+  if ("error" in resolved) return null;
+  const loc = locateTiming(source, resolved.declarations, animationName);
+  if (!loc?.at) return null;
+  const { decl, kind } = loc.at;
+  const items = splitTopLevel(
+    source.slice(decl.valueSpan.start, decl.valueSpan.end),
+  );
+  if (kind === "longhand")
+    return items[loc.index % items.length].text.trim() || null;
+  return ITEM_EASING_RE.exec(items[loc.index].text)?.[0] ?? null;
+}
+
+/**
+ * Set the timing function of the animation named `animationName` on `selector`: in its
+ * `animation:` shorthand item, in a winning `animation-timing-function` longhand (expanded
+ * per animation when it lists fewer), or as a new longhand when neither carries one.
+ */
+export function setAnimationTimingFunction(
+  source: string,
+  selector: string,
+  animationName: string,
+  value: string,
+): TimelineEditResult {
+  const v = value.trim();
+  if (!isEasing(v)) return fail(`'${v}' is not a timing function`);
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return fail(cur);
+  const resolved = resolveDeclarations(cur.sheet.rules, selector);
+  if ("error" in resolved) return fail(resolved.error);
+  const loc = locateTiming(source, resolved.declarations, animationName);
+  if (!loc)
+    return fail(`animation '${animationName}' not found on '${selector}'`);
+
+  let splice: Splice;
+  if (loc.at?.kind === "longhand") {
+    const vs = loc.at.decl.valueSpan;
+    const items = splitTopLevel(source.slice(vs.start, vs.end)).map((it) =>
+      it.text.trim(),
+    );
+    const list = Array.from(
+      { length: Math.max(loc.slots, items.length) },
+      (_, i) => (i === loc.index ? v : items[i % items.length]),
+    );
+    splice = { start: vs.start, end: vs.end, text: list.join(", ") };
+  } else if (loc.at) {
+    const vs = loc.at.decl.valueSpan;
+    const item = splitTopLevel(source.slice(vs.start, vs.end))[loc.index];
+    const base = vs.start + item.start;
+    const m = ITEM_EASING_RE.exec(item.text);
+    if (m)
+      splice = {
+        start: base + m.index,
+        end: base + m.index + m[0].length,
+        text: v,
+      };
+    else {
+      const name = new RegExp(
+        `(^|[^\\w-])${escapeRe(animationName)}(?=[^\\w-]|$)`,
+      ).exec(item.text)!;
+      const p = base + name.index + name[0].length;
+      splice = { start: p, end: p, text: ` ${v}` };
+    }
+  } else {
+    // The other animations keep the default they had.
+    const list = Array.from({ length: loc.slots }, (_, i) =>
+      i === loc.index ? v : "ease",
+    );
+    splice = insertLonghand(
+      source,
+      loc.anchor,
+      "animation-timing-function",
+      list.join(", "),
+    );
+  }
+  return commitValidated(applySplices(source, [splice]), cur.errs);
 }
 
 // --- moveKeyframe ------------------------------------------------------------

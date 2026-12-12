@@ -54,16 +54,37 @@ export const SHORTHAND_OF: Record<string, string> = {
   ry: "border-radius",
 };
 
-/** Geometry fields per shape type, from docs/reference.md. */
-export const GEOMETRY: Record<string, string[]> = {
-  rect: ["x", "y", "width", "height", "rx"],
-  circle: ["cx", "cy", "r"],
-  ellipse: ["cx", "cy", "rx", "ry"],
-  image: ["x", "y", "width", "height"],
-  text: ["x", "y", "font-size"],
-  star: ["cx", "cy", "outer-radius", "inner-radius", "sides", "rotation"],
-  polygon: ["cx", "cy", "outer-radius", "sides", "rotation"],
-};
+/**
+ * A number field's view of a value: `shown` is what the field displays, `store` turns a displayed
+ * number back into source text in the original unit. `scale` applies only to unitless values
+ * (opacity 0.5 shows as 50). Null when the value is not a plain number (var(), calc(), keywords).
+ */
+export function numberView(
+  value: string | undefined,
+  opts: { unit?: string; scale?: number } = {},
+): { shown: number | null; unit: string; scale: number } | null {
+  if (value === undefined)
+    return { shown: null, unit: opts.unit ?? "", scale: opts.scale ?? 1 };
+  const p = parseNumber(value);
+  if (!p) return null;
+  const scale = p.unit ? 1 : (opts.scale ?? 1);
+  return { shown: Number((p.n * scale).toFixed(3)), unit: p.unit, scale };
+}
+
+/** Source text for displayed number `n` under `view`. */
+export function storeNumber(
+  n: number,
+  view: { unit: string; scale: number },
+): string {
+  return `${fmt(n / view.scale)}${view.unit}`;
+}
+
+/** Arrow/scrub step for a unit: seconds move by tenths. */
+export const unitStep = (unit: string) => (unit === "s" ? 0.1 : 1);
+
+let gesture = 0;
+/** A fresh coalesce key: one per continuous gesture, unique across remounts. */
+export const nextGesture = () => `g${++gesture}`;
 
 /** A double-quoted CSS string; escapes the user typed (`\n`, `\"`) are kept as written. */
 export function cssString(text: string): string {

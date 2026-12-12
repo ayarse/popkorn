@@ -1,0 +1,478 @@
+// Inspector building blocks: sections, text, number and dropdown fields over one declaration.
+
+import { Check, ChevronDown } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { EnumSpec } from "@/components/edit/enums";
+import {
+  keepUnit,
+  nextGesture,
+  numberView,
+  stepNumber,
+  storeNumber,
+  unitStep,
+} from "@/components/edit/values";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+
+export type Commit = (value: string | null, coalesceKey?: string) => void;
+
+/** One declaration as the inspector sees it; `commit(null)` removes it. */
+export interface FieldModel {
+  property: string;
+  /** Shown value: the rule's own, or the root custom property it is bound to. */
+  value: string | undefined;
+  /** The root custom property this field edits through `var()`. */
+  tag?: string;
+  /** Where the value comes from when a shorthand sets it. */
+  hint?: string;
+  commit: Commit;
+}
+
+export const boxClass =
+  "flex h-7 min-w-0 items-center rounded-md border border-input bg-background/60 text-[11px] text-foreground focus-within:ring-2 focus-within:ring-ring";
+const inputClass =
+  "h-full min-w-0 flex-1 bg-transparent font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/50";
+
+/** Coalesces a gesture's commits to one per animation frame; `flush` sends the trailing value now. */
+export function useFrameCommit(commit: Commit) {
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  const s = useRef({
+    raf: 0,
+    value: null as string | null,
+    key: undefined as string | undefined,
+  });
+  const flush = () => {
+    const st = s.current;
+    if (!st.raf) return;
+    cancelAnimationFrame(st.raf);
+    st.raf = 0;
+    commitRef.current(st.value, st.key);
+  };
+  const schedule = (value: string | null, key: string) => {
+    const st = s.current;
+    st.value = value;
+    st.key = key;
+    st.raf ||= requestAnimationFrame(() => {
+      st.raf = 0;
+      commitRef.current(st.value, st.key);
+    });
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: flush the trailing value on unmount only
+  useEffect(() => flush, []);
+  return { schedule, flush };
+}
+
+export function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  /** Header controls (add/remove), right-aligned. */
+  action?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="space-y-2 border-b border-border px-3 py-2.5"
+    >
+      <div className="flex h-5 items-center justify-between">
+        <h3 className="text-[11px] font-semibold text-foreground">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Two controls side by side. */
+export const Row = ({ children }: { children: ReactNode }) => (
+  <div className="grid grid-cols-2 gap-2">{children}</div>
+);
+
+function TagChip({ tag }: { tag?: string }) {
+  if (!tag) return null;
+  return (
+    <span
+      className="mr-1 shrink-0 rounded bg-secondary px-1 font-mono text-[10px] text-muted-foreground"
+      title={`Bound to ${tag}: edits change the variable on root`}
+    >
+      {tag}
+    </span>
+  );
+}
+
+/** Free-text declaration row: commits on Enter or blur, Escape reverts, empty removes. */
+export function TextField({
+  model,
+  label,
+  plain,
+  autoFocus,
+  onAutoFocus,
+  bare,
+  className,
+}: {
+  model: FieldModel;
+  label?: string;
+  /** Just the input, no label column (the accessible name stays). */
+  bare?: boolean;
+  /** No unit carry-over and no arrow stepping. */
+  plain?: boolean;
+  autoFocus?: boolean;
+  onAutoFocus?: () => void;
+  className?: string;
+}) {
+  const { value, hint } = model;
+  const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
+  useEffect(() => {
+    if (!autoFocus) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+    onAutoFocus?.();
+  }, []);
+  const [draft, setDraft] = useState<string | null>(null);
+  const key = useRef("");
+  const shown = draft ?? value ?? "";
+  const name = label ?? model.property;
+
+  const commit = (text: string) => {
+    const v = text.trim();
+    if (v === (value ?? "")) return;
+    model.commit(v === "" ? null : plain ? v : keepUnit(v, value));
+  };
+
+  return (
+    <div
+      className={cn(
+        !bare && "grid grid-cols-[84px_1fr] items-center gap-2",
+        className,
+      )}
+    >
+      {!bare && (
+        <label
+          htmlFor={id}
+          className="truncate text-[11px] text-muted-foreground"
+          title={model.tag ? `${name} → ${model.tag}` : name}
+        >
+          {name}
+        </label>
+      )}
+      <div className={cn(boxClass, "pl-2")}>
+        <input
+          ref={inputRef}
+          id={id}
+          aria-label={bare ? name : undefined}
+          value={shown}
+          placeholder={hint ?? "none"}
+          title={hint ?? (shown.length > 30 ? shown : undefined)}
+          spellCheck={false}
+          onFocus={() => {
+            key.current = nextGesture();
+            setDraft(value ?? "");
+          }}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (draft !== null) commit(draft);
+            setDraft(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit(shown);
+              setDraft(null);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              setDraft(value ?? "");
+            } else if (
+              !plain &&
+              (e.key === "ArrowUp" || e.key === "ArrowDown")
+            ) {
+              const step =
+                (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1);
+              const next = stepNumber(shown, step);
+              if (!next) return;
+              e.preventDefault();
+              setDraft(null);
+              model.commit(next, key.current);
+            }
+          }}
+          className={inputClass}
+        />
+        <TagChip tag={model.tag} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Figma-style number input: a short label inside the field that scrubs on drag, arrows step
+ * by 1 (Shift 10), and the source unit is kept. A non-numeric value (var(), calc()) stays text.
+ */
+export function NumberField({
+  model,
+  label,
+  name,
+  unit = "",
+  scale,
+  min,
+  max,
+  suffix,
+}: {
+  model: FieldModel;
+  /** Short in-field label (X, W, a glyph). */
+  label: ReactNode;
+  /** Accessible name; defaults to the property. */
+  name?: string;
+  /** Unit for a value typed into an empty field. */
+  unit?: string;
+  /** Display multiplier for unitless values (100 shows opacity as %). */
+  scale?: number;
+  min?: number;
+  max?: number;
+  /** Shown after the number instead of the unit. */
+  suffix?: string;
+}) {
+  const id = useId();
+  const view = numberView(model.value, { unit, scale });
+  const [draft, setDraft] = useState<string | null>(null);
+  const key = useRef("");
+  const { schedule, flush } = useFrameCommit(model.commit);
+  const raw = model.value ?? "";
+  const shownText = view
+    ? view.shown === null
+      ? ""
+      : String(view.shown)
+    : raw;
+  const shown = draft ?? shownText;
+  const clamp = (n: number) =>
+    Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min ?? -Infinity, n));
+  const step = view ? unitStep(view.unit) : 1;
+  const unitLabel =
+    suffix ?? (view && view.unit !== "px" && view.unit ? view.unit : "");
+
+  const write = (n: number, coalesceKey?: string) =>
+    view && model.commit(storeNumber(clamp(n), view), coalesceKey);
+
+  const commitText = (text: string) => {
+    const t = text.trim();
+    if (t === shownText) return;
+    if (t === "") return model.commit(null);
+    const n = Number(t);
+    if (view && t !== "" && Number.isFinite(n)) return write(n);
+    model.commit(keepUnit(t, model.value));
+  };
+
+  const scrub = (e: React.PointerEvent<HTMLLabelElement>) => {
+    if (!view || e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const n0 = view.shown ?? 0;
+    const k = nextGesture();
+    const move = (ev: PointerEvent) => {
+      const n = clamp(
+        n0 + Math.round(ev.clientX - x0) * step * (ev.shiftKey ? 10 : 1),
+      );
+      schedule(storeNumber(n, view), k);
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      flush();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
+
+  return (
+    <div
+      className={boxClass}
+      title={
+        model.hint ??
+        (model.tag ? `${name ?? model.property} → ${model.tag}` : undefined)
+      }
+    >
+      <label
+        htmlFor={id}
+        onPointerDown={scrub}
+        className={cn(
+          "flex h-full w-7 shrink-0 select-none items-center justify-center text-[10px] text-muted-foreground",
+          view && "cursor-ew-resize hover:text-foreground",
+        )}
+      >
+        {label}
+      </label>
+      <input
+        id={id}
+        aria-label={name ?? model.property}
+        inputMode={view ? "decimal" : undefined}
+        value={shown}
+        placeholder={model.hint ? "…" : "—"}
+        spellCheck={false}
+        onFocus={() => {
+          key.current = nextGesture();
+          setDraft(shownText);
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          if (draft !== null) commitText(draft);
+          setDraft(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commitText(shown);
+            setDraft(null);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            setDraft(shownText);
+          } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            const dir = e.key === "ArrowUp" ? 1 : -1;
+            const delta = dir * step * (e.shiftKey ? 10 : 1);
+            if (view) {
+              e.preventDefault();
+              setDraft(null);
+              write((view.shown ?? 0) + delta, key.current);
+              return;
+            }
+            const next = stepNumber(raw, delta);
+            if (!next) return;
+            e.preventDefault();
+            setDraft(null);
+            model.commit(next, key.current);
+          }
+        }}
+        className={inputClass}
+      />
+      {unitLabel && (
+        <span className="pr-1.5 text-[10px] text-muted-foreground">
+          {unitLabel}
+        </span>
+      )}
+      <TagChip tag={model.tag} />
+    </div>
+  );
+}
+
+function EnumMenu({
+  model,
+  spec,
+  name,
+  children,
+}: {
+  model: FieldModel;
+  spec: EnumSpec;
+  name: string;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="max-h-72 min-w-[10rem] overflow-y-auto"
+      >
+        <DropdownMenuRadioGroup
+          value={model.value ?? ""}
+          onValueChange={(v) => model.commit(v)}
+        >
+          {spec.options.map((o) => (
+            <DropdownMenuRadioItem key={o} value={o} className="text-[12px]">
+              {o}
+              {model.value === undefined && o === spec.fallback && (
+                <span className="ml-auto text-[10px] text-muted-foreground">
+                  default
+                </span>
+              )}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        {model.value !== undefined && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-[12px]"
+              onSelect={() => model.commit(null)}
+            >
+              <Check className="invisible" />
+              Remove {name} ({spec.fallback})
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A keyword dropdown; an off-table value (var(), a list, a number) shows as text with the menu beside it. */
+export function EnumField({
+  model,
+  spec,
+  label,
+}: {
+  model: FieldModel;
+  spec: EnumSpec;
+  /** Short in-field label. */
+  label: string;
+}) {
+  const v = model.value;
+  const name = model.property;
+  const onTable = v === undefined || spec.options.includes(v);
+  if (!onTable)
+    return (
+      <div className="flex min-w-0 gap-1">
+        <NumberField model={model} label={label} name={name} />
+        <EnumMenu model={model} spec={spec} name={name}>
+          <button
+            type="button"
+            aria-label={`Choose ${name}`}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md border border-input bg-background/60 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronDown className="size-3.5" />
+          </button>
+        </EnumMenu>
+      </div>
+    );
+  return (
+    <EnumMenu model={model} spec={spec} name={name}>
+      <button
+        type="button"
+        aria-label={`${name}: ${v ?? `${spec.fallback} (default)`}`}
+        title={model.hint ?? (model.tag ? `${name} → ${model.tag}` : name)}
+        className={cn(
+          boxClass,
+          "w-full gap-1 pr-1.5 text-left hover:border-ring/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        )}
+      >
+        <span className="w-7 shrink-0 text-center text-[10px] text-muted-foreground">
+          {label}
+        </span>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            v === undefined && "text-muted-foreground",
+          )}
+        >
+          {v ?? spec.fallback}
+        </span>
+        <TagChip tag={model.tag} />
+        <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+      </button>
+    </EnumMenu>
+  );
+}
