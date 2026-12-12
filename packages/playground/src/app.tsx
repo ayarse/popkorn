@@ -1,22 +1,39 @@
-import type { PopkornPlayer } from "@popkorn/player";
-import { useEffect, useState } from "react";
+import type { PopkornPlayer, SceneNode } from "@popkorn/player";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import AgentPanel from "@/components/agent/agent-panel";
 import { AppHeader } from "@/components/app-header";
+import { InspectorPanel } from "@/components/edit/inspector-panel";
+import { type PanelTab, PanelTabs } from "@/components/edit/panel-tabs";
+import {
+  reconcileSelection,
+  type Selection,
+  selectionFor,
+} from "@/components/edit/scene-keys";
 import { ImportModal } from "@/components/import-modal";
 import { PlayerPanel } from "@/components/player-panel";
 import { ShareModal } from "@/components/share-modal";
 import { SourcePanel } from "@/components/source-panel";
-import { TimelinePanel } from "@/components/timeline-panel";
+import {
+  type TimelineControl,
+  TimelinePanel,
+} from "@/components/timeline-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useLottieCompat } from "@/hooks/use-lottie-compat";
 import { useScene } from "@/hooks/use-scene";
 import { useWebMcp } from "@/hooks/use-webmcp";
+import { getDeclarations } from "@/lib/source-edits";
+import { propertyEdit } from "@/lib/timeline-edits";
 import { maybeStartTour } from "@/lib/tour";
 import { cn } from "@/lib/utils";
 
 const COPILOT_OPEN_KEY = "popkorn:copilot-open";
 const SOURCE_COLLAPSED_KEY = "popkorn:source-collapsed";
+const MODE_KEY = "popkorn:mode";
+const AUTO_KEY_KEY = "popkorn:auto-key";
+
+export type Mode = "prompt" | "edit";
 
 function App({
   intro = false,
@@ -30,7 +47,9 @@ function App({
 }) {
   const scene = useScene();
   const lottieCompat = useLottieCompat(scene.playerSource);
-  const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const selectedSelector = selection?.selector ?? null;
+  const [sceneRoot, setSceneRoot] = useState<SceneNode | null>(null);
   useWebMcp(
     scene.source,
     scene.applyGenerated,
@@ -49,22 +68,103 @@ function App({
   // Clear selection when loading a different scene.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on scene swap
   useEffect(() => {
-    setSelectedSelector(null);
+    setSelection(null);
   }, [scene.currentExample, scene.community?.id, scene.importResult]);
 
-  // Clicking an element on the canvas selects its selector for the agent.
+  // A rebuild keeps the selected node if it still exists.
+  useEffect(() => {
+    if (sceneRoot) setSelection((s) => s && reconcileSelection(sceneRoot, s));
+  }, [sceneRoot]);
+
+  // Desktop: editor | player | copilot. Mobile: player on top / editor below,
+  // copilot as a fullscreen drawer, no timeline.
+  const isMobile = useIsMobile();
+  // Edit mode is desktop-only.
+  const [storedMode, setStoredMode] = useState<Mode>("prompt");
+  const mode: Mode = isMobile ? "prompt" : storedMode;
+  const editing = mode === "edit";
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const [panelTab, setPanelTab] = useState<PanelTab>("copilot");
+  const [autoKey, setAutoKeyState] = useState(false);
+  const setAutoKey = (on: boolean) => {
+    setAutoKeyState(on);
+    try {
+      localStorage.setItem(AUTO_KEY_KEY, on ? "1" : "0");
+    } catch {}
+  };
+  const timelineRef = useRef<TimelineControl | null>(null);
+
+  // Inspector/canvas seam: the edit result (keyed at the playhead with auto-key on) for the caller to commit.
+  // Canvas and inspector writes; with auto-key on, the selected rule's changed values become keyframes at the playhead.
+  // NOTE: only the selected rule is re-keyed; a drag that writes a wrapper group stays a static edit.
+  const editSource = (next: string, coalesceKey?: string) => {
+    const sel = selection?.selector;
+    const before = sel ? getDeclarations(scene.source, sel) : null;
+    const after = sel ? getDeclarations(next, sel) : null;
+    if (!(editing && autoKey && sel && before && after))
+      return scene.replaceSource(next, coalesceKey);
+    const was = new Map(before.map((d) => [d.property, d.value]));
+    const now = new Map(after.map((d) => [d.property, d.value]));
+    const changed = [...now].filter(([p, v]) => was.get(p) !== v);
+    if (!changed.length || [...was.keys()].some((p) => !now.has(p)))
+      return scene.replaceSource(next, coalesceKey);
+    let src = scene.source;
+    for (const [property, value] of changed) {
+      const r = propertyEdit(src, sel, property, value, {
+        autoKey: true,
+        timeMs: timelineRef.current?.getTime() ?? 0,
+      });
+      if (!r.ok)
+        return toast.error("Couldn't add a keyframe", { description: r.error });
+      src = r.source;
+    }
+    scene.replaceSource(src, coalesceKey);
+  };
+  const setMode = (next: Mode) => {
+    setStoredMode(next);
+    setPanelTab(next === "edit" ? "inspector" : "copilot");
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {}
+  };
+
+  // Prompt mode: clicking an element selects its selector for the agent (edit mode hit-tests instead).
   useEffect(() => {
     if (!player) return;
     const onClick = (e: Event) => {
-      const sel = (e as CustomEvent<{ selector?: string }>).detail?.selector;
-      if (sel && sel !== "root") setSelectedSelector(sel);
+      if (editingRef.current) return;
+      const d = (e as CustomEvent<{ selector?: string; id?: string }>).detail;
+      const sel = d?.selector;
+      if (sel && sel !== "root")
+        setSelection({ selector: sel, id: d.id ?? sel.slice(1), key: null });
     };
     player.addEventListener("popkorn:click", onClick);
     return () => player.removeEventListener("popkorn:click", onClick);
   }, [player]);
-  // Desktop: editor | player | copilot. Mobile: player on top / editor below,
-  // copilot as a fullscreen drawer, no timeline.
-  const isMobile = useIsMobile();
+  // Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z or Ctrl+Y redoes, except inside text fields and the editor.
+  const sceneRef = useRef(scene);
+  sceneRef.current = scene;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const t = e.target;
+      if (
+        t instanceof HTMLElement &&
+        (t.isContentEditable || t.closest("input, textarea, select"))
+      )
+        return;
+      const key = e.key.toLowerCase();
+      const redo = (key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey);
+      if (!redo && !(key === "z" && !e.shiftKey)) return;
+      e.preventDefault();
+      if (redo) sceneRef.current.redo();
+      else sceneRef.current.undo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Desktop collapses source by default (canvas-first); mobile keeps its stacked
   // player-on-top / editor-below layout.
   const [sourceCollapsed, setSourceCollapsedState] = useState(false);
@@ -88,10 +188,17 @@ function App({
     if (window.matchMedia("(max-width: 639px)").matches) return;
     let storedCopilot: string | null = null;
     let storedSource: string | null = null;
+    let savedMode: string | null = null;
     try {
+      setAutoKeyState(localStorage.getItem(AUTO_KEY_KEY) === "1");
       storedCopilot = localStorage.getItem(COPILOT_OPEN_KEY);
       storedSource = localStorage.getItem(SOURCE_COLLAPSED_KEY);
+      savedMode = localStorage.getItem(MODE_KEY);
     } catch {}
+    if (savedMode === "edit") {
+      setStoredMode("edit");
+      setPanelTab("inspector");
+    }
     setCopilotOpenState(storedCopilot !== null ? storedCopilot === "1" : true);
     setSourceCollapsedState(
       storedSource !== null ? storedSource === "1" : true,
@@ -173,30 +280,63 @@ function App({
               onError={scene.setError}
               player={player}
               onPlayerReady={setPlayer}
+              onSceneRoot={setSceneRoot}
+              mode={mode}
+              onModeChange={setMode}
+              selection={selection}
+              onSelect={(s) => {
+                // A new text element opens the inspector to type its content.
+                if (s?.focus) setPanelTab("inspector");
+                setSelection(s);
+              }}
+              onEdit={editSource}
               exportTarget={scene.exportTarget}
               onExportTargetChange={scene.setExportTarget}
               lottieCompat={lottieCompat}
               selectedSelector={selectedSelector}
-              onClearSelection={() => setSelectedSelector(null)}
-              copilotOpen={copilotOpen}
-              onToggleCopilot={() => setCopilotOpen(!copilotOpen)}
+              onClearSelection={() => setSelection(null)}
+              copilotOpen={editing ? panelTab === "copilot" : copilotOpen}
+              onToggleCopilot={() =>
+                editing
+                  ? setPanelTab(
+                      panelTab === "copilot" ? "inspector" : "copilot",
+                    )
+                  : setCopilotOpen(!copilotOpen)
+              }
             />
           </div>
 
-          {/* Agent panel — sidebar on desktop, fullscreen drawer on mobile */}
+          {/* Agent panel — sidebar on desktop, fullscreen drawer on mobile.
+              Always mounted: it owns the agent's live connection. */}
           <AgentPanel
-            open={copilotOpen}
-            onClose={() => setCopilotOpen(false)}
+            open={editing ? panelTab === "copilot" : copilotOpen}
+            onClose={() =>
+              editing ? setPanelTab("inspector") : setCopilotOpen(false)
+            }
+            tabs={
+              editing && <PanelTabs value={panelTab} onChange={setPanelTab} />
+            }
             source={scene.source}
             onApplySource={scene.applyGenerated}
             exportTarget={scene.exportTarget}
             lottieWarnings={lottieCompat.warnings}
             selectedSelector={selectedSelector}
-            onClearSelection={() => setSelectedSelector(null)}
+            onClearSelection={() => setSelection(null)}
             importedFrom={scene.importedFrom}
             onImport={() => setShowImport(true)}
             fullscreen={isMobile}
           />
+          {editing && panelTab === "inspector" && (
+            <InspectorPanel
+              tabs={<PanelTabs value={panelTab} onChange={setPanelTab} />}
+              source={scene.source}
+              onEdit={editSource}
+              player={player}
+              sceneRoot={sceneRoot}
+              selection={selection}
+              onSelect={setSelection}
+            />
+          )}
         </div>
 
         {/* Timeline is desktop-only — skip it entirely on mobile. */}
@@ -206,7 +346,25 @@ function App({
             source={scene.source}
             onEditSource={scene.replaceSource}
             selectedSelector={selectedSelector}
-            onSelectSelector={setSelectedSelector}
+            onSelectSelector={(sel) =>
+              setSelection(
+                sel === null
+                  ? null
+                  : ((sceneRoot && selectionFor(sceneRoot, sel)) ?? {
+                      selector: sel,
+                      id: sel.replace(/^[#.]/, ""),
+                      key: null,
+                    }),
+              )
+            }
+            onUndo={scene.undo}
+            onRedo={scene.redo}
+            canUndo={scene.canUndo}
+            canRedo={scene.canRedo}
+            editing={editing}
+            autoKey={autoKey}
+            onAutoKeyChange={setAutoKey}
+            controlRef={timelineRef}
           />
         )}
 

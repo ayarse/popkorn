@@ -1,7 +1,21 @@
-import { AlertCircle, ChevronDown, ChevronUp, Pause, Play } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
+  Pause,
+  Play,
+  Redo2,
+  Undo2,
+} from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { InlineScrubber, TimeInput, TimeReadout } from "./playhead";
 import { ZOOM_MAX, ZOOM_MIN } from "./scale";
@@ -20,6 +34,12 @@ export function TransportBar({
   editErr,
   zoom,
   onZoom,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  autoKey,
+  onAutoKeyChange,
 }: {
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -32,6 +52,13 @@ export function TransportBar({
   editErr: string | null;
   zoom: number;
   onZoom: (zoom: number) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Undefined hides the auto-key toggle (outside edit mode). */
+  autoKey?: boolean;
+  onAutoKeyChange?: (on: boolean) => void;
 }) {
   return (
     <div
@@ -57,6 +84,25 @@ export function TransportBar({
 
       <div className="h-4 w-px bg-border/60" />
 
+      <HistoryButton
+        label="Undo"
+        shortcut="⌘Z"
+        onClick={onUndo}
+        disabled={!canUndo}
+      >
+        <Undo2 className="size-3.5" />
+      </HistoryButton>
+      <HistoryButton
+        label="Redo"
+        shortcut="⇧⌘Z"
+        onClick={onRedo}
+        disabled={!canRedo}
+      >
+        <Redo2 className="size-3.5" />
+      </HistoryButton>
+
+      <div className="h-4 w-px bg-border/60" />
+
       <Button
         variant="ghost"
         size="icon"
@@ -77,6 +123,32 @@ export function TransportBar({
         <span>ms</span>
         <TimeReadout clock={clock} displayEnd={displayEnd} />
       </div>
+
+      {autoKey !== undefined && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={autoKey}
+              onClick={() => onAutoKeyChange?.(!autoKey)}
+              className={cn(
+                "h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground",
+                autoKey &&
+                  "bg-destructive/15 text-destructive hover:text-destructive",
+              )}
+            >
+              <KeyRound className="size-3.5" />
+              <span>Auto-key</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {autoKey
+              ? "Edits write keyframes at the playhead"
+              : "Edits change static values"}
+          </TooltipContent>
+        </Tooltip>
+      )}
 
       {!expanded && !disabled && (
         <InlineScrubber
@@ -118,5 +190,39 @@ export function TransportBar({
         />
       </div>
     </div>
+  );
+}
+
+function HistoryButton({
+  label,
+  shortcut,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  shortcut: string;
+  onClick: () => void;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onClick}
+          disabled={disabled}
+          aria-label={label}
+          className="size-7"
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {label} <span className="text-muted-foreground">{shortcut}</span>
+      </TooltipContent>
+    </Tooltip>
   );
 }

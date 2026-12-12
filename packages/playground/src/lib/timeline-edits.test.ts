@@ -1,5 +1,20 @@
 import { expect, test } from "bun:test";
-import { moveKeyframe, retimeAnimation } from "./timeline-edits";
+import {
+  addAnimation,
+  deleteKeyframe,
+  findAnimationFor,
+  isAnimatableProperty,
+  keyframesUsers,
+  makeKeyframesUnique,
+  moveKeyframe,
+  offsetAtTime,
+  propertyEdit,
+  readKeyframe,
+  retimeAnimation,
+  setKeyframeEasing,
+  upsertKeyframe,
+  upsertKeyframeAt,
+} from "./timeline-edits";
 
 // Helper: assert ok and return the new source.
 function ok(r: ReturnType<typeof retimeAnimation>): string {
@@ -124,4 +139,314 @@ test("moveKeyframe: unknown @keyframes errors", () => {
   const r = moveKeyframe("@keyframes k { 0% { opacity: 0; } }", "nope", 0, 0.5);
   expect(r.ok).toBe(false);
   if (!r.ok) expect(r.error).toContain("nope");
+});
+
+// --- offsetAtTime ------------------------------------------------------------
+
+const timing = (o: Partial<Parameters<typeof offsetAtTime>[0]> = {}) => ({
+  delay: 0,
+  duration: 1000,
+  iterationCount: 1,
+  direction: "normal" as const,
+  ...o,
+});
+const off = (t: Parameters<typeof offsetAtTime>[0], ms: number) => {
+  const r = offsetAtTime(t, ms);
+  if ("error" in r) throw new Error(r.error);
+  return r.offset;
+};
+
+test("offsetAtTime: delay, iterations, direction, end", () => {
+  expect(off(timing({ delay: 500 }), 750)).toBeCloseTo(0.25);
+  expect(off(timing({ iterationCount: 3 }), 2250)).toBeCloseTo(0.25);
+  expect(off(timing({ iterationCount: 2 }), 2000)).toBe(1);
+  expect(off(timing({ direction: "reverse" }), 250)).toBeCloseTo(0.75);
+  expect(
+    off(timing({ iterationCount: 2, direction: "alternate" }), 1250),
+  ).toBeCloseTo(0.75);
+  expect(
+    off(timing({ iterationCount: 2, direction: "alternate-reverse" }), 250),
+  ).toBeCloseTo(0.75);
+  expect(off(timing({ iterationCount: Infinity }), 5500)).toBeCloseTo(0.5);
+  expect(off(timing({ delay: -500 }), 0)).toBeCloseTo(0.5);
+});
+
+test("offsetAtTime: rejects outside the active span", () => {
+  expect("error" in offsetAtTime(timing({ delay: 500 }), 100)).toBe(true);
+  expect("error" in offsetAtTime(timing(), 1500)).toBe(true);
+  expect("error" in offsetAtTime(timing({ duration: 0 }), 0)).toBe(true);
+});
+
+// --- upsertKeyframe ----------------------------------------------------------
+
+const scene = (anim: string, kf: string) =>
+  `#b { type: rect; width: 10px; height: 10px; opacity: 1; animation: ${anim}; }\n${kf}`;
+
+test("upsert: reuses the stop near the time, keeps its other properties", () => {
+  const src = scene(
+    "f 1s linear",
+    "@keyframes f { 0% { opacity: 0; } 50% { opacity: 1; x: 5; } 100% { opacity: 0; } }",
+  );
+  const out = ok(upsertKeyframe(src, "#b", "f", "opacity", 510, "0.4"));
+  expect(out).toContain("50% { opacity: 0.4; x: 5; }");
+});
+
+test("upsert: inserts a new stop in sorted position", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f {\n  from { opacity: 0; }\n  to { opacity: 1; }\n}",
+  );
+  const out = ok(upsertKeyframe(src, "#b", "f", "opacity", 250, "0.8"));
+  expect(out).toContain(
+    "  from { opacity: 0; }\n  25% { opacity: 0.8; }\n  to { opacity: 1; }",
+  );
+});
+
+test("upsert: adds a property to an existing stop written as `to`", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f { from { opacity: 0 } to { opacity: 1 } }",
+  );
+  const out = ok(upsertKeyframe(src, "#b", "f", "x", 1000, "40"));
+  expect(out).toContain("to { opacity: 1; x: 40; }");
+});
+
+test("upsert: splits a comma-list stop before editing it", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }",
+  );
+  const out = ok(upsertKeyframe(src, "#b", "f", "opacity", 1000, "0.5"));
+  expect(ok(upsertKeyframe(src, "#b", "f", "opacity", 0, "0.5"))).toContain(
+    "{ 0% { opacity: 0.5; } 100% { opacity: 0; }",
+  );
+  expect(out).toContain(
+    "@keyframes f { 0% { opacity: 0; } 100% { opacity: 0.5; } 50%",
+  );
+  expect(out).not.toContain("0%, 100%");
+});
+
+test("upsert: maps through delay and alternate iterations", () => {
+  const src = scene(
+    "f 1s 500ms 2 alternate",
+    "@keyframes f { 0% { opacity: 0; } 100% { opacity: 1; } }",
+  );
+  // 1750ms → 2nd iteration (reversed), 25% in → offset 75%.
+  const out = ok(upsertKeyframe(src, "#b", "f", "opacity", 1750, "0.3"));
+  expect(out).toContain("75% { opacity: 0.3; }");
+});
+
+test("upsert: rejects a time outside the active span", () => {
+  const src = scene("f 1s 500ms", "@keyframes f { 0% { opacity: 0; } }");
+  const r = upsertKeyframe(src, "#b", "f", "opacity", 200, "1");
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toContain("before");
+});
+
+test("upsert: rejects a time-scaled subtree", () => {
+  const src = `#g { type: group; time-scale: 2; > #b { type: rect; width: 1px; height: 1px; animation: f 1s; } }
+@keyframes f { 0% { opacity: 0; } 100% { opacity: 1; } }`;
+  const r = upsertKeyframe(src, "#b", "f", "opacity", 200, "1");
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toContain("scaled");
+});
+
+test("upsert: rejects values that would break out of the declaration", () => {
+  const src = scene("f 1s", "@keyframes f { 0% { opacity: 0; } }");
+  expect(upsertKeyframeAt(src, "f", "opacity", 0, "1; fill: red").ok).toBe(
+    false,
+  );
+});
+
+test("readKeyframe: a transform channel row reads its source declaration", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f { 0% { transform: translate(0px, 0px); } 100% { transform: translate(10px, 0px) rotate(5deg); } }",
+  );
+  expect(readKeyframe(src, "f", "translateX", 1)).toEqual({
+    property: "transform",
+    value: "translate(10px, 0px) rotate(5deg)",
+    easing: null,
+  });
+});
+
+// --- deleteKeyframe ----------------------------------------------------------
+
+test("delete: removes one property, keeping the stop", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f { 0% { opacity: 0; } 50% { opacity: 1; x: 5; } }",
+  );
+  const out = ok(deleteKeyframe(src, "f", "x", 0.5));
+  expect(out).toContain("50% { opacity: 1; }");
+});
+
+test("delete: removes a stop that empties, with its easing", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f {\n  0% { opacity: 0; }\n  50% {\n    opacity: 1;\n    animation-timing-function: ease-in;\n  }\n  100% { opacity: 0; }\n}",
+  );
+  const out = ok(deleteKeyframe(src, "f", "opacity", 0.5));
+  expect(out).toContain(
+    "@keyframes f {\n  0% { opacity: 0; }\n  100% { opacity: 0; }\n}",
+  );
+});
+
+test("delete: drops one selector of a comma list", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }",
+  );
+  const out = ok(deleteKeyframe(src, "f", "opacity", 1));
+  expect(out).toContain(
+    "@keyframes f { 0% { opacity: 0; } 50% { opacity: 1; } }",
+  );
+});
+
+test("delete: refuses to empty the @keyframes", () => {
+  const src = scene("f 1s", "@keyframes f { 50% { opacity: 1; } }");
+  const r = deleteKeyframe(src, "f", "opacity", 0.5);
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toContain("last keyframe");
+});
+
+// --- setKeyframeEasing -------------------------------------------------------
+
+test("easing: adds, replaces, holds and removes a per-stop easing", () => {
+  const src = scene(
+    "f 1s",
+    "@keyframes f { 0% { opacity: 0; } 100% { opacity: 1; } }",
+  );
+  const a = ok(setKeyframeEasing(src, "f", 0, "ease-out"));
+  expect(a).toContain(
+    "0% { opacity: 0; animation-timing-function: ease-out; }",
+  );
+  const b = ok(setKeyframeEasing(a, "f", 0, "step-end"));
+  expect(b).toContain("animation-timing-function: step-end;");
+  expect(readKeyframe(b, "f", "opacity", 0)?.easing).toBe("step-end");
+  const c = ok(setKeyframeEasing(b, "f", 0, "cubic-bezier(0.2, 0, 0, 1)"));
+  expect(c).toContain("cubic-bezier(0.2, 0, 0, 1)");
+  const d = ok(setKeyframeEasing(c, "f", 0, null));
+  expect(d).toContain("0% { opacity: 0; }");
+});
+
+test("easing: rejects a non-easing and an out-of-range bezier", () => {
+  const src = scene("f 1s", "@keyframes f { 0% { opacity: 0; } }");
+  expect(setKeyframeEasing(src, "f", 0, "bouncy").ok).toBe(false);
+  expect(setKeyframeEasing(src, "f", 0, "cubic-bezier(2, 0, 0, 1)").ok).toBe(
+    false,
+  );
+});
+
+// --- shared @keyframes -------------------------------------------------------
+
+const shared = `#a { type: rect; width: 1px; height: 1px; animation: f 1s; }
+#b { type: rect; width: 1px; height: 1px; animation: spin 2s, f 1s; }
+@keyframes f { 0% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes spin { to { rotate: 90deg; } }`;
+
+test("keyframesUsers lists every rule playing a @keyframes", () => {
+  expect(keyframesUsers(shared, "f")).toEqual(["#a", "#b"]);
+});
+
+test("makeKeyframesUnique clones and repoints only that rule", () => {
+  const out = ok(makeKeyframesUnique(shared, "#b", "f"));
+  expect(out).toContain("animation: spin 2s, f-2 1s;");
+  expect(out).toContain(
+    "#a { type: rect; width: 1px; height: 1px; animation: f 1s; }",
+  );
+  expect(out).toContain(
+    "@keyframes f-2 { 0% { opacity: 0; } 100% { opacity: 1; } }",
+  );
+  expect(keyframesUsers(out, "f")).toEqual(["#a"]);
+  expect(makeKeyframesUnique(out, "#a", "f").ok).toBe(false);
+});
+
+// --- addAnimation ------------------------------------------------------------
+
+test("isAnimatableProperty follows the player registry", () => {
+  expect(isAnimatableProperty("opacity")).toBe(true);
+  expect(isAnimatableProperty("transform")).toBe(true);
+  expect(isAnimatableProperty("left")).toBe(true);
+  expect(isAnimatableProperty("type")).toBe(false);
+  expect(isAnimatableProperty("translateX")).toBe(false);
+});
+
+test("addAnimation: start at the static value, hold after, scene duration", () => {
+  const src = `:root { width: 100px; height: 100px; duration: 2s; }
+#b { type: rect; x: 10; width: 10px; height: 10px; }`;
+  const out = ok(addAnimation(src, "#b", "x", 500, "80"));
+  expect(out).toContain("animation: b-x 2s linear;");
+  expect(out).toContain(
+    "@keyframes b-x {\n  0% { x: 10; }\n  25%, 100% { x: 80; }\n}",
+  );
+});
+
+test("addAnimation: appends to an existing animation list", () => {
+  const out = ok(addAnimation(shared, "#a", "x", 400, "5"));
+  expect(out).toContain("animation: f 1s, a-x 1s linear;");
+  expect(out).toContain("40%, 100% { x: 5; }");
+});
+
+test("addAnimation: rejects non-animatable and already-animated properties", () => {
+  expect(addAnimation(shared, "#a", "type", 400, "circle").ok).toBe(false);
+  const r = addAnimation(shared, "#a", "opacity", 400, "0.5");
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toContain("'f'");
+});
+
+// --- propertyEdit (auto-key) -------------------------------------------------
+
+test("propertyEdit: auto-key off writes the static declaration", () => {
+  const out = ok(
+    propertyEdit(shared, "#a", "opacity", "0.5", {
+      autoKey: false,
+      timeMs: 500,
+    }),
+  );
+  expect(out).toContain("animation: f 1s; opacity: 0.5;");
+});
+
+test("propertyEdit: auto-key keys the animation that drives the property", () => {
+  expect(findAnimationFor(shared, "#b", "rotate")).toBe("spin");
+  expect(findAnimationFor(shared, "#b", "transform")).toBe("spin");
+  const out = ok(
+    propertyEdit(shared, "#a", "opacity", "0.5", {
+      autoKey: true,
+      timeMs: 500,
+    }),
+  );
+  expect(out).toContain("50% { opacity: 0.5; }");
+});
+
+test("propertyEdit: auto-key starts an animation, or edits statically at 0", () => {
+  const a = ok(
+    propertyEdit(shared, "#a", "x", "9", { autoKey: true, timeMs: 500 }),
+  );
+  expect(a).toContain("a-x 1s linear");
+  const b = ok(
+    propertyEdit(shared, "#a", "x", "9", { autoKey: true, timeMs: 0 }),
+  );
+  expect(b).toContain("x: 9;");
+  expect(b).not.toContain("@keyframes a-x");
+});
+
+// --- parser-expanded shorthands ---------------------------------------------
+
+test("border-radius: read, upsert and auto-key through the written shorthand", () => {
+  const src = `#b { type: rect; width: 10px; height: 10px; border-radius: 2px; animation: r 1s; }
+@keyframes r { 0% { border-radius: 2px; } 100% { border-radius: 8px; } }`;
+  expect(readKeyframe(src, "r", "rx", 1)?.property).toBe("border-radius");
+  expect(ok(upsertKeyframeAt(src, "r", "border-radius", 1, "6px"))).toContain(
+    "100% { border-radius: 6px; }",
+  );
+  expect(findAnimationFor(src, "#b", "border-radius")).toBe("r");
+  expect(isAnimatableProperty("border-radius", "4px")).toBe(true);
+  const out = ok(
+    propertyEdit(src, "#b", "border-radius", "5px", {
+      autoKey: true,
+      timeMs: 500,
+    }),
+  );
+  expect(out).toContain("50% { border-radius: 5px; }");
 });

@@ -1,0 +1,390 @@
+import { describe, expect, test } from "bun:test";
+import { dragBox, penD, penRule, shapeRule, textRule } from "./create";
+import {
+  ancestorKeys,
+  countBySelector,
+  nodeAtKey,
+  reconcileSelection,
+  selectionFor,
+  type TreeNode,
+} from "./scene-keys";
+import {
+  cssString,
+  keepUnit,
+  lastValue,
+  parseNumber,
+  pickerColor,
+  stepNumber,
+  varName,
+} from "./values";
+import { zoomAt } from "./view";
+
+const n = (id: string, children: TreeNode[] = [], className?: string) => ({
+  id,
+  className,
+  children,
+});
+// root > [#pill > [#knob], .dot, .dot]
+const tree: TreeNode = n("root", [
+  n("pill", [n("knob")]),
+  n("dot", [], "dot"),
+  n("dot", [], "dot"),
+]);
+
+describe("scene keys", () => {
+  test("nodeAtKey and ancestors", () => {
+    expect(nodeAtKey(tree, "@")?.id).toBe("root");
+    expect(nodeAtKey(tree, "@0.0")?.id).toBe("knob");
+    expect(nodeAtKey(tree, "@5")).toBeNull();
+    expect(ancestorKeys("@0.0")).toEqual(["@", "@0", "@0.0"]);
+    expect(ancestorKeys("@")).toEqual(["@"]);
+  });
+
+  test("selectionFor picks the first node of a rule, ignoring :state()", () => {
+    expect(selectionFor(tree, ".dot")).toEqual({
+      selector: ".dot",
+      id: "dot",
+      key: "@1",
+    });
+    expect(selectionFor(tree, "#knob:state(on)")?.key).toBe("@0.0");
+    expect(countBySelector(tree, ".dot")).toBe(2);
+  });
+
+  test("reconcile keeps a valid key, else falls back to the id, else clears", () => {
+    const sel = { selector: ".dot", id: "dot", key: "@2" };
+    expect(reconcileSelection(tree, sel)).toBe(sel);
+    expect(reconcileSelection(tree, { ...sel, key: "@0" })?.key).toBe("@1");
+    expect(reconcileSelection(tree, { ...sel, key: null })?.key).toBe("@1");
+    expect(reconcileSelection(tree, { ...sel, id: "gone" })).toBeNull();
+  });
+});
+
+describe("values", () => {
+  test("numbers keep their unit", () => {
+    expect(parseNumber("12px")).toEqual({ n: 12, unit: "px" });
+    expect(parseNumber(".5")).toEqual({ n: 0.5, unit: "" });
+    expect(parseNumber("calc(1px + 2px)")).toBeNull();
+    expect(stepNumber("10px", 1)).toBe("11px");
+    expect(stepNumber("-0.5", 10)).toBe("9.5");
+    expect(stepNumber("50%", -10)).toBe("40%");
+    expect(stepNumber("auto", 1)).toBeNull();
+    expect(keepUnit("20", "10px")).toBe("20px");
+    expect(keepUnit("20%", "10px")).toBe("20%");
+    expect(keepUnit("20", undefined)).toBe("20");
+    expect(keepUnit("red", "10px")).toBe("red");
+  });
+
+  test("picker colours only for exact hex", () => {
+    expect(pickerColor("#ABC")).toBe("#aabbcc");
+    expect(pickerColor("#112233")).toBe("#112233");
+    expect(pickerColor("#11223344")).toBeNull();
+    expect(pickerColor("red")).toBeNull();
+    expect(pickerColor("linear-gradient(red, blue)")).toBeNull();
+  });
+
+  test("var references and last declaration", () => {
+    expect(varName("var(--accent)")).toBe("--accent");
+    expect(varName("var( --a-b , #fff)")).toBe("--a-b");
+    expect(varName("calc(var(--a) * 2)")).toBeNull();
+    const decls = [
+      { property: "fill", value: "red" },
+      { property: "fill", value: "blue" },
+    ];
+    expect(lastValue(decls, "fill")).toBe("blue");
+    expect(lastValue(decls, "stroke")).toBeUndefined();
+  });
+});
+
+describe("view", () => {
+  test("zoomAt keeps the pointed spot still", () => {
+    const v = zoomAt({ x: 10, y: 20, scale: 1 }, 110, 120, 2);
+    // Content point under (110,120) was (100,100); it must still land there.
+    expect(v.scale).toBe(2);
+    expect(v.x + 100 * v.scale).toBe(110);
+    expect(v.y + 100 * v.scale).toBe(120);
+    expect(zoomAt(v, 0, 0, 1000).scale).toBe(16);
+  });
+});
+
+// --- drag gestures: the ghost must land where the engine draws the written source ---
+
+import {
+  buildSceneGraph,
+  computeLocalMatrix,
+  IDENTITY_MATRIX,
+  type Matrix3x3,
+  multiplyMatrices,
+  parse,
+  type SceneNode,
+} from "@popkorn/player";
+import {
+  resizeElement,
+  rotateElement,
+  rotationPivot,
+} from "@/lib/source-edits";
+import {
+  affineFrom3,
+  apply,
+  corners,
+  frameOf,
+  fromMatrix,
+  invert,
+  measureQuad,
+  resizeDrag,
+  resizeFactors,
+  rotateDrag,
+} from "./manipulate";
+
+type P = { x: number; y: number };
+
+function find(src: string, id: string): SceneNode {
+  const walk = (n: SceneNode): SceneNode | null =>
+    n.id === id
+      ? n
+      : n.children.reduce<SceneNode | null>((f, c) => f ?? walk(c), null);
+  return walk(buildSceneGraph(parse(src))) as SceneNode;
+}
+
+/** World matrix of a node: scene coords stand in for client px here. */
+function worldOf(n: SceneNode | null): Matrix3x3 {
+  const chain: SceneNode[] = [];
+  for (let c = n; c; c = c.parent) chain.push(c);
+  let m = IDENTITY_MATRIX;
+  for (let i = chain.length - 1; i >= 0; i--)
+    m = multiplyMatrices(m, computeLocalMatrix(chain[i]));
+  return m;
+}
+
+const BOX_OF: Record<string, (n: SceneNode) => P[]> = {
+  rect: (n) => {
+    const s = n.shapeData as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+    return corners({ x: s.x, y: s.y, width: s.width, height: s.height });
+  },
+  path: () => corners({ x: 0, y: 0, width: 100, height: 50 }),
+};
+
+/** Client quad, parent quad and measure for `id`, as the canvas would read them. */
+function setup(src: string, id: string, type: string) {
+  const n = find(src, id);
+  const local = BOX_OF[type](n);
+  const quad = local.map((c) => apply(fromMatrix(worldOf(n)), c));
+  const parentQuad = local.map((c) =>
+    apply(fromMatrix(computeLocalMatrix(n)), c),
+  );
+  const m = measureQuad(quad, parentQuad, fromMatrix(computeLocalMatrix(n)));
+  if (!m) throw new Error("degenerate");
+  const toParent = invert(fromMatrix(worldOf(n.parent)));
+  if (!toParent) throw new Error("singular parent");
+  return { n, m, toParent };
+}
+
+function landed(out: string, id: string, type: string): P[] {
+  const n = find(out, id);
+  return BOX_OF[type](n).map((c) => apply(fromMatrix(worldOf(n)), c));
+}
+
+const expectNear = (a: P[], b: P[]) =>
+  a.forEach((p, i) => {
+    expect(p.x).toBeCloseTo(b[i].x, 1);
+    expect(p.y).toBeCloseTo(b[i].y, 1);
+  });
+
+// A skewing ancestor: rotated and non-uniformly scaled.
+const wrap = (child: string) => `#par {
+  transform: translate(300px, 200px) rotate(25deg) scale(2, 0.5);
+
+  > ${child}
+}`;
+
+describe("drag gestures", () => {
+  const PATH = wrap(`#p {
+    type: path;
+    d: path("M0 0 L100 0 L100 50 L0 50 Z");
+    transform: translate(10px, 5px) rotate(10deg);
+  }`);
+  const RECT = wrap(`#r {
+    type: rect;
+    x: 10px;
+    y: 20px;
+    width: 80px;
+    height: 40px;
+    transform: rotate(-15deg);
+    transform-origin: center;
+  }`);
+
+  for (const [src, id, type] of [
+    [PATH, "p", "path"],
+    [RECT, "r", "rect"],
+  ] as const)
+    for (const uniform of [false, true])
+      test(`resize ${type}${uniform ? " (Shift)" : ""}: lands on the ghost`, () => {
+        const { n, m } = setup(src, id, type);
+        const r = resizeDrag(m, { hx: 1, hy: 1 }, { x: 37, y: -21 }, uniform);
+        const res = resizeElement(src, `#${id}`, type, frameOf(n, m.box), r);
+        if (!res.ok) throw new Error(res.error);
+        expectNear(landed(res.source, id, type), r.ghost);
+      });
+
+  for (const [src, id, type] of [
+    [PATH, "p", "path"],
+    [RECT, "r", "rect"],
+  ] as const)
+    for (const snap of [false, true])
+      test(`rotate ${type}${snap ? " (Shift)" : ""}: lands on the ghost`, () => {
+        const { n, m, toParent } = setup(src, id, type);
+        const frame = frameOf(n, m.box);
+        const a = apply(toParent, { x: 500, y: 100 });
+        const b = apply(toParent, { x: 420, y: 330 });
+        const pivot = rotationPivot(src, `#${id}`, type, frame);
+        const r = rotateDrag(m, pivot, a, b, frame.rotate, snap);
+        if (!r) throw new Error("no rotate");
+        if (snap) expect(r.target % 15).toBe(0);
+        const res = rotateElement(src, `#${id}`, type, frame, r.target);
+        if (!res.ok) throw new Error(res.error);
+        expectNear(landed(res.source, id, type), r.ghost);
+      });
+});
+
+test("resizeFactors: edge handles scale one axis about the centre; Shift and clamps", () => {
+  const b = { x: 0, y: 0, width: 100, height: 50 };
+  expect(resizeFactors(b, { hx: 1, hy: 0 }, { x: 150, y: 999 }, false)).toEqual(
+    {
+      fx: 1.5,
+      fy: 1,
+      anchor: { x: 0, y: 25 },
+    },
+  );
+  expect(
+    resizeFactors(b, { hx: 1, hy: 0 }, { x: 150, y: 0 }, true),
+  ).toMatchObject({
+    fx: 1.5,
+    fy: 1.5,
+  });
+  expect(
+    resizeFactors(b, { hx: -1, hy: -1 }, { x: 300, y: 300 }, false),
+  ).toMatchObject({
+    fx: 0.01,
+    fy: 0.02,
+    anchor: { x: 100, y: 50 },
+  });
+});
+
+test("affineFrom3 maps the triangle and inverts", () => {
+  const s: [P, P, P] = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 0, y: 1 },
+  ];
+  const d: [P, P, P] = [
+    { x: 5, y: 5 },
+    { x: 5, y: 7 },
+    { x: 2, y: 5 },
+  ];
+  const m = affineFrom3(s, d)!;
+  expectNear([apply(m, { x: 1, y: 1 })], [{ x: 2, y: 7 }]);
+  expectNear([apply(invert(m)!, { x: 2, y: 7 })], [{ x: 1, y: 1 }]);
+  expect(affineFrom3([s[0], s[0], s[0]], d)).toBeNull();
+});
+
+describe("creation", () => {
+  test("dragBox: any drag direction, Shift squares, click centres a default box", () => {
+    expect(dragBox({ x: 50, y: 50 }, { x: 10, y: 30 }, false)).toEqual({
+      x: 10,
+      y: 30,
+      width: 40,
+      height: 20,
+    });
+    expect(dragBox({ x: 0, y: 0 }, { x: 40, y: -10 }, true)).toEqual({
+      x: 0,
+      y: -40,
+      width: 40,
+      height: 40,
+    });
+    expect(dragBox({ x: 100, y: 100 }, null, false)).toEqual({
+      x: 50,
+      y: 50,
+      width: 100,
+      height: 100,
+    });
+  });
+
+  test("pen d: corners are L, a dragged handle makes C with its mirror, closing adds Z", () => {
+    const pts = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0, out: { x: 15, y: 5 } },
+      { x: 10, y: 10 },
+    ];
+    expect(penD(pts, false)).toBe("M0 0 C0 0 5 -5 10 0 C15 5 10 10 10 10");
+    expect(
+      penD(
+        pts.slice(0, 2).map(({ x, y }) => ({ x, y })),
+        true,
+      ),
+    ).toBe("M0 0 L10 0");
+    expect(
+      penD(
+        [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 },
+          { x: 0, y: 10 },
+        ],
+        true,
+      ),
+    ).toBe("M0 0 L10 0 L0 10 L0 0 Z");
+  });
+
+  test("penRule centres d on the anchors and places it with a translate", () => {
+    const rule = penRule(
+      "path-1",
+      [
+        { x: 100, y: 100 },
+        { x: 140, y: 120 },
+      ],
+      false,
+    );
+    expect(rule).toContain("d: 'M-20 -10 L20 10';");
+    expect(rule).toContain("transform: translate(120px, 110px);");
+    expect(rule).toContain("stroke: #60a5fa;");
+  });
+
+  test("every creation rule parses cleanly", () => {
+    for (const text of [
+      shapeRule("rect", "rect-1", { x: 1, y: 2, width: 3, height: 4 }),
+      shapeRule("ellipse", "ellipse-1", { x: 0, y: 0, width: 10, height: 20 }),
+      textRule("text-1", { x: 5.555, y: 6 }),
+      penRule(
+        "path-1",
+        [
+          { x: 0, y: 0 },
+          { x: 10, y: 0, out: { x: 12, y: 3 } },
+          { x: 0, y: 9 },
+        ],
+        true,
+      ),
+    ]) {
+      const sheet = parse(text);
+      expect(sheet.diagnostics.filter((d) => d.severity === "error")).toEqual(
+        [],
+      );
+      expect(sheet.rules).toHaveLength(1);
+    }
+  });
+
+  test("cssString escapes quotes and newlines and keeps typed escapes", () => {
+    expect(cssString('say "hi"')).toBe('"say \\"hi\\""');
+    expect(cssString("a\\nb")).toBe('"a\\nb"');
+    expect(cssString("end\\")).toBe('"end\\\\"');
+    expect(
+      parse(`#t { content: ${cssString('x "y" \\')}; }`).rules[0]
+        .declarations[0].value,
+    ).toEqual({
+      type: "string",
+      value: 'x "y" \\',
+    });
+  });
+});

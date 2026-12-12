@@ -122,6 +122,12 @@ agent *can't* infer from the code.
   (`lib/timeline-edits.ts`). Playhead time is a ref-backed clock, not React
   state: only `playhead.tsx` subscribes per frame. An edit restores the play
   position on the player's next `ready`.
+- **Undo** — one snapshot history in `useScene` (`lib/source-history.ts`)
+  for every source change. Typed text enters it on a 1s pause and is flushed
+  first before any other change or undo, so an outside undo never drops
+  typing; the editor keeps its native undo while focused. Loading an example,
+  community scene or import resets it; agent edits don't. A change that fires
+  repeatedly (a live drag) passes a `coalesceKey` to `replaceSource`.
 
 ## Deploying
 

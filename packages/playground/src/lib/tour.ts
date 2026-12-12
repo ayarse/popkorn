@@ -45,6 +45,16 @@ export async function startTour() {
           },
         },
         {
+          element: '[data-tour="mode"]',
+          popover: {
+            title: "Prompt and Edit",
+            description:
+              "Prompt to let your agent make the animation; switch to Edit to select elements on the canvas and fine-tune them by hand.",
+            side: "bottom",
+            align: "end",
+          },
+        },
+        {
           element: '[data-tour="import"]',
           popover: {
             title: "Import",
@@ -93,7 +103,7 @@ export async function startTour() {
           },
         },
       ] satisfies DriveStep[]
-    ).filter((s) => document.querySelector(s.element)),
+    ).filter((s) => document.querySelector(s.element)?.getClientRects().length),
   }).drive();
 }
 

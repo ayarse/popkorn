@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import "@popkorn/player"; // This registers the web component
-import type { PopkornPlayer } from "@popkorn/player";
+import type { PopkornPlayer, SceneNode } from "@popkorn/player";
 
 export interface MotionCanvasProps {
   /** CSS-like scene definition */
@@ -15,8 +15,10 @@ export interface MotionCanvasProps {
   fit?: "contain" | "cover" | "fill" | "none";
   /** Rendering backend. Read once at component init — change via a key remount. */
   renderer?: "canvas" | "svg";
-  /** Called when scene is ready */
-  onSceneReady?: () => void;
+  /** Suspend the scene's own hover/active/machine pointer input (edit mode). */
+  interactive?: boolean;
+  /** Called when scene is ready, with the built node tree. */
+  onSceneReady?: (sceneRoot: SceneNode) => void;
   /** Exposes the underlying player instance (fired on ready, null on unmount). */
   onPlayerReady?: (player: PopkornPlayer | null) => void;
   /** Called on error */
@@ -39,6 +41,7 @@ export function MotionCanvas({
   loop = true,
   fit = "contain",
   renderer = "canvas",
+  interactive = true,
   onSceneReady,
   onPlayerReady,
   onError,
@@ -47,14 +50,6 @@ export function MotionCanvas({
   children,
 }: MotionCanvasProps) {
   const playerRef = useRef<PopkornPlayer>(null);
-
-  // Set source when it changes
-  useEffect(() => {
-    const player = playerRef.current;
-    if (player) {
-      player.source = source;
-    }
-  }, [source]);
 
   // Reflect playback options as attributes (robust across React's custom-element
   // prop handling).
@@ -66,10 +61,16 @@ export function MotionCanvas({
     if (loop) player.setAttribute("loop", "");
     else player.removeAttribute("loop");
     player.setAttribute("fit", fit);
-  }, [controls, loop, fit]);
+    if (interactive) player.removeAttribute("interactive");
+    else player.setAttribute("interactive", "false");
+  }, [controls, loop, fit, interactive]);
 
   // Latest callbacks without resubscribing: listeners attach once per mount.
-  const handleReady = useEffectEvent(() => onSceneReady?.());
+  const handleReady = useEffectEvent((e: Event) =>
+    onSceneReady?.(
+      (e as CustomEvent<{ sceneRoot: SceneNode }>).detail.sceneRoot,
+    ),
+  );
   const handleError = useEffectEvent((e: Event) =>
     onError?.((e as CustomEvent<{ error: Error }>).detail.error),
   );
@@ -80,7 +81,7 @@ export function MotionCanvas({
   useEffect(() => {
     const player = playerRef.current;
     if (!player) return;
-    const ready = () => handleReady();
+    const ready = (e: Event) => handleReady(e);
     const error = (e: Event) => handleError(e);
     player.addEventListener("popkorn:ready", ready);
     player.addEventListener("popkorn:error", error);
@@ -92,6 +93,14 @@ export function MotionCanvas({
       exposePlayer(null);
     };
   }, []);
+
+  // After the listeners: the player dispatches its first `ready` synchronously on assignment.
+  useEffect(() => {
+    const player = playerRef.current;
+    if (player) {
+      player.source = source;
+    }
+  }, [source]);
 
   return (
     <popkorn-player

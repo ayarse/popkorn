@@ -1,6 +1,11 @@
 import type { TimelineTrack } from "@popkorn/player";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo } from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { LABEL_W, type TimelineCtx } from "./geometry";
 import { Pill } from "./pill";
@@ -68,23 +73,46 @@ export const LayerBlock = memo(function LayerBlock({
         track.animations.map((a, ai) => {
           const animKey = `${track.nodeName}/${a.ruleSelector}/${a.name}`;
           const animOpen = openAnims.has(animKey);
+          const users = ctx.users.get(a.name) ?? [];
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: stable within a snapshot
             <div key={ai}>
               <div className="flex items-stretch">
-                <button
-                  type="button"
-                  onClick={() => onToggleAnim(animKey)}
+                <div
                   style={{ width: LABEL_W }}
-                  className="sticky left-0 z-10 flex h-7 shrink-0 items-center gap-1 border-r border-border/40 bg-background pl-5 pr-1 text-[11px] text-muted-foreground hover:bg-secondary/40 group-hover/layer:bg-secondary/20"
+                  className="sticky left-0 z-10 flex h-7 shrink-0 items-center border-r border-border/40 bg-background pr-1 text-[11px] text-muted-foreground group-hover/layer:bg-secondary/20"
                 >
-                  {animOpen ? (
-                    <ChevronDown className="size-3 shrink-0 opacity-50" />
-                  ) : (
-                    <ChevronRight className="size-3 shrink-0 opacity-50" />
+                  <button
+                    type="button"
+                    onClick={() => onToggleAnim(animKey)}
+                    className="flex h-full min-w-0 flex-1 items-center gap-1 pl-5 hover:bg-secondary/40"
+                  >
+                    {animOpen ? (
+                      <ChevronDown className="size-3 shrink-0 opacity-50" />
+                    ) : (
+                      <ChevronRight className="size-3 shrink-0 opacity-50" />
+                    )}
+                    <span className="truncate font-mono">{a.name}</span>
+                  </button>
+                  {users.length > 1 && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => ctx.makeUnique(a.ruleSelector, a.name)}
+                          aria-label={`Shared by ${users.length} elements. Make unique for ${a.ruleSelector}`}
+                          className="shrink-0 rounded bg-amber-500/15 px-1 text-[9px] text-amber-400 hover:bg-amber-500/25"
+                        >
+                          ×{users.length}
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Shared by {users.length} elements ({users.join(", ")}).
+                        Click to make unique for {a.ruleSelector}.
+                      </TooltipContent>
+                    </Tooltip>
                   )}
-                  <span className="truncate font-mono">{a.name}</span>
-                </button>
+                </div>
                 <div
                   onPointerDown={ctx.onLaneDown}
                   onPointerMove={ctx.onLaneMove}
@@ -100,6 +128,7 @@ export const LayerBlock = memo(function LayerBlock({
                   <PropertyRow
                     // biome-ignore lint/suspicious/noArrayIndexKey: stable within a snapshot
                     key={pi}
+                    layer={index}
                     anim={a}
                     prop={p}
                     ctx={ctx}

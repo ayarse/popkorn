@@ -6,7 +6,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import {
   ConnectAgent,
   PromptList,
@@ -43,6 +43,8 @@ export type AgentPanelProps = {
   importedFrom?: string | null;
   onImport?: () => void;
   fullscreen?: boolean;
+  /** Edit mode's Copilot | Inspector switch, above the header. */
+  tabs?: ReactNode;
 };
 
 function AgentPanel({
@@ -57,6 +59,7 @@ function AgentPanel({
   importedFrom,
   onImport,
   fullscreen,
+  tabs,
 }: AgentPanelProps) {
   const own = useOwnAgent(
     source,
@@ -105,6 +108,7 @@ function AgentPanel({
           fullscreen && "mx-auto w-full max-w-3xl",
         )}
       >
+        {tabs}
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
           <AgentAvatar />
           <div className="min-w-0 flex-1 leading-tight">

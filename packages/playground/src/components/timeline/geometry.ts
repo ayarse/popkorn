@@ -24,6 +24,28 @@ export type MachineState = {
 
 export type LaneHandler = (e: React.PointerEvent<HTMLDivElement>) => void;
 
+/** Identifies one diamond: layer row, animation, property row, stop offset. */
+export interface KfRef {
+  layer: number;
+  anim: string;
+  property: string;
+  offset: number;
+}
+
+export const sameKf = (a: KfRef | null, b: KfRef): boolean =>
+  !!a &&
+  a.layer === b.layer &&
+  a.anim === b.anim &&
+  a.property === b.property &&
+  Math.abs(a.offset - b.offset) < 1e-4;
+
+/** A stop's raw source text, as `readKeyframe` returns it. */
+export interface KfSource {
+  property: string;
+  value: string;
+  easing: string | null;
+}
+
 /** Shared view context threaded to the (memoized) row components. */
 export interface TimelineCtx {
   ppm: number;
@@ -37,6 +59,22 @@ export interface TimelineCtx {
     changes: { delay?: number; duration?: number },
   ) => void;
   commitKeyframe: (name: string, oldOffset: number, newOffset: number) => void;
+  /** Selected keyframe diamond (one popover at a time). */
+  selectedKf: KfRef | null;
+  selectKf: (kf: KfRef | null) => void;
+  /** Rules playing each `@keyframes`, for the shared notice. */
+  users: Map<string, string[]>;
+  readKf: (name: string, property: string, offset: number) => KfSource | null;
+  upsertKf: (
+    name: string,
+    property: string,
+    offset: number,
+    value: string,
+  ) => boolean;
+  deleteKf: (name: string, property: string, offset: number) => void;
+  easeKf: (name: string, offset: number, easing: string | null) => void;
+  makeUnique: (selector: string, name: string) => void;
+  report: (msg: string) => void;
   onLaneDown: LaneHandler;
   onLaneMove: LaneHandler;
 }

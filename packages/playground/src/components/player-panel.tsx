@@ -1,4 +1,4 @@
-import type { PopkornPlayer } from "@popkorn/player";
+import type { PopkornPlayer, SceneNode } from "@popkorn/player";
 import {
   AlertCircle,
   AlertTriangle,
@@ -7,11 +7,15 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { Mode } from "@/app";
 import {
   BgContextMenu,
   PLAYER_BACKGROUNDS,
 } from "@/components/bg-context-menu";
+import type { OnEdit } from "@/components/edit/commit";
+import { EditLayer } from "@/components/edit/edit-layer";
+import type { Selection } from "@/components/edit/scene-keys";
 import { ExportDialog } from "@/components/export-dialog";
 import { MotionCanvas } from "@/components/motion-canvas";
 import { OwnerActions } from "@/components/owner-actions";
@@ -34,6 +38,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import type { CommunityScene } from "@/hooks/use-scene";
 import type { ExportTarget } from "@/lib/export-target";
@@ -47,6 +52,11 @@ export function PlayerPanel({
   onError,
   player,
   onPlayerReady,
+  onSceneRoot,
+  mode,
+  onModeChange,
+  selection,
+  onSelect,
   exportTarget,
   onExportTargetChange,
   lottieCompat,
@@ -54,6 +64,7 @@ export function PlayerPanel({
   onClearSelection,
   copilotOpen,
   onToggleCopilot,
+  onEdit,
 }: {
   /** Latest editor text (save, export, byline). */
   source: string;
@@ -65,6 +76,12 @@ export function PlayerPanel({
   onError: (message: string | null) => void;
   player: PopkornPlayer | null;
   onPlayerReady: (player: PopkornPlayer | null) => void;
+  /** The built node tree, on every scene (re)build. */
+  onSceneRoot: (root: SceneNode) => void;
+  mode: Mode;
+  onModeChange: (mode: Mode) => void;
+  selection: Selection | null;
+  onSelect: (selection: Selection | null) => void;
   exportTarget: ExportTarget;
   onExportTargetChange: (target: ExportTarget) => void;
   lottieCompat: LottieCompat;
@@ -72,6 +89,8 @@ export function PlayerPanel({
   onClearSelection?: () => void;
   copilotOpen: boolean;
   onToggleCopilot: () => void;
+  /** Applies canvas edits (move/resize/rotate); without it edit mode only selects. */
+  onEdit?: OnEdit;
 }) {
   const [bgIndex, setBgIndex] = useState(3); // Graphite
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -84,6 +103,11 @@ export function PlayerPanel({
   const eventBadge = useEventBadge(player);
   const { exporting, prompt, closePrompt, runExport, cancelExport } =
     useExport(source);
+
+  const [sceneRoot, setSceneRoot] = useState<SceneNode | null>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const editing = mode === "edit";
 
   const activeBg = PLAYER_BACKGROUNDS[bgIndex];
   const showLottieWarnings =
@@ -174,6 +198,22 @@ export function PlayerPanel({
               </PopoverContent>
             </Popover>
           )}
+          <ToggleGroup
+            type="single"
+            value={mode}
+            onValueChange={(v) => v && onModeChange(v as Mode)}
+            aria-label="Mode"
+            data-tour="mode"
+            className="hidden gap-0.5 sm:flex"
+          >
+            <ToggleGroupItem value="prompt" className="h-7 py-0 text-xs">
+              Prompt
+            </ToggleGroupItem>
+            <ToggleGroupItem value="edit" className="h-7 py-0 text-xs">
+              Edit
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
           <ExportMenu
             exporting={exporting}
             onExport={runExport}
@@ -205,6 +245,7 @@ export function PlayerPanel({
       {/* Player content */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click affordance only (player options also reachable via the settings button); no semantic element or keyboard equivalent applies */}
       <div
+        ref={areaRef}
         className="relative flex flex-1 items-center justify-center p-6 overflow-hidden"
         onContextMenu={(e) => {
           e.preventDefault();
@@ -212,6 +253,7 @@ export function PlayerPanel({
         }}
       >
         <div
+          ref={wrapperRef}
           className="group/player relative flex w-full max-w-[960px] rounded-xl border border-border/60 shadow-2xl shadow-black/30 overflow-hidden"
           style={{
             height: "100%",
@@ -226,9 +268,14 @@ export function PlayerPanel({
             loop={loop}
             fit={fit}
             renderer={renderer}
+            interactive={!editing}
             style={{ height: "100%", backgroundColor: activeBg.value }}
             onError={(err) => onError(err.message)}
-            onSceneReady={() => onError(null)}
+            onSceneReady={(root) => {
+              onError(null);
+              setSceneRoot(root);
+              onSceneRoot(root);
+            }}
             onPlayerReady={onPlayerReady}
           >
             <div slot="controls-end" className="ml-auto flex items-center">
@@ -264,6 +311,18 @@ export function PlayerPanel({
             </div>
           )}
         </div>
+        {editing && (
+          <EditLayer
+            player={player}
+            areaRef={areaRef}
+            wrapperRef={wrapperRef}
+            selection={selection}
+            onSelect={onSelect}
+            source={source}
+            sceneRoot={sceneRoot}
+            onEdit={onEdit}
+          />
+        )}
         {/* Event badge — flashes the latest player DOM event (click / machine).
             Non-interactive so it never intercepts the pointer. */}
         {eventBadge && (

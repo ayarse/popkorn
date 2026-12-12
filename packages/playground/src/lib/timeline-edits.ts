@@ -1,40 +1,39 @@
-import {
-  type Declaration,
-  type KeyframeRule,
-  parse,
-  type Rule,
-  type StyleSheet,
+import type {
+  Declaration,
+  KeyframeRule,
+  Rule,
+  StyleSheet,
 } from "@popkorn/parser";
+import {
+  buildSceneGraph,
+  parse,
+  type SceneNode,
+  type TimelineAnimation,
+} from "@popkorn/player";
+// NOTE: the registry isn't a public player export yet; a one-line index export would replace this path.
+import { getPropHandler } from "../../../popkorn-player/src/animation/registry";
+import {
+  applySplices,
+  commitValidated,
+  escapeRe,
+  fail,
+  getDeclarations,
+  indentAt,
+  parseCurrent,
+  parseSelectorArg,
+  resolveDeclarations,
+  ruleSelText,
+  type SourceEditResult,
+  type Splice,
+  setDeclaration,
+} from "./source-edits";
 
-// Span-based source edits for the editor timeline. Each function re-parses the
-// current source, locates the target node via the new AST spans, and splices
-// the source text in place — never regenerating unrelated regions. Every result
-// is re-parsed and only returned `ok` when it introduces no new error-severity
-// diagnostic (the validate-before-commit pattern from lib/agent-tools.ts).
+// Timeline edits (retime, move keyframe) on the span-splice plumbing in
+// source-edits.ts; every result passes its validate-before-commit gate.
 
-export type TimelineEditResult =
-  | { ok: true; source: string }
-  | { ok: false; error: string };
+export type TimelineEditResult = SourceEditResult;
 
-// --- generic text-splice plumbing --------------------------------------------
-
-interface Splice {
-  start: number;
-  end: number;
-  text: string;
-}
-
-/** Apply splices right-to-left so earlier offsets stay valid as we edit. */
-function applySplices(source: string, splices: Splice[]): string {
-  let out = source;
-  for (const s of [...splices].sort((a, b) => b.start - a.start))
-    out = out.slice(0, s.start) + s.text + out.slice(s.end);
-  return out;
-}
-
-const fail = (error: string): TimelineEditResult => ({ ok: false, error });
-const escapeRe = (s: string): string =>
-  s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+// --- timeline helpers ---------------------------------------------------------
 
 /** Whole (CSS-ident-aware) word match — `-` counts as part of an identifier. */
 function includesName(text: string, name: string): boolean {
@@ -74,108 +73,6 @@ function splitTopLevel(s: string): { text: string; start: number }[] {
   }
   items.push({ text: s.slice(last), start: last });
   return items;
-}
-
-// --- selector resolution -----------------------------------------------------
-
-/** Canonical selector text for a rule, matching the timeline's node label. */
-function ruleSelText(rule: Rule): string {
-  const s = rule.selector;
-  if (s.type === "id") return `#${s.name}`;
-  if (s.type === "class") return `.${s.name}`;
-  return s.name; // root
-}
-
-interface ParsedSelector {
-  base: string;
-  state?: { machine: string | null; name: string };
-}
-
-function parseSelectorArg(selector: string): ParsedSelector {
-  const norm = selector.trim();
-  const idx = norm.indexOf(":state(");
-  if (idx === -1) return { base: norm.replace(/\s+/g, "") };
-  const base = norm.slice(0, idx).replace(/\s+/g, "");
-  const inner = norm.slice(idx + 7, norm.lastIndexOf(")")).trim();
-  const dot = inner.indexOf(".");
-  const state =
-    dot === -1
-      ? { machine: null, name: inner }
-      : { machine: inner.slice(0, dot), name: inner.slice(dot + 1) };
-  return { base, state };
-}
-
-/** Depth-first search for the rule whose canonical selector equals `base`. */
-function findRule(rules: Rule[], base: string): Rule | null {
-  for (const r of rules) {
-    if (ruleSelText(r) === base) return r;
-    const inChild = findRule(r.children, base);
-    if (inChild) return inChild;
-    for (const st of r.states) {
-      const inState = findRule(st.children, base);
-      if (inState) return inState;
-    }
-  }
-  return null;
-}
-
-/** The declaration list of the rule/`:state()` block named by `selector`. */
-function resolveDeclarations(
-  rules: Rule[],
-  selector: string,
-): { declarations: Declaration[] } | { error: string } {
-  const parsed = parseSelectorArg(selector);
-  const rule = findRule(rules, parsed.base);
-  if (!rule) return { error: `no rule matches selector '${parsed.base}'` };
-  if (!parsed.state) return { declarations: rule.declarations };
-  const sr = rule.states.find(
-    (st) =>
-      st.state === "state" &&
-      st.machineState &&
-      st.machineState.name === parsed.state!.name &&
-      (parsed.state!.machine === null ||
-        st.machineState.machine === parsed.state!.machine),
-  );
-  if (!sr)
-    return {
-      error: `no :state(${parsed.state.machine ? `${parsed.state.machine}.` : ""}${parsed.state.name}) block on '${parsed.base}'`,
-    };
-  return { declarations: sr.declarations };
-}
-
-// --- validation gate ---------------------------------------------------------
-
-const errorCount = (sheet: StyleSheet): number =>
-  sheet.diagnostics.filter((d) => d.severity === "error").length;
-
-/** Parse the current source with its error count, or the failure message. */
-function parseCurrent(
-  source: string,
-): { sheet: StyleSheet; errs: number } | string {
-  try {
-    const sheet = parse(source);
-    return { sheet, errs: errorCount(sheet) };
-  } catch (e) {
-    return `current source does not parse: ${e instanceof Error ? e.message : String(e)}`;
-  }
-}
-
-/** Re-parse the edited source; accept only if it adds no error-severity diag. */
-function commitValidated(
-  edited: string,
-  errsBefore: number,
-): TimelineEditResult {
-  let errsAfter: number;
-  try {
-    errsAfter = errorCount(parse(edited));
-  } catch (e) {
-    return fail(
-      `edit produced unparseable source: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-  if (errsAfter > errsBefore)
-    return fail("edit introduced a parse error; not applied");
-  return { ok: true, source: edited };
 }
 
 // --- retimeAnimation ---------------------------------------------------------
@@ -268,12 +165,7 @@ function insertLonghand(
   prop: string,
   value: string,
 ): Splice {
-  // Line indent of the anchor declaration.
-  let ls = anchor.span.start;
-  while (ls > 0 && source[ls - 1] !== "\n") ls--;
-  let indent = "";
-  for (let i = ls; source[i] === " " || source[i] === "\t"; i++)
-    indent += source[i];
+  const indent = indentAt(source, anchor.span.start);
   // Insert after the anchor's terminating `;` (span excludes it).
   let p = anchor.span.end;
   let q = p;
@@ -422,4 +314,805 @@ export function moveKeyframe(
     source.slice(absStart + core.length);
 
   return commitValidated(edited, errsBefore);
+}
+
+// --- keyframe authoring ------------------------------------------------------
+
+type Block = KeyframeRule["blocks"][number];
+
+const approxPct = (a: number, b: number): boolean => Math.abs(a - b) < 0.001;
+
+// Parser aliases that fold onto one canonical property.
+const ALIASES: Record<string, string> = {
+  left: "x",
+  top: "y",
+  background: "fill",
+  color: "fill",
+};
+const TRANSFORM_PROPS = new Set(["transform", "translate", "rotate", "scale"]);
+// Timeline rows for transforms are per-channel; each maps back to the declarations that feed it.
+const CHANNEL_SOURCES: Record<string, string[]> = {
+  translateX: ["translate", "transform"],
+  translateY: ["translate", "transform"],
+  rotate: ["rotate", "transform"],
+  scaleX: ["scale", "transform"],
+  scaleY: ["scale", "transform"],
+  skewX: ["transform"],
+  skewY: ["transform"],
+};
+const canonical = (p: string): string => ALIASES[p] ?? p;
+
+const animatableCanonical = (p: string): boolean =>
+  TRANSFORM_PROPS.has(p) ||
+  ((p === "rotate" || !(p in CHANNEL_SOURCES)) && !!getPropHandler(p));
+
+/** Canonical properties the parser expands `property: value` into, or null when it doesn't parse. */
+function expandedProps(property: string, value: string): string[] | null {
+  if (!PROP_RE.test(property) || BAD_VALUE.test(value)) return null;
+  try {
+    const kf = parse(`@keyframes p { 0% { ${property}: ${value}; } }`)
+      .keyframes[0];
+    return kf?.blocks[0]?.declarations.map((d) => d.property) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The player can animate `property` (its registry plus the transform family); a value resolves shorthands like `border-radius`. */
+export function isAnimatableProperty(
+  property: string,
+  value?: string,
+): boolean {
+  if (animatableCanonical(canonical(property))) return true;
+  const props = value === undefined ? null : expandedProps(property, value);
+  return !!props?.length && props.every(animatableCanonical);
+}
+
+const PROP_RE = /^-?-?[a-zA-Z_][\w-]*$/;
+
+/** The property name as written (differs from `d.property` for parser expansions). */
+const written = (source: string, d: Declaration): string =>
+  /^[-\w]+/.exec(source.slice(d.span.start, d.span.end))?.[0] ?? d.property;
+
+const live = (d: Declaration): boolean => d.span.end > 0;
+
+/** The stop declaration that feeds `property` (a CSS property or a timeline channel row). */
+function declFor(
+  source: string,
+  block: Block,
+  property: string,
+): Declaration | undefined {
+  const p = canonical(property);
+  const decls = block.declarations.filter(live);
+  const exact =
+    decls.find((d) => written(source, d) === property) ??
+    decls.find((d) => d.property === p);
+  if (exact) return exact;
+  for (const src of CHANNEL_SOURCES[p] ?? []) {
+    const d = decls.find((x) => x.property === src);
+    if (d) return d;
+  }
+  if (TRANSFORM_PROPS.has(p))
+    return decls.find((d) => TRANSFORM_PROPS.has(d.property));
+  return undefined;
+}
+
+interface Located {
+  kf: KeyframeRule;
+  errs: number;
+  block: Block | null;
+  /** Index of the matching selector in `block.selectors`. */
+  index: number;
+}
+
+/** Parse and find the stop at `pct` in `@keyframes name`. */
+function locateStop(
+  source: string,
+  name: string,
+  pct: number,
+): Located | string {
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return cur;
+  const kf = cur.sheet.keyframes.find((k) => k.name === name);
+  if (!kf) return `@keyframes '${name}' not found`;
+  for (const b of kf.blocks) {
+    const i = b.selectors.findIndex((s) => approxPct(s, pct));
+    if (i !== -1) return { kf, errs: cur.errs, block: b, index: i };
+  }
+  return { kf, errs: cur.errs, block: null, index: -1 };
+}
+
+const isInline = (source: string, span: { start: number; end: number }) =>
+  !source.slice(span.start, span.end).includes("\n");
+
+/** Offset of the `{` opening a keyframe block. */
+const blockOpen = (source: string, b: Block): number =>
+  source.indexOf("{", b.selectorSpan.end);
+
+/** Move selector `index` of a comma-list block into its own copy right after it. */
+function isolateSplice(source: string, b: Block, index: number): Splice[] {
+  const selText = source.slice(b.selectorSpan.start, b.selectorSpan.end);
+  const items = splitTopLevel(selText).map((it) => it.text.trim());
+  const rest = items.filter((_, i) => i !== index).join(", ");
+  const copy = `${items[index]} ${source.slice(blockOpen(source, b), b.span.end)}`;
+  const sep = isInline(source, b.span)
+    ? " "
+    : `\n${indentAt(source, b.span.start)}`;
+  // The first selector's copy goes before the block, keeping stops in order.
+  const insert =
+    index === 0
+      ? { start: b.span.start, end: b.span.start, text: `${copy}${sep}` }
+      : { start: b.span.end, end: b.span.end, text: `${sep}${copy}` };
+  return [
+    { start: b.selectorSpan.start, end: b.selectorSpan.end, text: rest },
+    insert,
+  ];
+}
+
+/** Source where the stop at `pct` is a single-selector block (or null when there is none). */
+function isolateStop(
+  source: string,
+  name: string,
+  pct: number,
+): { source: string; loc: Located } | string {
+  const loc = locateStop(source, name, pct);
+  if (typeof loc === "string") return loc;
+  if (!loc.block || loc.block.selectors.length === 1) return { source, loc };
+  const next = applySplices(
+    source,
+    isolateSplice(source, loc.block, loc.index),
+  );
+  const again = locateStop(next, name, pct);
+  if (typeof again === "string") return again;
+  return { source: next, loc: { ...again, errs: loc.errs } };
+}
+
+/** Delete a span through its `;`, and its whole line when nothing else is on it. */
+function removeSpan(
+  source: string,
+  span: { start: number; end: number },
+): Splice {
+  let start = span.start;
+  let end = span.end;
+  let q = end;
+  while (q < source.length && /[ \t]/.test(source[q])) q++;
+  if (source[q] === ";") end = q + 1;
+  while (source[end] === " " || source[end] === "\t") end++;
+  let ls = start;
+  while (ls > 0 && source[ls - 1] !== "\n") ls--;
+  const ownLine =
+    source.slice(ls, start).trim() === "" &&
+    (end === source.length || source[end] === "\n");
+  if (ownLine) return { start: ls, end: end + 1, text: "" };
+  while (start > 0 && (source[start - 1] === " " || source[start - 1] === "\t"))
+    start--;
+  return { start, end, text: start === span.start ? "" : " " };
+}
+
+/** Insert `prop: value;` as the last declaration of a keyframe block. */
+function appendToBlock(
+  source: string,
+  b: Block,
+  prop: string,
+  value: string,
+): Splice[] {
+  const close = b.span.end - 1;
+  let q = close - 1;
+  while (q > 0 && /\s/.test(source[q])) q--;
+  // A last declaration without its `;` gets one first.
+  const semi: Splice[] =
+    source[q] === ";" || source[q] === "{"
+      ? []
+      : [{ start: q + 1, end: q + 1, text: ";" }];
+  if (isInline(source, b.span))
+    return [
+      {
+        start: q + 1,
+        end: close,
+        text: `${semi.length ? ";" : ""} ${prop}: ${value}; `,
+      },
+    ];
+  const decls = b.declarations.filter(live);
+  const last = decls[decls.length - 1];
+  const inner = last
+    ? indentAt(source, last.span.start)
+    : `${indentAt(source, b.span.start)}  `;
+  let p = close;
+  while (p > 0 && /[ \t]/.test(source[p - 1])) p--;
+  return [...semi, { start: p, end: p, text: `${inner}${prop}: ${value};\n` }];
+}
+
+/** Raw `animation-timing-function` declaration inside a keyframe block (the parser hoists it). */
+function easingDecl(
+  source: string,
+  b: Block,
+): { span: { start: number; end: number }; value: string } | null {
+  const open = blockOpen(source, b);
+  const body = source.slice(open, b.span.end);
+  const m = /(^|[{;\s])(animation-timing-function\s*:\s*)([^;}]*)/.exec(body);
+  if (!m) return null;
+  const start = open + m.index + m[1].length;
+  const value = m[3].trim();
+  const vStart = start + m[2].length;
+  return { span: { start, end: vStart + m[3].trimEnd().length }, value };
+}
+
+const BAD_VALUE = /[;{}]/;
+
+function checkValue(value: string): string | null {
+  if (!value.trim()) return "empty value";
+  if (BAD_VALUE.test(value)) return "value may not contain ';', '{' or '}'";
+  return null;
+}
+
+const EASING_KEYWORDS = new Set([
+  "linear",
+  "ease",
+  "ease-in",
+  "ease-out",
+  "ease-in-out",
+  "step-start",
+  "step-end",
+]);
+const NUM = "-?\\d*\\.?\\d+";
+const BEZIER_RE = new RegExp(
+  `^cubic-bezier\\(\\s*(${NUM})\\s*,\\s*${NUM}\\s*,\\s*(${NUM})\\s*,\\s*${NUM}\\s*\\)$`,
+);
+const STEPS_RE =
+  /^steps\(\s*\d+\s*(,\s*(jump-start|jump-end|jump-none|jump-both|start|end)\s*)?\)$/;
+
+/** A CSS `<easing-function>` the player understands (x control points in [0, 1]). */
+export function isEasing(text: string): boolean {
+  const t = text.trim();
+  if (EASING_KEYWORDS.has(t) || STEPS_RE.test(t) || /^linear\(.+\)$/.test(t))
+    return true;
+  const m = BEZIER_RE.exec(t);
+  if (!m) return false;
+  const [x1, x2] = [Number(m[1]), Number(m[2])];
+  return x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1;
+}
+
+/** The raw source of one stop: the declaration feeding `property`, and the stop's easing. */
+export function readKeyframe(
+  source: string,
+  animationName: string,
+  property: string,
+  offset: number,
+): { property: string; value: string; easing: string | null } | null {
+  const loc = locateStop(source, animationName, round2(offset * 100));
+  if (typeof loc === "string" || !loc.block) return null;
+  const d = declFor(source, loc.block, property);
+  if (!d) return null;
+  return {
+    property: written(source, d),
+    value: source.slice(d.valueSpan.start, d.valueSpan.end),
+    easing: easingDecl(source, loc.block)?.value ?? null,
+  };
+}
+
+/** Accept the edit only if `property` at `pct` now reads exactly `value`. */
+function landed(
+  edited: string,
+  errsBefore: number,
+  name: string,
+  pct: number,
+  property: string,
+  value: string,
+): TimelineEditResult {
+  const r = commitValidated(edited, errsBefore);
+  if (!r.ok) return r;
+  const read = readKeyframe(edited, name, property, pct / 100);
+  if (!read || read.value !== value)
+    return fail(`value for '${property}' did not apply cleanly; not applied`);
+  return r;
+}
+
+/** Set `property` at `offset` (0..1) of `@keyframes name`, on the stop within `tolerance` or a new sorted stop. */
+export function upsertKeyframeAt(
+  source: string,
+  animationName: string,
+  property: string,
+  offset: number,
+  rawValue: string,
+  tolerance = 0,
+): TimelineEditResult {
+  const bad = checkValue(rawValue);
+  if (bad) return fail(bad);
+  const value = rawValue.trim();
+  if (!(offset >= 0 && offset <= 1)) return fail("offset must be within 0..1");
+  const first = locateStop(source, animationName, -1);
+  if (typeof first === "string") return fail(first);
+  // Snap to the nearest existing stop within tolerance.
+  let pct = round2(offset * 100);
+  let best = Number.POSITIVE_INFINITY;
+  for (const b of first.kf.blocks)
+    for (const s of b.selectors) {
+      const dist = Math.abs(s - pct);
+      if (dist <= tolerance * 100 + 1e-9 && dist < best) {
+        best = dist;
+        pct = s;
+      }
+    }
+
+  const iso = isolateStop(source, animationName, pct);
+  if (typeof iso === "string") return fail(iso);
+  const { source: src, loc } = iso;
+  let splice: Splice | Splice[];
+  if (loc.block) {
+    const b = loc.block;
+    const d = declFor(src, b, property);
+    splice =
+      d && (written(src, d) === property || d.property === canonical(property))
+        ? { start: d.valueSpan.start, end: d.valueSpan.end, text: value }
+        : appendToBlock(src, b, property, value);
+  } else {
+    const blocks = loc.kf.blocks;
+    const after = blocks.find((b) => Math.min(...b.selectors) > pct);
+    const ref = after ?? blocks[blocks.length - 1];
+    const stop = `${pct}% { ${property}: ${value}; }`;
+    if (!ref) {
+      const open = src.indexOf("{", loc.kf.preludeSpan.end);
+      splice = { start: open + 1, end: open + 1, text: ` ${stop} ` };
+    } else if (isInline(src, loc.kf.span)) {
+      splice = after
+        ? { start: ref.span.start, end: ref.span.start, text: `${stop} ` }
+        : { start: ref.span.end, end: ref.span.end, text: ` ${stop}` };
+    } else {
+      const indent = indentAt(src, ref.span.start);
+      splice = after
+        ? {
+            start: ref.span.start,
+            end: ref.span.start,
+            text: `${stop}\n${indent}`,
+          }
+        : {
+            start: ref.span.end,
+            end: ref.span.end,
+            text: `\n${indent}${stop}`,
+          };
+    }
+  }
+  return landed(
+    applySplices(src, [splice].flat()),
+    loc.errs,
+    animationName,
+    pct,
+    property,
+    value,
+  );
+}
+
+/** Remove `property` from the stop at `offset`; the stop goes too when it empties. */
+export function deleteKeyframe(
+  source: string,
+  animationName: string,
+  property: string,
+  offset: number,
+): TimelineEditResult {
+  const pct = round2(offset * 100);
+  const iso = isolateStop(source, animationName, pct);
+  if (typeof iso === "string") return fail(iso);
+  const { source: src, loc } = iso;
+  const b = loc.block;
+  if (!b)
+    return fail(`no keyframe at ${pct}% in @keyframes '${animationName}'`);
+  const d = declFor(src, b, property);
+  if (!d) return fail(`'${property}' is not set at ${pct}%`);
+  const remaining = b.declarations.filter(
+    (x) => live(x) && x.span.start !== d.span.start,
+  );
+  let splice: Splice;
+  if (remaining.length) splice = removeSpan(src, d.span);
+  else {
+    const others = loc.kf.blocks.filter(
+      (x) => x !== b && x.declarations.length > 0,
+    );
+    if (!others.length)
+      return fail(
+        `that is the last keyframe of '${animationName}'; remove the animation instead`,
+      );
+    splice = removeSpan(src, b.span);
+  }
+  return commitValidated(applySplices(src, [splice]), loc.errs);
+}
+
+/** Set (or with `null` remove) the easing leaving the stop at `offset`; `step-end` holds. */
+export function setKeyframeEasing(
+  source: string,
+  animationName: string,
+  offset: number,
+  easing: string | null,
+): TimelineEditResult {
+  const value = easing?.trim() ?? null;
+  if (value !== null && !isEasing(value))
+    return fail(`'${value}' is not an easing function`);
+  const pct = round2(offset * 100);
+  const iso = isolateStop(source, animationName, pct);
+  if (typeof iso === "string") return fail(iso);
+  const { source: src, loc } = iso;
+  const b = loc.block;
+  if (!b)
+    return fail(`no keyframe at ${pct}% in @keyframes '${animationName}'`);
+  const cur = easingDecl(src, b);
+  let splice: Splice | Splice[] | null;
+  if (value === null) splice = cur ? removeSpan(src, cur.span) : null;
+  else if (cur)
+    splice = {
+      start: cur.span.end - cur.value.length,
+      end: cur.span.end,
+      text: value,
+    };
+  else splice = appendToBlock(src, b, "animation-timing-function", value);
+  if (!splice) return { ok: true, source };
+  const edited = applySplices(src, [splice].flat());
+  const r = commitValidated(edited, loc.errs);
+  if (!r.ok) return r;
+  const after = locateStop(edited, animationName, pct);
+  const got =
+    typeof after === "string" || !after.block
+      ? undefined
+      : (easingDecl(edited, after.block)?.value ?? null);
+  return got === value ? r : fail("easing did not apply cleanly; not applied");
+}
+
+// --- animation lookup --------------------------------------------------------
+
+/** Animation names a declaration list plays, in list order. */
+function animationNames(
+  source: string,
+  decls: Declaration[],
+  known: Set<string>,
+): string[] {
+  const out: string[] = [];
+  for (const d of decls) {
+    if (d.property !== "animation" && d.property !== "animation-name") continue;
+    const text = source.slice(d.valueSpan.start, d.valueSpan.end);
+    for (const item of splitTopLevel(text)) {
+      const hit = item.text.match(/[\w-]+/g)?.find((t) => known.has(t));
+      if (hit) out.push(hit);
+    }
+  }
+  return out;
+}
+
+/** Every `@keyframes` name mapped to the rules (and state blocks) that play it, from one parse. */
+export function keyframesUsage(source: string): Map<string, string[]> {
+  const usage = new Map<string, string[]>();
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return usage;
+  const known = new Set(cur.sheet.keyframes.map((k) => k.name));
+  const note = (decls: Declaration[], sel: string) => {
+    for (const n of new Set(animationNames(source, decls, known)))
+      usage.set(n, [...(usage.get(n) ?? []), sel]);
+  };
+  const visit = (rules: Rule[]) => {
+    for (const r of rules) {
+      const sel = ruleSelText(r);
+      note(r.declarations, sel);
+      for (const st of r.states) {
+        const ms = st.machineState;
+        const tag = ms
+          ? `:state(${ms.machine ? `${ms.machine}.` : ""}${ms.name})`
+          : `:${st.state}`;
+        note(st.declarations, `${sel}${tag}`);
+        visit(st.children);
+      }
+      visit(r.children);
+    }
+  };
+  visit(cur.sheet.rules);
+  for (const def of cur.sheet.definitions) {
+    note(def.declarations, `@define ${def.name}`);
+    visit(def.children);
+  }
+  return usage;
+}
+
+/** Selectors of every rule (and state block) that plays `@keyframes name`. */
+export const keyframesUsers = (source: string, name: string): string[] =>
+  keyframesUsage(source).get(name) ?? [];
+
+/** A keyframes name not yet used in the sheet, derived from `base`. */
+function freshName(sheet: StyleSheet, base: string): string {
+  const taken = new Set(sheet.keyframes.map((k) => k.name));
+  const stem = base.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "anim";
+  if (!taken.has(stem)) return stem;
+  let n = 2;
+  while (taken.has(`${stem}-${n}`)) n++;
+  return `${stem}-${n}`;
+}
+
+/** Copy a shared `@keyframes` under a new name and repoint only `selector`'s rule to it. */
+export function makeKeyframesUnique(
+  source: string,
+  selector: string,
+  animationName: string,
+): TimelineEditResult {
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return fail(cur);
+  const kf = cur.sheet.keyframes.find((k) => k.name === animationName);
+  if (!kf) return fail(`@keyframes '${animationName}' not found`);
+  if (keyframesUsers(source, animationName).length < 2)
+    return fail(`@keyframes '${animationName}' is not shared`);
+  const resolved = resolveDeclarations(cur.sheet.rules, selector);
+  if ("error" in resolved) return fail(resolved.error);
+  const decl = resolved.declarations.find(
+    (d) =>
+      (d.property === "animation" || d.property === "animation-name") &&
+      includesName(
+        source.slice(d.valueSpan.start, d.valueSpan.end),
+        animationName,
+      ),
+  );
+  if (!decl) return fail(`'${selector}' does not play '${animationName}'`);
+  const fresh = freshName(cur.sheet, animationName);
+  const vText = source.slice(decl.valueSpan.start, decl.valueSpan.end);
+  const m = new RegExp(
+    `(^|[^\\w-])(${escapeRe(animationName)})([^\\w-]|$)`,
+  ).exec(vText);
+  if (!m) return fail(`'${selector}' does not play '${animationName}'`);
+  const at = decl.valueSpan.start + m.index + m[1].length;
+  const clone =
+    source.slice(kf.span.start, kf.preludeSpan.start) +
+    fresh +
+    source.slice(kf.preludeSpan.end, kf.span.end);
+  const edited = applySplices(source, [
+    { start: kf.span.end, end: kf.span.end, text: `\n\n${clone}` },
+    { start: at, end: at + animationName.length, text: fresh },
+  ]);
+  const r = commitValidated(edited, cur.errs);
+  if (!r.ok) return r;
+  return keyframesUsers(edited, fresh).length === 1
+    ? r
+    : fail("could not repoint the animation; not applied");
+}
+
+/** Does any stop of `kf` declare `property` (the transform family counts as one)? */
+function animates(source: string, kf: KeyframeRule, property: string): boolean {
+  const p = canonical(property);
+  return kf.blocks.some((b) =>
+    b.declarations.some((d) =>
+      TRANSFORM_PROPS.has(p)
+        ? TRANSFORM_PROPS.has(d.property)
+        : d.property === p || written(source, d) === property,
+    ),
+  );
+}
+
+/** The animation on `selector` that drives `property` (the last one in the list wins), or null. */
+export function findAnimationFor(
+  source: string,
+  selector: string,
+  property: string,
+): string | null {
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return null;
+  const resolved = resolveDeclarations(cur.sheet.rules, selector);
+  if ("error" in resolved) return null;
+  const known = cur.sheet.keyframes;
+  const names = animationNames(
+    source,
+    resolved.declarations,
+    new Set(known.map((k) => k.name)),
+  );
+  for (let i = names.length - 1; i >= 0; i--) {
+    const kf = known.find((k) => k.name === names[i]);
+    if (kf && animates(source, kf, property)) return names[i];
+  }
+  return null;
+}
+
+// --- time → stop -------------------------------------------------------------
+
+export interface AnimTiming {
+  delay: number;
+  duration: number;
+  iterationCount: number;
+  direction: TimelineAnimation["direction"];
+}
+
+/** Keyframe offset (0..1) playing at `localMs` on the animation clock, folding iterations and direction. */
+export function offsetAtTime(
+  t: AnimTiming,
+  localMs: number,
+): { offset: number } | { error: string } {
+  if (!(t.duration > 0)) return { error: "animation has no duration" };
+  const elapsed = localMs - t.delay;
+  const total = t.duration * t.iterationCount;
+  const eps = 0.5;
+  if (elapsed < -eps)
+    return { error: "the playhead is before this animation starts" };
+  if (Number.isFinite(total) && elapsed > total + eps)
+    return { error: "the playhead is past this animation's end" };
+  const e = Math.max(
+    0,
+    Number.isFinite(total) ? Math.min(elapsed, total) : elapsed,
+  );
+  let iter = Math.floor(e / t.duration);
+  let p = e / t.duration - iter;
+  // The exact end of a finite run is the last iteration's 100%.
+  if (Number.isFinite(total) && e >= total && iter > 0 && p < 1e-9) {
+    iter -= 1;
+    p = 1;
+  }
+  const odd = iter % 2 === 1;
+  const reversed =
+    t.direction === "reverse" ||
+    (t.direction === "alternate" && odd) ||
+    (t.direction === "alternate-reverse" && !odd);
+  return { offset: reversed ? 1 - p : p };
+}
+
+/** Timing of `animationName` on the node `selector` names, from the built scene. */
+function timingFor(
+  sheet: StyleSheet,
+  selector: string,
+  animationName: string,
+): AnimTiming | string {
+  let root: SceneNode;
+  try {
+    root = buildSceneGraph(sheet);
+  } catch (e) {
+    return `scene does not build: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  const { base, state } = parseSelectorArg(selector);
+  let warped = false;
+  let found = null as AnimTiming | null;
+  const walk = (n: SceneNode, inheritedWarp: boolean): boolean => {
+    const w =
+      inheritedWarp ||
+      n.timeOffset !== 0 ||
+      n.timeScale !== 1 ||
+      n.timeRemap !== null ||
+      n.timeRemapValue !== null;
+    const label = n.className ? `.${n.className}` : `#${n.id}`;
+    if (label === base || (n.className && `#${n.id}` === base)) {
+      const anims = state
+        ? (n.stateStyles.find(
+            (s) =>
+              s.name === state.name &&
+              (state.machine === null || s.machine === state.machine),
+          )?.animations ?? [])
+        : n.animations;
+      const a = anims.find((x) => x.name === animationName);
+      if (a) {
+        found = a;
+        warped = w;
+        return true;
+      }
+    }
+    return n.children.some((c) => walk(c, w));
+  };
+  walk(root, false);
+  if (!found) return `'${selector}' does not play '${animationName}'`;
+  if (warped)
+    return "this element's time is shifted, scaled or remapped; edit its keyframes in the source";
+  return found;
+}
+
+// Stops this close to the target time (ms) are reused rather than doubled.
+const SNAP_MS = 20;
+
+/** Set `property` at `timeMs` (scene time, or time since state entry for `:state()` rules) in that animation. */
+// NOTE: a class rule with per-instance timing (sibling-index() delays) maps through its first instance.
+export function upsertKeyframe(
+  source: string,
+  selector: string,
+  animationName: string,
+  property: string,
+  timeMs: number,
+  value: string,
+): TimelineEditResult {
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return fail(cur);
+  const timing = timingFor(cur.sheet, selector, animationName);
+  if (typeof timing === "string") return fail(timing);
+  const at = offsetAtTime(timing, timeMs);
+  if ("error" in at) return fail(at.error);
+  return upsertKeyframeAt(
+    source,
+    animationName,
+    property,
+    at.offset,
+    value,
+    SNAP_MS / timing.duration,
+  );
+}
+
+// --- addAnimation -------------------------------------------------------------
+
+// Animation length when the scene authors no `:root { duration }`.
+const DEFAULT_DURATION = 1000;
+
+/** Animate `property` from its static value to `value` at `timeMs` (then hold) with a new `@keyframes`. */
+export function addAnimation(
+  source: string,
+  selector: string,
+  property: string,
+  timeMs: number,
+  rawValue: string,
+): TimelineEditResult {
+  if (!isAnimatableProperty(property, rawValue))
+    return fail(`'${property}' can't be animated`);
+  const bad = checkValue(rawValue);
+  if (bad) return fail(bad);
+  const value = rawValue.trim();
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return fail(cur);
+  const existing = findAnimationFor(source, selector, property);
+  if (existing)
+    return fail(`'${property}' is already animated by '${existing}'`);
+  if (!(timeMs > 0))
+    return fail("move the playhead past 0 to start an animation");
+  const duration =
+    cur.sheet.canvas?.duration ?? Math.max(DEFAULT_DURATION, Math.ceil(timeMs));
+  if (timeMs > duration)
+    return fail("the playhead is past the scene's duration");
+  const resolved = resolveDeclarations(cur.sheet.rules, selector);
+  if ("error" in resolved) return fail(resolved.error);
+  const decls = resolved.declarations;
+  if (decls.some((d) => d.property === "animation-name"))
+    return fail(
+      `'${selector}' uses animation-* longhands; add the animation in the source`,
+    );
+
+  const { base } = parseSelectorArg(selector);
+  const name = freshName(cur.sheet, `${base.replace(/^[#.]/, "")}-${property}`);
+  const pct = round2((timeMs / duration) * 100);
+  const start = getDeclarations(source, selector)?.find(
+    (d) => d.property === property || d.property === canonical(property),
+  )?.value;
+  const stops = [
+    // No static value: CSS's implicit 0% is the base value.
+    ...(start !== undefined ? [`0% { ${property}: ${start}; }`] : []),
+    `${pct === 100 ? "100%" : `${pct}%, 100%`} { ${property}: ${value}; }`,
+  ];
+  const block = `@keyframes ${name} {\n${stops.map((s) => `  ${s}\n`).join("")}}`;
+  const lastKf = cur.sheet.keyframes[cur.sheet.keyframes.length - 1];
+  const at = lastKf ? lastKf.span.end : source.trimEnd().length;
+  const item = `${name} ${formatTime(duration, duration % 100 === 0 ? "s" : "ms")} linear`;
+
+  const shorthand = decls.find((d) => d.property === "animation");
+  let withAnim: string;
+  if (shorthand) {
+    withAnim = applySplices(source, [
+      { start: at, end: at, text: `\n\n${block}` },
+      {
+        start: shorthand.valueSpan.end,
+        end: shorthand.valueSpan.end,
+        text: `, ${item}`,
+      },
+    ]);
+  } else {
+    const kfAdded = applySplices(source, [
+      { start: at, end: at, text: `\n\n${block}` },
+    ]);
+    const r = setDeclaration(kfAdded, selector, "animation", item);
+    if (!r.ok) return r;
+    withAnim = r.source;
+  }
+  const r = commitValidated(withAnim, cur.errs);
+  if (!r.ok) return r;
+  return findAnimationFor(withAnim, selector, property) === name
+    ? r
+    : fail("the new animation did not apply cleanly; not applied");
+}
+
+// --- auto-key ----------------------------------------------------------------
+
+/** One property edit: static with auto-key off, else a keyframe at `timeMs` (new animation when none drives it). */
+export function propertyEdit(
+  source: string,
+  selector: string,
+  property: string,
+  value: string,
+  opts: { autoKey: boolean; timeMs: number },
+): TimelineEditResult {
+  if (!opts.autoKey) return setDeclaration(source, selector, property, value);
+  const anim = findAnimationFor(source, selector, property);
+  if (anim)
+    return upsertKeyframe(source, selector, anim, property, opts.timeMs, value);
+  if (!isAnimatableProperty(property, value) || opts.timeMs < 1)
+    return setDeclaration(source, selector, property, value);
+  return addAnimation(source, selector, property, opts.timeMs, value);
 }

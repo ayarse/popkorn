@@ -2,30 +2,45 @@ import type {
   TimelineAnimation,
   TimelineAnimationProperty,
 } from "@popkorn/player";
-import { ChevronLeft, ChevronRight, Diamond } from "lucide-react";
+import { ChevronLeft, ChevronRight, DiamondPlus } from "lucide-react";
 import { memo, useRef, useState } from "react";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { offsetAtTime } from "@/lib/timeline-edits";
+import { cn } from "@/lib/utils";
 import {
   animAnchor,
   easingLabel,
   isNonLinear,
   type Keyframe,
+  type KfRef,
   LABEL_W,
+  sameKf,
   type TimelineCtx,
 } from "./geometry";
+import { KeyframeEditor } from "./keyframe-popover";
 import { fmtSeconds } from "./scale";
+
+// A playhead this close (ms) to an existing stop selects it instead of adding one.
+const SNAP_MS = 20;
 
 /** Property row: keyframe diamonds + easing glyphs + prev/next nav. */
 export const PropertyRow = memo(function PropertyRow({
+  layer,
   anim,
   prop,
   ctx,
   laneW,
 }: {
+  layer: number;
   anim: TimelineAnimation;
   prop: TimelineAnimationProperty;
   ctx: TimelineCtx;
@@ -47,6 +62,31 @@ export const PropertyRow = memo(function PropertyRow({
     ctx.seek(dir < 0 ? Math.max(...cands) : Math.min(...cands));
   };
 
+  // NOTE: the new stop copies the previous stop's source value; the interpolated value has no source text.
+  const addAtPlayhead = () => {
+    const at = offsetAtTime(anim, ctx.clock.get() - entry);
+    if ("error" in at) return ctx.report(`Add keyframe failed: ${at.error}`);
+    const tol = anim.duration > 0 ? SNAP_MS / anim.duration : 0;
+    const near = prop.keyframes.find(
+      (k) => Math.abs(k.offset - at.offset) <= tol,
+    );
+    const offset = near ? near.offset : Math.round(at.offset * 10000) / 10000;
+    const ref: KfRef = {
+      layer,
+      anim: anim.name,
+      property: prop.property,
+      offset,
+    };
+    if (near) return ctx.selectKf(ref);
+    const prev =
+      [...prop.keyframes].reverse().find((k) => k.offset <= offset) ??
+      prop.keyframes[0];
+    const src = prev && ctx.readKf(anim.name, prop.property, prev.offset);
+    if (!src) return ctx.report("Add keyframe failed: no value to copy");
+    if (ctx.upsertKf(anim.name, src.property, offset, src.value))
+      ctx.selectKf(ref);
+  };
+
   return (
     <div className="flex items-stretch">
       <div
@@ -61,16 +101,18 @@ export const PropertyRow = memo(function PropertyRow({
         >
           <ChevronLeft className="size-3" />
         </button>
-        {/* Middle glyph is display-only — inserting keyframes is out of scope. */}
         <Tooltip>
           <TooltipTrigger asChild>
-            <span>
-              <Diamond className="size-2.5 opacity-30" aria-hidden />
-            </span>
+            <button
+              type="button"
+              aria-label={`Add ${prop.property} keyframe at playhead`}
+              onClick={addAtPlayhead}
+              className="rounded p-0.5 hover:bg-secondary/60 hover:text-foreground"
+            >
+              <DiamondPlus className="size-3" />
+            </button>
           </TooltipTrigger>
-          <TooltipContent>
-            Inserting keyframes isn't supported yet
-          </TooltipContent>
+          <TooltipContent>Add keyframe at playhead</TooltipContent>
         </Tooltip>
         <button
           type="button"
@@ -118,6 +160,7 @@ export const PropertyRow = memo(function PropertyRow({
           <KfDiamond
             // biome-ignore lint/suspicious/noArrayIndexKey: stable within a snapshot
             key={ki}
+            layer={layer}
             anim={anim}
             property={prop.property}
             kf={k}
@@ -130,14 +173,16 @@ export const PropertyRow = memo(function PropertyRow({
   );
 });
 
-/** Keyframe diamond: drag to re-key, click to seek. */
+/** Keyframe diamond: drag to re-key; click selects (and seeks), opening its editor. */
 const KfDiamond = memo(function KfDiamond({
+  layer,
   anim,
   property,
   kf,
   base,
   ctx,
 }: {
+  layer: number;
   anim: TimelineAnimation;
   property: string;
   kf: Keyframe;
@@ -146,12 +191,23 @@ const KfDiamond = memo(function KfDiamond({
 }) {
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const startX = useRef(0);
+  // Keyboard-opened editors take focus; pointer-opened ones leave it on the diamond for Delete.
+  const viaKeyboard = useRef(false);
+  const btn = useRef<HTMLButtonElement>(null);
   const offset = dragOffset ?? kf.offset;
   const ms = base + offset * anim.duration;
+  const ref: KfRef = { layer, anim: anim.name, property, offset: kf.offset };
+  const selected = sameKf(ctx.selectedKf, ref);
 
-  const begin = (e: React.PointerEvent) => {
+  const select = (keyboard: boolean) => {
+    viaKeyboard.current = keyboard;
+    ctx.seek(ms);
+    ctx.selectKf(ref);
+  };
+  const begin = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.focus();
     startX.current = e.clientX;
     setDragOffset(kf.offset);
   };
@@ -168,19 +224,70 @@ const KfDiamond = memo(function KfDiamond({
     const next = dragOffset;
     setDragOffset(null);
     if (moved) ctx.commitKeyframe(anim.name, kf.offset, next);
-    else ctx.seek(ms); // click = seek
+    else select(false);
   };
 
   return (
-    <button
-      type="button"
-      title={`${property} = ${kf.value}  @ ${fmtSeconds(ms)}`}
-      onPointerDown={begin}
-      onPointerMove={move}
-      onPointerUp={end}
-      onLostPointerCapture={() => setDragOffset(null)}
-      className="absolute top-1/2 z-10 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px] border border-primary bg-primary/70 hover:bg-primary"
-      style={{ left: ms * ctx.ppm, cursor: "ew-resize" }}
-    />
+    <Popover
+      open={selected}
+      onOpenChange={(open) => {
+        if (!open) ctx.selectKf(null);
+      }}
+    >
+      <PopoverAnchor asChild>
+        <button
+          ref={btn}
+          type="button"
+          title={`${property} = ${kf.value}  @ ${fmtSeconds(ms)}`}
+          aria-label={`${property} keyframe at ${fmtSeconds(ms)}`}
+          aria-expanded={selected}
+          onPointerDown={begin}
+          onPointerMove={move}
+          onPointerUp={end}
+          onLostPointerCapture={() => setDragOffset(null)}
+          // Pointer clicks select on pointer-up; detail 0 is Enter/Space.
+          onClick={(e) => {
+            if (e.detail === 0) select(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Delete" || e.key === "Backspace") {
+              e.preventDefault();
+              ctx.deleteKf(anim.name, property, kf.offset);
+            }
+          }}
+          className={cn(
+            "absolute top-1/2 z-10 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px] border border-primary bg-primary/70 hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            selected && "bg-white ring-2 ring-primary",
+          )}
+          style={{ left: ms * ctx.ppm, cursor: "ew-resize" }}
+        />
+      </PopoverAnchor>
+      <PopoverContent
+        side="top"
+        className="w-64 p-3"
+        // The lane scrubs on pointerdown; React bubbles through the portal.
+        onPointerDown={(e) => e.stopPropagation()}
+        onOpenAutoFocus={(e) => {
+          if (!viaKeyboard.current) e.preventDefault();
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          // Return focus only when it was lost with the editor, never stealing it from another diamond.
+          if (
+            !document.activeElement ||
+            document.activeElement === document.body
+          )
+            btn.current?.focus();
+        }}
+      >
+        <KeyframeEditor
+          anim={anim}
+          property={property}
+          offset={kf.offset}
+          ms={ms}
+          ctx={ctx}
+        />
+      </PopoverContent>
+    </Popover>
   );
 });

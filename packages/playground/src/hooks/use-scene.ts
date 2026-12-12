@@ -15,6 +15,7 @@ import {
   type ImportResult,
   type SizeDelta,
 } from "@/lib/import-size";
+import { SourceHistory } from "@/lib/source-history";
 import { PENDING_LOTTIE_KEY } from "@/routes/ai-lottie-editor";
 import { PENDING_SVG_KEY } from "@/routes/svg-to-lottie";
 
@@ -24,6 +25,9 @@ const SVG_RE =
 
 /** How long typing must pause before the player reloads the scene. */
 const TYPING_DEBOUNCE_MS = 150;
+
+/** How long typing must pause before it becomes one undo entry. */
+const TYPING_HISTORY_MS = 1000;
 
 /** A community submission opened in the editor, for the header's byline and
  *  report button. Null for examples and for scratch scenes. */
@@ -75,6 +79,12 @@ export function useScene() {
   );
   const [exportTarget, setExportTargetState] = useState<ExportTarget>("lottie");
   const typingTimer = useRef<number | undefined>(undefined);
+  const [history] = useState(() => new SourceHistory(initial.css));
+  // Typed text not yet recorded in the history; flushed on pause or before any other change.
+  const pendingTyped = useRef<string | null>(null);
+  const historyTimer = useRef<number | undefined>(undefined);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   const sceneKey = community
     ? `community:${community.id}`
@@ -91,13 +101,56 @@ export function useScene() {
     writeExportTarget(sceneKey, target);
   };
 
-  useEffect(() => () => clearTimeout(typingTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(typingTimer.current);
+      clearTimeout(historyTimer.current);
+    },
+    [],
+  );
 
-  /** Programmatic source change: the player follows immediately. */
-  function commit(css: string) {
+  function syncHistory() {
+    setCanUndo(history.canUndo || pendingTyped.current !== null);
+    setCanRedo(history.canRedo);
+  }
+
+  function flushTyped() {
+    clearTimeout(historyTimer.current);
+    if (pendingTyped.current === null) return;
+    history.push(pendingTyped.current);
+    pendingTyped.current = null;
+  }
+
+  /** Shows `css` in the editor and player at once, outside the history. */
+  function show(css: string) {
     clearTimeout(typingTimer.current);
     setSource(css);
     setPlayerSource(css);
+  }
+
+  /** Programmatic source change: the player follows immediately. */
+  function commit(css: string, coalesceKey?: string) {
+    flushTyped();
+    history.push(css, coalesceKey);
+    syncHistory();
+    show(css);
+  }
+
+  // A different scene starts a fresh history.
+  function resetHistory(css: string) {
+    pendingTyped.current = null;
+    clearTimeout(historyTimer.current);
+    history.reset(css);
+    syncHistory();
+  }
+
+  function step(dir: "undo" | "redo") {
+    flushTyped();
+    const css = history[dir]();
+    syncHistory();
+    if (css === null) return;
+    show(css);
+    setSizeDelta(null);
   }
 
   // A fresh scene replaces the format/size state that no longer applies.
@@ -111,6 +164,7 @@ export function useScene() {
 
   function loadExample(key: string, css: string) {
     loadScene(css, key);
+    resetHistory(css);
     setImportResult(null);
     setImportedFrom(null);
     setError(null);
@@ -121,6 +175,7 @@ export function useScene() {
   useEffect(() => {
     if (!loaded || loaded.id === community?.id) return;
     loadScene(loaded.css, null);
+    resetHistory(loaded.css);
     setImportedFrom(null);
     setCommunity(toCommunity(loaded));
   }, [loaded?.id]);
@@ -164,11 +219,18 @@ export function useScene() {
       () => setPlayerSource(value),
       TYPING_DEBOUNCE_MS,
     );
+    pendingTyped.current = value;
+    clearTimeout(historyTimer.current);
+    historyTimer.current = window.setTimeout(() => {
+      flushTyped();
+      syncHistory();
+    }, TYPING_HISTORY_MS);
+    if (!canUndo) setCanUndo(true);
   }
 
-  /** Programmatic edit of the current scene (timeline drag). */
-  function replaceSource(value: string) {
-    commit(value);
+  /** Programmatic edit of the current scene; changes sharing `coalesceKey` in a row undo as one. */
+  function replaceSource(value: string, coalesceKey?: string) {
+    commit(value, coalesceKey);
     setSizeDelta(null);
   }
 
@@ -213,6 +275,7 @@ export function useScene() {
   ) {
     const { css, warnings, blocked } = converted;
     loadScene(css, null);
+    resetHistory(css);
     track("import", {
       format,
       blocked: blocked.length,
@@ -310,6 +373,10 @@ export function useScene() {
     setError,
     editSource,
     replaceSource,
+    undo: () => step("undo"),
+    redo: () => step("redo"),
+    canUndo,
+    canRedo,
     selectExample,
     dismissImport: () => setImportResult(null),
     toggleMinify,

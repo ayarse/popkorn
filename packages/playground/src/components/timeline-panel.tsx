@@ -1,6 +1,14 @@
 import type { PopkornPlayer } from "@popkorn/player";
-import { useCallback, useMemo, useRef, useState } from "react";
 import {
+  type RefObject,
+  useCallback,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  type KfRef,
   LABEL_W,
   LANE_PAD,
   type LaneHandler,
@@ -13,10 +21,24 @@ import { TransportBar } from "@/components/timeline/transport-bar";
 import { usePlayerTimeline } from "@/components/timeline/use-player-timeline";
 import { useTimelineZoom } from "@/components/timeline/use-timeline-zoom";
 import {
+  deleteKeyframe,
+  keyframesUsage,
+  makeKeyframesUnique,
   moveKeyframe,
+  readKeyframe,
   retimeAnimation,
+  setKeyframeEasing,
   type TimelineEditResult,
+  upsertKeyframeAt,
 } from "@/lib/timeline-edits";
+
+/** What the app reads from the timeline for edits made elsewhere (auto-key). */
+export interface TimelineControl {
+  /** Playhead time (ms). */
+  getTime(): number;
+  /** Keep the play position and paused state across the edit about to commit. */
+  hold(): void;
+}
 
 /**
  * Figma-Motion/After-Effects–style editor timeline docked under the
@@ -32,16 +54,33 @@ export function TimelinePanel({
   onEditSource,
   selectedSelector,
   onSelectSelector,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  editing = false,
+  autoKey = false,
+  onAutoKeyChange,
+  controlRef,
 }: {
   player: PopkornPlayer | null;
   source: string;
   onEditSource: (next: string) => void;
   selectedSelector?: string | null;
   onSelectSelector?: (selector: string | null) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  editing?: boolean;
+  autoKey?: boolean;
+  onAutoKeyChange?: (on: boolean) => void;
+  controlRef?: RefObject<TimelineControl | null>;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [editErr, setEditErr] = useState<string | null>(null);
+  const [selectedKf, setSelectedKf] = useState<KfRef | null>(null);
   const tl = usePlayerTimeline(player);
   const { zoom, setZoom, ppm, viewportW, scrollRef } = useTimelineZoom();
   const laneRef = useRef<HTMLDivElement>(null); // x-origin of the lanes
@@ -49,7 +88,12 @@ export function TimelinePanel({
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
-  const { seek, holdPlayback, displayEnd } = tl;
+  const { seek, holdPlayback, displayEnd, clock } = tl;
+  useImperativeHandle(
+    controlRef,
+    () => ({ getTime: () => clock.get(), hold: holdPlayback }),
+    [clock, holdPlayback],
+  );
   const disabled = !player || displayEnd <= 0;
   const durationPx = displayEnd * ppm;
   const laneW = Math.max(durationPx + LANE_PAD, viewportW - LABEL_W);
@@ -78,23 +122,31 @@ export function TimelinePanel({
     [disabled, scrub],
   );
 
+  const report = useCallback((msg: string) => {
+    setEditErr(msg);
+    window.setTimeout(
+      () => setEditErr((cur) => (cur === msg ? null : cur)),
+      4000,
+    );
+  }, []);
+
   const commit = useCallback(
-    (r: TimelineEditResult, label: string) => {
+    (r: TimelineEditResult, label: string): boolean => {
       if (!r.ok) {
-        const msg = `${label} failed: ${r.error}`;
-        setEditErr(msg);
-        window.setTimeout(
-          () => setEditErr((cur) => (cur === msg ? null : cur)),
-          4000,
-        );
-        return;
+        report(`${label} failed: ${r.error}`);
+        return false;
       }
-      if (r.source === sourceRef.current) return;
+      if (r.source === sourceRef.current) return true;
       holdPlayback();
       onEditSource(r.source);
+      return true;
     },
-    [holdPlayback, onEditSource],
+    [holdPlayback, onEditSource, report],
   );
+
+  // Tracks refresh after every rebuild, so this follows each committed edit.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read the source per track snapshot
+  const users = useMemo(() => keyframesUsage(sourceRef.current), [tl.tracks]);
 
   const ctx: TimelineCtx = useMemo(
     () => ({
@@ -113,6 +165,36 @@ export function TimelinePanel({
           moveKeyframe(sourceRef.current, name, oldOffset, newOffset),
           "Keyframe move",
         ),
+      selectedKf,
+      selectKf: setSelectedKf,
+      users,
+      readKf: (name, property, offset) =>
+        readKeyframe(sourceRef.current, name, property, offset),
+      upsertKf: (name, property, offset, value) =>
+        commit(
+          upsertKeyframeAt(sourceRef.current, name, property, offset, value),
+          "Keyframe",
+        ),
+      deleteKf: (name, property, offset) => {
+        if (
+          commit(
+            deleteKeyframe(sourceRef.current, name, property, offset),
+            "Delete keyframe",
+          )
+        )
+          setSelectedKf(null);
+      },
+      easeKf: (name, offset, easing) =>
+        commit(
+          setKeyframeEasing(sourceRef.current, name, offset, easing),
+          "Easing",
+        ),
+      makeUnique: (selector, name) =>
+        commit(
+          makeKeyframesUnique(sourceRef.current, selector, name),
+          "Make unique",
+        ),
+      report,
       onLaneDown,
       onLaneMove,
     }),
@@ -123,6 +205,9 @@ export function TimelinePanel({
       tl.clock,
       seek,
       commit,
+      report,
+      selectedKf,
+      users,
       onLaneDown,
       onLaneMove,
     ],
@@ -145,6 +230,18 @@ export function TimelinePanel({
         editErr={editErr}
         zoom={zoom}
         onZoom={setZoom}
+        onUndo={() => {
+          holdPlayback();
+          onUndo();
+        }}
+        onRedo={() => {
+          holdPlayback();
+          onRedo();
+        }}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        autoKey={editing ? autoKey : undefined}
+        onAutoKeyChange={onAutoKeyChange}
       />
 
       {expanded && (
