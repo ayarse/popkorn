@@ -13,6 +13,10 @@ import {
   StatusDot,
 } from "@/components/agent/connect-agent";
 import { randomVerb } from "@/components/agent/working-verbs";
+import AITextLoading from "@/components/kokonutui/ai-text-loading";
+import AIToolCalls, {
+  type ToolCallItem,
+} from "@/components/kokonutui/ai-tool-calls";
 import { Button } from "@/components/ui/button";
 import { labelClass } from "@/components/ui/label";
 import {
@@ -230,34 +234,6 @@ function AgentPanel({
   );
 }
 
-// A quiet muted "<Verb>…" row: one random verb per mount, rerolled every 5–10s
-// while it stays on screen.
-function WorkingIndicator() {
-  const [verb, setVerb] = useState(randomVerb);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      timer = setTimeout(
-        () => {
-          setVerb(randomVerb());
-          tick();
-        },
-        5000 + Math.random() * 5000,
-      );
-    };
-    tick();
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <div className="flex min-w-0 items-center gap-2 text-[12px] leading-snug text-muted-foreground">
-      <span className="size-1 shrink-0 animate-pulse rounded-full bg-muted-foreground/50" />
-      <span className="min-w-0 truncate" title={`${verb}…`}>
-        {verb}…
-      </span>
-    </div>
-  );
-}
-
 function HeaderIconButton({
   icon: Icon,
   label,
@@ -311,37 +287,85 @@ function useRecent(since: number | undefined, ms: number): boolean {
   return since !== undefined && Date.now() - since < ms;
 }
 
-// The agent's tool activity, with a working indicator shortly after its
-// latest event.
+// The agent's tool activity: one folding block per turn. A turn starts at an
+// announced request or after a pause, and ends at an announced summary.
 function ToolLog({ events }: { events: OwnAgentEvent[] }) {
   const active = useRecent(events[events.length - 1]?.at, AGENT_ACTIVE_MS);
+  const [verbs] = useState(() =>
+    Array.from({ length: 6 }, () => `${randomVerb()}…`),
+  );
+  const turns: OwnAgentEvent[][] = [];
+  for (const ev of events) {
+    const turn = turns[turns.length - 1];
+    const prev = turn?.[turn.length - 1];
+    if (
+      !prev ||
+      ev.request ||
+      turn.some((e) => e.summary) ||
+      ev.at - prev.at > AGENT_ACTIVE_MS
+    )
+      turns.push([ev]);
+    else turn.push(ev);
+  }
   return (
     <section className="space-y-2">
       <h3 className={labelClass}>Activity</h3>
-      <div className="flex flex-col gap-1">
-        {events.map((ev, i) => (
-          <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: append-only log, index is stable
-            key={i}
-            className={cn(
-              "flex min-w-0 items-center gap-2 text-[12px] leading-snug",
-              ev.ok ? "text-muted-foreground" : "text-destructive",
-            )}
-          >
-            <span
-              className={cn(
-                "size-1 shrink-0 rounded-full",
-                ev.ok ? "bg-muted-foreground/50" : "bg-destructive",
-              )}
+      <div className="flex flex-col gap-4">
+        {turns.map((turn, t) => {
+          const request = turn.find((e) => e.request)?.request;
+          const summary = turn.filter((e) => e.summary).pop()?.summary;
+          const calls: ToolCallItem[] = turn
+            .filter((ev) => ev.tool !== "announce")
+            .map((ev) => ({
+              id: String(ev.id),
+              tool: ev.tool,
+              done: ev.label,
+              state: ev.ok ? "output-available" : "output-error",
+            }));
+          if (active && !summary && t === turns.length - 1)
+            calls.push({
+              id: "working",
+              tool: "working",
+              running: (
+                <AITextLoading
+                  texts={verbs}
+                  interval={2500}
+                  label="Working"
+                  className="justify-start text-[13px] font-normal text-foreground dark:text-foreground"
+                />
+              ),
+              state: "input-available",
+            });
+          if (calls.length === 0)
+            return (
+              <div key={turn[0].id} className="flex flex-col gap-2">
+                {request && <RequestBubble text={request} />}
+                {summary && (
+                  <p className="text-[13px] leading-relaxed">{summary}</p>
+                )}
+              </div>
+            );
+          return (
+            <AIToolCalls
+              key={turn[0].id}
+              prompt={request}
+              calls={calls}
+              answer={summary}
+              className="max-w-none"
             />
-            <span className="min-w-0 truncate" title={ev.label}>
-              {ev.label}
-            </span>
-          </div>
-        ))}
-        {active && <WorkingIndicator />}
+          );
+        })}
       </div>
     </section>
+  );
+}
+
+// Matches AIToolCalls' prompt bubble, for a turn with no tool calls.
+function RequestBubble({ text }: { text: string }) {
+  return (
+    <p className="max-w-[85%] self-end text-pretty rounded-2xl rounded-br-md bg-zinc-800 px-3.5 py-2 text-[14px] leading-snug text-zinc-100">
+      {text}
+    </p>
   );
 }
 

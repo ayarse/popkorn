@@ -35,6 +35,7 @@
     "gifenc": "^1.0.3",
     "lucide-react": "^1.23.0",
     "marked": "^18.0.5",
+    "motion": "^15.0.2",
     "mp4-muxer": "^5.2.2",
     "prismjs": "^1.30.0",
     "react": "^19.2.0",

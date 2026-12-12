@@ -11,7 +11,21 @@ import { handleTabFrame } from "./tab-frame";
 export type OwnAgentStatus = "idle" | "waiting" | "connected" | "disconnected";
 
 // `at` is the event's arrival time (ms epoch).
-export type OwnAgentEvent = { label: string; ok: boolean; at: number };
+export type OwnAgentEvent = {
+  id: number;
+  tool: string;
+  label: string;
+  ok: boolean;
+  at: number;
+  // From announce: the user's ask and the agent's closing line.
+  request?: string;
+  summary?: string;
+};
+
+const announced = (v: unknown) =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, 500) : undefined;
+
+let eventSeq = 0;
 
 const MAX_EVENTS = 20;
 
@@ -152,6 +166,8 @@ export function useOwnAgent(
       setEvents((prev) => [
         ...prev.slice(-(MAX_EVENTS - 1)),
         {
+          id: eventSeq++,
+          tool: frame.name,
           label: toolLabel({
             name: frame.name,
             args: frame.args,
@@ -159,6 +175,10 @@ export function useOwnAgent(
           }),
           ok: !frame.isError,
           at: Date.now(),
+          ...(frame.name === "announce" && {
+            request: announced(frame.args.request),
+            summary: announced(frame.args.summary),
+          }),
         },
       ]);
       ws.send(

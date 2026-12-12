@@ -164,6 +164,7 @@ test("TOOL_DEFS has one definition per tool", () => {
   const names = TOOL_DEFS.map((d) => d.function.name).sort();
   expect(names).toEqual(
     [
+      "announce",
       "apply_edit",
       "get_outline",
       "read_docs",

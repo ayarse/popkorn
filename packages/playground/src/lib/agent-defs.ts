@@ -98,6 +98,7 @@ const AGENT_GUIDE = [
 export const MCP_INSTRUCTIONS = [
   "Popkorn workspace: these tools read and edit the animation that is live in the user's open usepopkorn.dev workspace tab. There are no local files; every tool acts on that scene.",
   "Popkorn is a CSS-shaped intermediate language for 2D vector animation that compiles to Lottie, MP4, GIF, or runs on the Popkorn player. It diverges from CSS where it matters (no box model or layout, `type:` picks the shape, fill/stroke default to none, unknown properties silently do nothing), so call read_docs with no arguments for the authoring guide before you write or edit a scene.",
+  "- Call announce first with the user's request, and again with a one-line summary when you finish; the user sees both in their workspace panel.",
   '- Start with get_outline, then read only what you need with read_rules, search, or read_lines. If get_outline reports a Selected element, "this one" in the user\'s prompt refers to it.',
   "- Change an existing scene (including an imported Lottie or SVG) with apply_edit; use rewrite_scene only for a new scene or a full rewrite.",
   "- Edit results report parse errors, new diagnostics, nodes whose placement moved, and (when targeting Lottie) export warnings. Fix what they report.",
@@ -109,6 +110,7 @@ export const MCP_INSTRUCTIONS = [
 
 // Tools that only read the scene; everything else edits the live buffer.
 export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "announce",
   "get_outline",
   "read_rules",
   "read_lines",
@@ -147,6 +149,28 @@ export function isToolError(result: string): boolean {
 }
 
 export const TOOL_DEFS: ToolDef[] = [
+  {
+    type: "function",
+    function: {
+      name: "announce",
+      description:
+        "Show the user, in their workspace panel, what you are working on. Call it at the start of each request with `request` (the user's ask, in their own words, one sentence), and when you finish with `summary` (one line on what changed). Does not touch the scene.",
+      parameters: {
+        type: "object",
+        properties: {
+          request: {
+            type: "string",
+            description: "The user's request, one sentence.",
+          },
+          summary: {
+            type: "string",
+            description: "What you changed, one line.",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
   {
     type: "function",
     function: {

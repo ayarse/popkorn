@@ -926,6 +926,8 @@ export function executeTool(
 ): string {
   try {
     switch (name) {
+      case "announce":
+        return "Shown in the workspace panel.";
       case "get_outline":
         return toolGetOutline(ctx);
       case "read_rules":
