@@ -1,7 +1,34 @@
-type Entry = { text: string; minified: boolean };
+/** Splice that turns one state into its neighbour: replace `del` chars at `at` with `text`. */
+type Entry = { at: number; del: number; text: string; minified: boolean };
 
-/** Snapshot undo/redo stack for the scene source and its minified flag. DOM-free. */
+// Copies a slice so it doesn't pin the whole old source (V8 sliced strings keep their parent).
+const own = (s: string) => (s.length > 12 ? ` ${s}`.slice(1) : s);
+
+/** Splice taking `from` to `to`, by trimming their common prefix and suffix. */
+function diff(from: string, to: string, minified: boolean): Entry {
+  const max = Math.min(from.length, to.length);
+  let p = 0;
+  while (p < max && from.charCodeAt(p) === to.charCodeAt(p)) p++;
+  let s = 0;
+  while (
+    s < max - p &&
+    from.charCodeAt(from.length - 1 - s) === to.charCodeAt(to.length - 1 - s)
+  )
+    s++;
+  return {
+    at: p,
+    del: from.length - p - s,
+    text: own(to.slice(p, to.length - s)),
+    minified,
+  };
+}
+
+const apply = (s: string, e: Entry) =>
+  s.slice(0, e.at) + e.text + s.slice(e.at + e.del);
+
+/** Undo/redo stack for the scene source and its minified flag, stored as splices. DOM-free. */
 export class SourceHistory {
+  // Each stack's top applies to `present`; each entry below applies to the result above it.
   private past: Entry[] = [];
   private future: Entry[] = [];
   private lastKey: string | null = null;
@@ -10,8 +37,8 @@ export class SourceHistory {
 
   constructor(
     public present: string,
-    // NOTE: whole-text snapshots; a diff store would fit far more 200KB imports.
     private readonly maxEntries = 100,
+    // Budget over `present` plus every stored splice's text.
     private readonly maxChars = 8_000_000,
   ) {}
 
@@ -29,8 +56,10 @@ export class SourceHistory {
       this.minified = minified;
       return;
     }
-    if (!(key && key === this.lastKey && this.past.length))
-      this.past.push(this.entry());
+    const merge = key && key === this.lastKey && this.past.length;
+    const top = merge ? (this.past.pop() as Entry) : null;
+    const prev = top ? apply(this.present, top) : this.present;
+    this.past.push(diff(next, prev, top ? top.minified : this.minified));
     this.present = next;
     this.minified = minified;
     this.future = [];
@@ -54,25 +83,26 @@ export class SourceHistory {
     this.lastKey = null;
   }
 
-  private entry(): Entry {
-    return { text: this.present, minified: this.minified };
-  }
-
-  // Pops `from` into the present, pushing the old present onto `to`.
+  // Applies the top of `from` to the present, pushing its inverse onto `to`.
   private move(from: Entry[], to: Entry[]): string | null {
     const e = from.pop();
     if (e === undefined) return null;
-    to.push(this.entry());
-    this.present = e.text;
+    to.push({
+      at: e.at,
+      del: e.text.length,
+      text: own(this.present.slice(e.at, e.at + e.del)),
+      minified: this.minified,
+    });
+    this.present = apply(this.present, e);
     this.minified = e.minified;
     this.lastKey = null;
-    return e.text;
+    return this.present;
   }
 
   // Drops the oldest undo entries past either bound.
   private trim() {
     let chars = this.present.length;
-    for (const s of this.past) chars += s.text.length;
+    for (const e of this.past) chars += e.text.length;
     while (
       this.past.length &&
       (this.past.length > this.maxEntries || chars > this.maxChars)

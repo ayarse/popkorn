@@ -89,4 +89,78 @@ describe("SourceHistory", () => {
     expect(big.undo()).toBe("y".repeat(10));
     expect(big.canUndo).toBe(false);
   });
+
+  // Walks every state back and forth, checking exact text at each step.
+  const roundTrip = (states: string[]) => {
+    const h = new SourceHistory(states[0]);
+    for (const s of states.slice(1)) h.push(s);
+    for (let i = states.length - 2; i >= 0; i--)
+      expect(h.undo()).toBe(states[i]);
+    expect(h.undo()).toBeNull();
+    for (let i = 1; i < states.length; i++) expect(h.redo()).toBe(states[i]);
+    expect(h.redo()).toBeNull();
+  };
+
+  test("splices round-trip edits at start, middle, end and full replacement", () => {
+    const base = "a { fill: red; }\nb { fill: blue; }\n";
+    roundTrip([
+      base,
+      `X${base}`,
+      `X${base.replace("blue", "green")}`,
+      `X${base.replace("blue", "green")}c {}`,
+      "totally different",
+      "",
+      "aaa",
+      "aaaa",
+      "aa",
+      "abab",
+      "baba",
+    ]);
+  });
+
+  test("coalesced run undoes to the state before the run, redo restores the end", () => {
+    const h = new SourceHistory("x = 0;");
+    h.push("x = 1;");
+    for (let i = 2; i <= 9; i++)
+      h.push(`x = ${i}; // ${"!".repeat(i)}`, "drag");
+    h.push("x = 1;", "drag");
+    h.push(`x = 77;${"?".repeat(20)}`, "drag");
+    expect(h.undo()).toBe("x = 1;");
+    expect(h.undo()).toBe("x = 0;");
+    expect(h.redo()).toBe("x = 1;");
+    expect(h.redo()).toBe(`x = 77;${"?".repeat(20)}`);
+    h.undo();
+    h.push("x = 1;!");
+    expect(h.canRedo).toBe(false);
+    expect(h.undo()).toBe("x = 1;");
+  });
+
+  test("small edits on a large source keep every entry within the char budget", () => {
+    const big = "p { fill: red; }\n".repeat(15_000);
+    const h = new SourceHistory(big, 100, 600_000);
+    const states = [big];
+    for (let i = 0; i < 150; i++) {
+      const cur = states[i];
+      const at = (i * 7919) % cur.length;
+      states.push(`${cur.slice(0, at)}/*${i}*/${cur.slice(at)}`);
+      h.push(states[i + 1]);
+    }
+    let steps = 0;
+    while (h.undo() !== null) steps++;
+    expect(steps).toBe(100);
+    expect(h.present).toBe(states[50]);
+  });
+
+  test("cap eviction drops the oldest splice and keeps the rest exact", () => {
+    const states = ["s0", "s01", "xs01", "xs01y", "x01y", "x0Q1y"];
+    const h = new SourceHistory(states[0], 3);
+    for (const s of states.slice(1)) h.push(s);
+    expect([h.undo(), h.undo(), h.undo(), h.undo()]).toEqual([
+      "x01y",
+      "xs01y",
+      "xs01",
+      null,
+    ]);
+    expect([h.redo(), h.redo(), h.redo()]).toEqual(["xs01y", "x01y", "x0Q1y"]);
+  });
 });

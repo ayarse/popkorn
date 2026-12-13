@@ -45,7 +45,8 @@ export function SourcePanel({
   collapsed: boolean;
   onToggleCollapse: () => void;
 }) {
-  const diags = useDiagnostics(source);
+  // Skip the validation parse while the problems strip is hidden.
+  const diags = useDiagnostics(collapsed ? "" : source);
   const wrapRef = useRef<HTMLDivElement>(null);
   // Editor sits left of the canvas on desktop (collapse to a left rail) and
   // below it on mobile (collapse to a bottom bar) — pick the matching affordance.
@@ -59,6 +60,8 @@ export function SourcePanel({
   // Lottie an uncached re-highlight + relayout blocks the main thread ~700ms.
   const hlCache = useRef<{ code: string; html: string } | null>(null);
   const highlight = (code: string): string => {
+    // Hidden while collapsed: keep stale HTML; expanding re-renders and catches up.
+    if (collapsed) return hlCache.current?.html ?? "";
     if (hlCache.current?.code !== code) {
       hlCache.current = {
         code,

@@ -224,6 +224,7 @@ export function EditLayer({
   const readoutRef = useRef<HTMLSpanElement>(null);
   const view = useRef<View>(FIT_VIEW);
   const raf = useRef(0);
+  const resizeTimer = useRef(0);
 
   const selKey = selection
     ? (selection.key ?? player?.getNodeKey(selection.id) ?? null)
@@ -397,13 +398,10 @@ export function EditLayer({
     const l = live.current;
     const { player: p, selKey: sk, hoverKey: hk } = l;
     if (!svg) return;
+    // All layout reads happen before the first write, so no write forces a reflow mid-frame.
     const r = svg.getBoundingClientRect();
-    const fmt = (q: Pt[] | null | undefined) =>
-      q ? q.map((c) => `${c.x - r.left},${c.y - r.top}`).join(" ") : "";
-    const points = (key: string | null) =>
-      fmt(key ? p?.getNodeQuad(key) : null);
-    selPoly.current?.setAttribute("points", points(sk));
-    hoverPoly.current?.setAttribute("points", hk !== sk ? points(hk) : "");
+    const selQ = sk ? p?.getNodeQuad(sk) : null;
+    const hovQ = hk && hk !== sk ? p?.getNodeQuad(hk) : null;
     const cr = l.create;
     const ghost = l.drag?.started
       ? gesture(l.drag)?.ghost
@@ -413,15 +411,25 @@ export function EditLayer({
             cr.kind === "ellipse",
           )
         : l.pending;
-    ghostPoly.current?.setAttribute("points", fmt(ghost));
+    const fmt = (q: Pt[] | null | undefined) =>
+      q ? q.map((c) => `${c.x - r.left},${c.y - r.top}`).join(" ") : "";
+    const sel = fmt(selQ);
+    // Unchanged frames (paused, no pan/zoom) skip the DOM writes.
+    const set = (el: SVGPolygonElement | null, v: string) => {
+      if (el && el.getAttribute("points") !== v) el.setAttribute("points", v);
+    };
     drawPen(r);
+    set(selPoly.current, sel);
+    set(hoverPoly.current, fmt(hovQ));
+    set(ghostPoly.current, fmt(ghost));
 
     const box = handlesRef.current;
     if (!box) return;
-    const quad =
-      sk && !l.drag?.started && !l.pending ? p?.getNodeQuad(sk) : null;
-    box.style.display = quad ? "" : "none";
-    if (!quad) return;
+    const quad = !l.drag?.started && !l.pending ? selQ : null;
+    const display = quad ? "" : "none";
+    if (box.style.display !== display) box.style.display = display;
+    if (!quad || box.dataset.at === sel) return;
+    box.dataset.at = sel;
     const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     const spots = [
       quad[0],
@@ -535,12 +543,20 @@ export function EditLayer({
 
   const applyView = useCallback(
     (next: View) => {
+      const zoomed = next.scale !== view.current.scale;
       view.current = next;
       const w = wrapperRef.current;
       if (w) {
         w.style.transformOrigin = "0 0";
-        // NOTE: CSS-scales the rendered bitmap, so deep zoom looks soft; re-rendering at scale would fix it.
+        // CSS-scaled during the gesture; the bitmap re-renders at the new scale once zoom settles.
         w.style.transform = viewTransform(next);
+      }
+      if (zoomed) {
+        clearTimeout(resizeTimer.current);
+        resizeTimer.current = window.setTimeout(
+          () => live.current.player?.resize(),
+          200,
+        );
       }
       if (readoutRef.current)
         readoutRef.current.textContent = `${Math.round(next.scale * 100)}%`;
@@ -1078,11 +1094,15 @@ export function EditLayer({
   useEffect(() => {
     const wrapper = wrapperRef.current;
     const area = areaRef.current;
+    const l = live.current;
     return () => {
       cancelAnimationFrame(raf.current);
       raf.current = 0;
+      clearTimeout(resizeTimer.current);
       if (wrapper) wrapper.style.transform = "";
       if (area) area.style.cursor = "";
+      // Shrink a zoomed backing store back to the unscaled size.
+      l.player?.resize();
     };
   }, [wrapperRef, areaRef]);
 
