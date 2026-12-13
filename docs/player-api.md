@@ -69,6 +69,7 @@ point the `src` attribute at a file to fetch.
 | `pause()`                    | Freeze the timeline (interaction stays live).                   |
 | `resume()`                   | Resume the timeline from where it was paused.                   |
 | `seek(ms)`                   | Jump to a timeline position in milliseconds and render it, even while paused. |
+| `resize()`                   | Re-measure the element and resize the canvas backing store, e.g. after a CSS `transform: scale()` on an ancestor settles (a transform fires no resize). |
 | `setVariable(name, value)`   | Set an author-declared `--variable` from the host.              |
 | `getVariable(name)`          | Read an author-declared `--variable`'s current value.           |
 | `fire(name)`                 | Fire a trigger variable or a machine event into the scene.      |

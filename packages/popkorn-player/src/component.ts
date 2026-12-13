@@ -403,6 +403,11 @@ export class PopkornPlayer extends HTMLElementBase {
     }
   }
 
+  /** Re-measures the surface and resizes the backing store; for host CSS transforms, which no ResizeObserver sees. */
+  resize(): void {
+    this.syncSize();
+  }
+
   // --- Host variable API: sets before load are replayed on init; fire/get no-op until loaded ---
   private pendingVariables: Map<string, number | boolean | string> = new Map();
 
