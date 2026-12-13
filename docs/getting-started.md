@@ -41,6 +41,10 @@ issues before finishing.
 
 - **Scrub and time:** expand the **Timeline** at the bottom to inspect layers,
   scrub to any millisecond, and drag keyframe timing.
+- **Edit by hand:** switch the player toolbar from **Prompt** to **Edit** to
+  select elements on the canvas, drag them into place, and change colours,
+  easing, and keyframes in the inspector and timeline. See
+  [Edit Mode](edit-mode.md).
 - **Check Lottie compatibility:** the workspace defaults to the **Lottie**
   target. If a scene uses a feature Lottie cannot carry (such as `:hover` or
   `text`), a warning chip appears in the player toolbar and in your agent's edit
@@ -66,6 +70,8 @@ Open the **Export** menu in the player toolbar:
   and choosing your export target.
 - [Editing a Lottie with AI](importing.md): full walkthrough for importing,
   prompting edits, and exporting back to Lottie.
+- [Edit Mode](edit-mode.md): tweaking a scene by hand on the canvas,
+  inspector, and timeline.
 - [Exporting to Lottie](exporting-to-lottie.md): what compiles cleanly and what
   warnings mean.
 - [Player API](player-api.md): embedding `<popkorn-player>` on web or React

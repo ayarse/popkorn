@@ -21,6 +21,8 @@ Start in the [live workspace](https://usepopkorn.dev), or use the guides below.
   writing strong prompts, choosing an export target, and iterating.
 - [Editing a Lottie with AI](importing.md): import an existing Lottie or SVG,
   prompt targeted changes, check export warnings, and export back to Lottie.
+- [Edit Mode](edit-mode.md): tweak what your agent made by hand on the canvas,
+  inspector, and timeline; every edit rewrites the scene source.
 
 ## Export and embed
 

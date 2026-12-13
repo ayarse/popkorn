@@ -122,12 +122,24 @@ agent *can't* infer from the code.
   (`lib/timeline-edits.ts`). Playhead time is a ref-backed clock, not React
   state: only `playhead.tsx` subscribes per frame. An edit restores the play
   position on the player's next `ready`.
-- **Undo** — one snapshot history in `useScene` (`lib/source-history.ts`)
-  for every source change. Typed text enters it on a 1s pause and is flushed
+- **Undo** — one history in `useScene` (`lib/source-history.ts`, entries
+  stored as splices) for every source change. Typed text enters it on a 1s pause and is flushed
   first before any other change or undo, so an outside undo never drops
   typing; the editor keeps its native undo while focused. Loading an example,
   community scene or import resets it; agent edits don't. A change that fires
   repeatedly (a live drag) passes a `coalesceKey` to `replaceSource`.
+- **Edit mode** (`components/edit/`) — canvas and inspector edits all go
+  through `commitEdit` → `onEdit`, which is `app.tsx` `editSource` (auto-key
+  re-keying lives there, not in `commitEdit`); the timeline writes through
+  `onEditSource` (`scene.replaceSource`) instead. Selection carries a node
+  `key` (`"@0.2"` child-index path, from the player's `hitTestAt`) because ids
+  aren't unique (repeat copies, symbols); resolve through the key, fall back
+  to the id. The player gets `interactive="false"` in Edit mode so `:hover`,
+  machine input and cursors don't fight selection. One gesture = one
+  `coalesceKey` (`nextGesture()` in `values.ts`) = one undo entry; mint a new
+  key per drag/scrub, never reuse one. The inspector's dropdown keywords
+  (`enums.ts`) hand-mirror the player's `scene/types.ts`;
+  `inspector.test.ts` asserts they match, so a new keyword lands in both.
 
 ## Deploying
 

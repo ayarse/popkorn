@@ -36,8 +36,8 @@ AI](prompting.md)) and ask for the edits you want:
 
 Your agent inspects the outline (which includes the scene's full color palette),
 makes surgical `apply_edit` changes, and calls `render_frames` to verify the
-updated poses. You can also scrub the **Timeline** or open **Scene code** on
-the left rail to tweak values by hand.
+updated poses. You can also scrub the **Timeline**, open **Scene code** on
+the left rail, or switch to [Edit mode](edit-mode.md) to tweak values by hand.
 
 ### 3. Check the export warnings
 

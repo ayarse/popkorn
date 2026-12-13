@@ -28,7 +28,8 @@ open workspace tab over MCP, and files leave through the Export menu.
 2. Describe the animation in your agent (for example: *"Animate a rocket
    launching through clouds"*).
 3. Watch it render live on the canvas while your agent checks its own frames,
-   then scrub the timeline or ask for tweaks.
+   then ask for tweaks or switch to [Edit mode](docs/edit-mode.md) to adjust
+   positions, colours, easing, and keyframes by hand.
 4. Export **Lottie (.json)**, **MP4**, or **GIF** from the Export menu.
 
 ### 2. Edit an existing Lottie with AI
@@ -231,7 +232,7 @@ bun run dev        # http://localhost:5173
 | [`@popkorn/converters`](packages/popkorn-converters) | Lottie and SVG importers, Lottie exporter (CLI and library). |
 | [`@popkorn/react-native`](packages/popkorn-react-native) | React Native renderer on Skia. |
 | [`@popkorn/expo-demo`](packages/expo-demo) | Expo app demoing the native renderer. |
-| [`@popkorn/playground`](packages/playground) | Browser workspace with timeline, import, export, and MCP Copilot. |
+| [`@popkorn/playground`](packages/playground) | Browser workspace with timeline, Edit mode, import, export, and MCP Copilot. |
 
 ## License
 

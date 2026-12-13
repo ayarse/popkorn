@@ -36,7 +36,8 @@ guide without fine-tuning.
 When you export, Popkorn compiles that scene into standard Lottie JSON (or
 renders it to MP4 or GIF). You never have to touch the code unless you want to:
 the source editor starts collapsed to a rail on the left, one click away if you
-want to inspect or tweak a value by hand.
+want to inspect or tweak a value by hand, and [Edit mode](edit-mode.md) lets
+you make the same tweaks on the canvas instead.
 
 ## How scenes run
 

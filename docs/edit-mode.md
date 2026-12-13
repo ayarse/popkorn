@@ -1,0 +1,211 @@
+# Edit Mode
+
+Your agent makes the first pass. Edit mode is where you finish it by hand:
+select an element on the canvas, drag it into place, change a colour or an
+easing curve, nudge a keyframe, and keep going. It is light direct editing for
+inspecting and tweaking what an agent generated, not a full motion-design
+suite.
+
+Every edit in Edit mode rewrites the scene's readable source. The canvas, the
+inspector, the timeline, the **Scene code** editor and your agent all change the
+same text, so a hand edit and an agent edit are the same kind of thing: your
+agent sees your changes on its next turn, undo covers both, and export keeps
+working.
+
+## Switching modes
+
+The player toolbar has a **Prompt | Edit** toggle next to the Export menu.
+
+- **Prompt** is the default. The scene stays interactive (hover states, state
+  machines), and clicking an element selects it for your agent, so a prompt like
+  *"make this one bigger"* knows what "this" is.
+- **Edit** turns the canvas into an editing surface. The scene's own pointer
+  interaction is paused so clicks select instead of triggering hover or click
+  states, a tool dock appears on the canvas, and the right panel switches to the
+  **Inspector**. The **Copilot** is still one tab away, and the selection is
+  shared, so you can select something by hand and then ask your agent about it.
+
+The workspace remembers the mode you last used. Edit mode is desktop only: on
+narrow screens the toggle is hidden and the workspace stays in Prompt mode.
+
+## Selecting and transforming
+
+With the **Select** tool, click a shape to select it. The inspector header shows
+its parent groups as a breadcrumb; click one to select that group instead.
+Click empty canvas or press **Escape** to clear the selection.
+
+A selected element gets a box with handles:
+
+- **Move:** drag inside the box, or nudge with the arrow keys (1 unit, or 10
+  with Shift).
+- **Resize:** drag a corner or edge handle. Hold Shift to keep the aspect
+  ratio.
+- **Rotate:** drag the rotate handle. Hold Shift to snap to 15° steps.
+
+Popkorn writes each change where the element is placed in the source: its
+geometry (`x`, `cx`, ...) or its `transform`. When an element's transform is
+animated, a drag can't write a static position into the animated channel, so
+Edit mode moves its wrapper group instead and says so in a notice over the
+canvas. If there is no wrapper yet, the notice offers **Wrap in group**. An
+element that follows a motion path (`offset-path`) can't be dragged; change its
+`offset-distance` instead.
+
+When a rule styles several elements (a class, a symbol, or a `repeat`), the
+notice tells you how many elements an edit will change.
+
+### Pan and zoom
+
+Scroll to pan. Pinch on a trackpad, or hold Cmd/Ctrl and scroll, to zoom around
+the pointer. Hold Space and drag, drag with the middle mouse button, or pick the
+**Hand** tool to pan by dragging. The dock's reset button fits the scene back to
+the view, and leaving Edit mode resets the view too.
+
+## Tools
+
+The tool dock sits on the canvas. Each tool has a single-key shortcut, which
+works whenever you're not typing in a field.
+
+- **Select (V)** selects and transforms elements.
+- **Hand (H)** pans the view.
+- **Rectangle (R)** and **Ellipse (O)** share a slot in the dock. Drag to draw
+  (Shift for a square or circle), or click to place a 100-unit shape. New
+  shapes get a visible fill so they never land invisible.
+- **Pen (P)** draws a path. Click to place a corner point, drag to pull out a
+  curve handle, click the first point to close the shape, and press Enter or
+  double-click to finish an open path. Escape discards it.
+- **Text (T)** places a text element where you click and puts the cursor in
+  the inspector's text field so you can type its content.
+
+Every new element is a new rule with a unique id, added to the source like
+anything your agent writes.
+
+## The inspector
+
+The inspector shows the selected element's properties in sections, and only
+the ones that apply to its shape type.
+
+- **Header:** the selector, its type, and layer actions: rename (for `#id`
+  rules), bring to front, bring forward, send backward, send to back, group, and
+  delete.
+- **Text** (text elements): content, font, size, line height, weight, style,
+  alignment and case.
+- **Layout:** the shape's geometry, rotation, the raw `transform` and
+  `transform-origin`, and the path data `d` for paths.
+- **Appearance:** opacity, blend mode, display and `z-index`.
+- **Fill** and **Stroke:** add or remove each with the section's button; stroke
+  adds width, dash, cap, join and paint order.
+- **Effects:** `filter` and `box-shadow` as text.
+- **Animation:** for each animation on the element, its duration, delay and
+  easing, plus shared direction, fill mode and iteration count.
+- **Other:** any remaining declarations, as editable text.
+
+Number fields work like a design tool's: type a value and press Enter, use the
+up and down arrow keys (Shift for steps of 10), or drag the field's label left
+and right to scrub. Properties with a fixed set of keywords (blend mode, line
+cap, font weight, ...) are dropdowns. Fields keep the units you wrote.
+
+### Colours
+
+Click a colour swatch to open the colour picker: a saturation and brightness
+area, hue and alpha sliders, and the value as text. Below it are swatches for
+the scene's colour variables and every colour already used in the scene, so
+staying on palette is one click. When a fill is bound to a variable such as
+`var(--accent)`, the picker says so and edits change the variable everywhere;
+**Detach** writes the colour on this rule instead. A gradient fill opens in the
+same popover.
+
+### Easing
+
+An animation's easing field opens a curve editor: drag the two handles, or pick
+a preset (Linear, the CSS eases, Expo out, Back in/out, and the Hold and Jump
+steps). With a handle focused, the arrow keys move it in small steps.
+
+### Scene settings
+
+With nothing selected, the inspector shows the **Scene** panel for `:root`: the
+stage width and height, `duration`, clipping, background, and the scene's
+custom properties. If the scene has no `:root` rule yet, the first edit adds
+one.
+
+## Timeline, keyframes and auto-key
+
+The timeline at the bottom works in both modes. In Edit mode it lists every
+layer in the scene, not only animated ones, and highlights the selected
+element's row; clicking a row selects that element.
+
+- Drag an animation's bar to shift it in time.
+- Drag a keyframe diamond to move it.
+- Click a diamond to open its editor: the value at that keyframe, the easing to
+  the next keyframe (or the animation's own easing), and **Delete keyframe**.
+  With a diamond focused, Delete or Backspace removes it.
+- When one `@keyframes` block drives several elements, the editor warns you and
+  offers **Make unique** to give this element its own copy.
+
+You can also add keyframes from the timeline itself.
+
+**Auto-key** is a toggle in the timeline bar, shown in Edit mode and off by
+default. Off, an edit changes the element's resting value. On, the values you
+change on the selected element (by dragging, or in the inspector) become
+keyframes at the playhead, which is how you animate by hand: move the playhead,
+change something, repeat.
+
+## Undo
+
+Undo and redo cover every kind of change in one history: canvas and inspector
+edits, timeline edits, typing in Scene code, and your agent's edits. A whole
+drag, scrub or colour-picker gesture undoes as one step, and so does one agent
+turn. Use the buttons in the timeline bar, Cmd/Ctrl+Z to undo, and
+Shift+Cmd/Ctrl+Z (or Ctrl+Y) to redo. Inside a text field or the Scene code
+editor, those keys undo your typing instead.
+
+Loading an example, a community scene or an import starts a fresh history.
+
+## Edits and your agent
+
+Because everything lands in the source, there is no separate "design" state
+for your agent to miss. Your agent reads the current scene at the start of each
+request, so it picks up whatever you changed by hand. If an edit would leave
+the source unparseable, Popkorn refuses it and shows why rather than writing a
+broken scene.
+
+A good rhythm: prompt for the animation, switch to Edit to fix the one shape
+that's slightly off or the easing that feels too soft, then switch back and
+keep prompting.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| V, H, R, O, P, T | Select, Hand, Rectangle, Ellipse, Pen, Text tool |
+| Arrow keys (Shift: ×10) | Nudge the selection by 1 unit |
+| Delete or Backspace | Delete the selected element |
+| Cmd/Ctrl + ] | Bring forward |
+| Cmd/Ctrl + [ | Send backward |
+| Cmd/Ctrl + G | Group the selection |
+| Escape | Cancel the current drag, shape or pen path; otherwise clear the selection |
+| Enter | Finish an open pen path |
+| Hold Space + drag | Pan |
+| Cmd/Ctrl + scroll, or pinch | Zoom |
+| Shift while dragging | Square or circle when drawing, keep aspect when resizing, 15° steps when rotating |
+| Cmd/Ctrl + Z | Undo |
+| Shift + Cmd/Ctrl + Z, or Ctrl + Y | Redo |
+
+In number fields, Up and Down step the value (Shift: ×10), Enter applies and
+Escape cancels.
+
+## What it doesn't do yet
+
+Edit mode covers the everyday tweaks. Some things are still to come:
+
+- **One element at a time.** There is no multi-select.
+- **No path point editing.** The Pen tool draws new paths, but an existing
+  path's points are edited as `d` text in the inspector (or by your agent).
+- **No ungroup.** Group wraps an element in a new group; undo it, or ask your
+  agent, to take one apart.
+- **No Line tool.** Canvas selection hits filled areas, so a bare line
+  couldn't be clicked again. An open Pen path is drawn as a stroke; select it
+  from its timeline row.
+- **Auto-key keys the selected element's own rule.** If a drag moves a wrapper
+  group (because the element's transform is animated), that move stays a static
+  edit.
+- **Desktop only.**

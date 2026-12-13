@@ -449,7 +449,62 @@ function LandingSections({
         </div>
       </section>
 
-      {/* 3. Low gentle nudge: Beyond Lottie */}
+      {/* 3. Edit mode: tweak what the agent made */}
+      <section className="space-y-8 border-t border-border pt-16">
+        <div className="max-w-2xl space-y-2">
+          <p className="text-xs font-medium tracking-wider text-primary uppercase">
+            Edit by hand
+          </p>
+          <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            Tweak what your agent made, right on the canvas.
+          </h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Switch the workspace from Prompt to Edit to finish the details
+            yourself. Every change rewrites the same short source file your
+            agent works on, so you can go back to prompting at any point, and
+            undo covers both.
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            {
+              title: "Select and drag",
+              body: "Click an element to move, resize, or rotate it. Draw rectangles, ellipses, paths, and text from the tool dock.",
+            },
+            {
+              title: "Inspect and adjust",
+              body: "Pick colours from the scene's own palette, type or scrub any number, and shape easing with a curve editor.",
+            },
+            {
+              title: "Keyframes on the timeline",
+              body: "Drag keyframes to retime them, edit their values and easing, or turn on auto-key so your changes become keyframes at the playhead.",
+            },
+          ].map((item) => (
+            <div
+              key={item.title}
+              className="rounded-xl border border-border bg-card/40 p-5"
+            >
+              <h3 className="text-sm font-semibold text-foreground">
+                {item.title}
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                {item.body}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <Link
+          to="/docs/{-$section}"
+          params={{ section: "edit-mode" }}
+          className="inline-block text-xs font-medium text-primary hover:underline"
+        >
+          Edit mode guide →
+        </Link>
+      </section>
+
+      {/* 4. Low gentle nudge: Beyond Lottie */}
       <section className="space-y-6 border-t border-border pt-16">
         <div className="grid items-center gap-8 md:grid-cols-5">
           <div className="space-y-3 md:col-span-3">

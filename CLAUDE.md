@@ -10,9 +10,11 @@ Lottie/SVG files, inspect and tweak on the canvas and timeline, and export
 Lottie JSON, MP4, GIF, or embed the Popkorn player directly. Feature decisions
 serve AI generation and editing first, with the format's hand-authorability and
 CSS familiarity as the reason models write and modify it reliably (where Lottie
-JSON is machine-generated and opaque). Its capability target is parity with
-Lottie players in *rendering and animation*, not After Effects tooling. Every
-feature decision flows from that:
+JSON is machine-generated and opaque). The format and runtime target parity
+with Lottie players in *rendering and animation*, not After Effects tooling;
+the workspace's Edit mode is light direct editing for inspecting and tweaking
+what an agent generated, not a motion-design suite. Every feature decision
+flows from that:
 
 - **CSS idiom first.** When adding a capability, use the existing CSS
   property/semantics if one exists: motion paths are `offset-path`/

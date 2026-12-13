@@ -37,6 +37,14 @@ export const DOCS = [
       "Import an existing Lottie JSON or SVG into readable source, prompt targeted changes with your AI agent, review export warnings, and export back to Lottie.",
   },
   {
+    key: "edit-mode",
+    label: "Edit Mode",
+    file: "edit-mode.md",
+    group: "Get started",
+    description:
+      "Tweak what your agent made by hand: select, move, resize and rotate on the canvas, edit properties and easing in the inspector, and set keyframes on the timeline. Every edit rewrites the scene source.",
+  },
+  {
     key: "exporting-to-lottie",
     label: "Exporting to Lottie",
     file: "exporting-to-lottie.md",
