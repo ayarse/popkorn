@@ -337,6 +337,7 @@ function RuleInspector({
         bound={m.bound}
         commitRule={m.commitRule}
         palette={palette}
+        gradients={!isStage}
       />
     ) : null;
 
