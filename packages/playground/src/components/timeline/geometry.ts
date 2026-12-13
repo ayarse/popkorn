@@ -5,6 +5,7 @@ import type {
   TimingFunction,
 } from "@popkorn/player";
 import { ruleSelector } from "@/components/edit/scene-keys";
+import type { KeyableProperty } from "@/lib/timeline-edits";
 import { snapMs } from "./scale";
 import type { Clock } from "./use-player-timeline";
 
@@ -48,6 +49,20 @@ export interface KfSource {
   easing: string | null;
 }
 
+/** Edit-mode keying from a layer row's + menu. */
+export interface KeyCtx {
+  /** Playhead time (ms). */
+  time: () => number;
+  /** Properties `selector` can key, or why it can't be keyed here. */
+  keyable: (selector: string) => KeyableProperty[] | string;
+  addKey: (
+    selector: string,
+    property: string,
+    value: string,
+    timeMs: number,
+  ) => void;
+}
+
 /** Shared view context threaded to the (memoized) row components. */
 export interface TimelineCtx {
   ppm: number;
@@ -84,6 +99,8 @@ export interface TimelineCtx {
   report: (msg: string) => void;
   onLaneDown: LaneHandler;
   onLaneMove: LaneHandler;
+  /** Present in edit mode only. */
+  keys?: KeyCtx;
 }
 
 /** Where an animation is anchored on the global timeline given the live machine

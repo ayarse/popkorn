@@ -58,6 +58,9 @@ describe("timeline geometry", () => {
     expect(normalizeTimelineTime(4000, 3000, 3000, false, false)).toBe(3000);
     // Zero-duration scenes stay at 0
     expect(normalizeTimelineTime(9000, Infinity, 0, false, false)).toBe(0);
+    // A still scene under a working length holds the seeked time, clamped to it
+    expect(normalizeTimelineTime(1200, 0, 3000, true, false)).toBe(1200);
+    expect(normalizeTimelineTime(9000, 0, 3000, false, false)).toBe(3000);
   });
 
   test("layerRows lists every node in tree order, unanimated ones empty", () => {

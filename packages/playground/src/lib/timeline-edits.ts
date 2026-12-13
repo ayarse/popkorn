@@ -395,6 +395,26 @@ export function moveKeyframe(
   oldOffset: number,
   newOffset: number,
 ): TimelineEditResult {
+  // Each property of the moved stop keeps its trailing hold on its last key.
+  const loc = locateStop(source, name, round2(oldOffset * 100));
+  const props =
+    typeof loc === "string" || !loc.block
+      ? []
+      : loc.block.declarations
+          .filter(live)
+          .map((d) => written(source, d))
+          .filter((p) => holdOf(source, name, p));
+  let r = moveStop(source, name, oldOffset, newOffset);
+  for (const p of props) if (r.ok) r = rehold(r.source, name, p, source);
+  return r;
+}
+
+function moveStop(
+  source: string,
+  name: string,
+  oldOffset: number,
+  newOffset: number,
+): TimelineEditResult {
   const cur = parseCurrent(source);
   if (typeof cur === "string") return fail(cur);
   const errsBefore = cur.errs;
@@ -531,21 +551,43 @@ interface Located {
   index: number;
 }
 
-/** Parse and find the stop at `pct` in `@keyframes name`. */
+/** The block's own declaration of `property` (no transform-family fallback). */
+function ownDecl(
+  source: string,
+  b: Block,
+  property: string,
+): Declaration | undefined {
+  const d = declFor(source, b, property);
+  const p = canonical(property);
+  return d &&
+    (written(source, d) === property ||
+      d.property === p ||
+      CHANNEL_SOURCES[p]?.includes(d.property))
+    ? d
+    : undefined;
+}
+
+/** Parse and find the stop at `pct` in `@keyframes name`, preferring a block that sets `property`. */
 function locateStop(
   source: string,
   name: string,
   pct: number,
+  property?: string,
 ): Located | string {
   const cur = parseCurrent(source);
   if (typeof cur === "string") return cur;
   const kf = cur.sheet.keyframes.find((k) => k.name === name);
   if (!kf) return `@keyframes '${name}' not found`;
+  let found: Located | null = null;
   for (const b of kf.blocks) {
     const i = b.selectors.findIndex((s) => approxPct(s, pct));
-    if (i !== -1) return { kf, errs: cur.errs, block: b, index: i };
+    if (i === -1) continue;
+    // Split blocks can share an offset, one per property.
+    if (!property || ownDecl(source, b, property))
+      return { kf, errs: cur.errs, block: b, index: i };
+    found ??= { kf, errs: cur.errs, block: b, index: i };
   }
-  return { kf, errs: cur.errs, block: null, index: -1 };
+  return found ?? { kf, errs: cur.errs, block: null, index: -1 };
 }
 
 const isInline = (source: string, span: { start: number; end: number }) =>
@@ -580,15 +622,16 @@ function isolateStop(
   source: string,
   name: string,
   pct: number,
+  property?: string,
 ): { source: string; loc: Located } | string {
-  const loc = locateStop(source, name, pct);
+  const loc = locateStop(source, name, pct, property);
   if (typeof loc === "string") return loc;
   if (!loc.block || loc.block.selectors.length === 1) return { source, loc };
   const next = applySplices(
     source,
     isolateSplice(source, loc.block, loc.index),
   );
-  const again = locateStop(next, name, pct);
+  const again = locateStop(next, name, pct, property);
   if (typeof again === "string") return again;
   return { source: next, loc: { ...again, errs: loc.errs } };
 }
@@ -705,7 +748,7 @@ export function readKeyframe(
   property: string,
   offset: number,
 ): { property: string; value: string; easing: string | null } | null {
-  const loc = locateStop(source, animationName, round2(offset * 100));
+  const loc = locateStop(source, animationName, round2(offset * 100), property);
   if (typeof loc === "string" || !loc.block) return null;
   const d = declFor(source, loc.block, property);
   if (!d) return null;
@@ -733,25 +776,11 @@ function landed(
   return r;
 }
 
-/** Set `property` at `offset` (0..1) of `@keyframes name`, on the stop within `tolerance` or a new sorted stop. */
-export function upsertKeyframeAt(
-  source: string,
-  animationName: string,
-  property: string,
-  offset: number,
-  rawValue: string,
-  tolerance = 0,
-): TimelineEditResult {
-  const bad = checkValue(rawValue);
-  if (bad) return fail(bad);
-  const value = rawValue.trim();
-  if (!(offset >= 0 && offset <= 1)) return fail("offset must be within 0..1");
-  const first = locateStop(source, animationName, -1);
-  if (typeof first === "string") return fail(first);
-  // Snap to the nearest existing stop within tolerance.
+/** `offset` as a percentage, snapped to the nearest existing stop within `tolerance`. */
+function snapPct(kf: KeyframeRule, offset: number, tolerance: number): number {
   let pct = round2(offset * 100);
   let best = Number.POSITIVE_INFINITY;
-  for (const b of first.kf.blocks)
+  for (const b of kf.blocks)
     for (const s of b.selectors) {
       const dist = Math.abs(s - pct);
       if (dist <= tolerance * 100 + 1e-9 && dist < best) {
@@ -759,8 +788,18 @@ export function upsertKeyframeAt(
         pct = s;
       }
     }
+  return pct;
+}
 
-  const iso = isolateStop(source, animationName, pct);
+/** Set `property` at `pct` of `@keyframes name`, on that stop or a new sorted one. */
+function upsertStop(
+  source: string,
+  animationName: string,
+  property: string,
+  pct: number,
+  value: string,
+): TimelineEditResult {
+  const iso = isolateStop(source, animationName, pct, property);
   if (typeof iso === "string") return fail(iso);
   const { source: src, loc } = iso;
   let splice: Splice | Splice[];
@@ -808,15 +847,14 @@ export function upsertKeyframeAt(
   );
 }
 
-/** Remove `property` from the stop at `offset`; the stop goes too when it empties. */
-export function deleteKeyframe(
+/** Remove `property` from the stop at `pct`; the stop goes too when it empties. */
+function deleteStop(
   source: string,
   animationName: string,
   property: string,
-  offset: number,
+  pct: number,
 ): TimelineEditResult {
-  const pct = round2(offset * 100);
-  const iso = isolateStop(source, animationName, pct);
+  const iso = isolateStop(source, animationName, pct, property);
   if (typeof iso === "string") return fail(iso);
   const { source: src, loc } = iso;
   const b = loc.block;
@@ -842,6 +880,147 @@ export function deleteKeyframe(
   return commitValidated(applySplices(src, [splice]), loc.errs);
 }
 
+/** Set `property` at `offset` (0..1) of `@keyframes name`, on the stop within `tolerance` or a new sorted stop. */
+export function upsertKeyframeAt(
+  source: string,
+  animationName: string,
+  property: string,
+  offset: number,
+  rawValue: string,
+  tolerance = 0,
+): TimelineEditResult {
+  const bad = checkValue(rawValue);
+  if (bad) return fail(bad);
+  const value = rawValue.trim();
+  if (!(offset >= 0 && offset <= 1)) return fail("offset must be within 0..1");
+  const first = locateStop(source, animationName, -1);
+  if (typeof first === "string") return fail(first);
+  const pct = snapPct(first.kf, offset, tolerance);
+  const r = upsertStop(source, animationName, property, pct, value);
+  // Keying the end itself replaces the hold with a real 100% key.
+  if (!r.ok || approxPct(pct, 100) || !holdOf(source, animationName, property))
+    return r;
+  const held = rehold(r.source, animationName, property, source);
+  if (!held.ok) return held;
+  return readKeyframe(held.source, animationName, property, pct / 100)
+    ?.value === value
+    ? held
+    : fail(`value for '${property}' did not apply cleanly; not applied`);
+}
+
+/** Remove `property` from the stop at `offset`; the stop goes too when it empties. */
+export function deleteKeyframe(
+  source: string,
+  animationName: string,
+  property: string,
+  offset: number,
+): TimelineEditResult {
+  const pct = round2(offset * 100);
+  const r = deleteStop(source, animationName, property, pct);
+  if (!r.ok || approxPct(pct, 100) || !holdOf(source, animationName, property))
+    return r;
+  return rehold(r.source, animationName, property, source);
+}
+
+// --- trailing hold -------------------------------------------------------------
+// The editor writes a property's last key as `N%, 100%` so it holds to the end.
+// That shared `100%` follows the property's last key; a 100% in its own block
+// is an authored key and is never moved.
+
+/** Where `property`'s stops sit: its last key below 100%, and the blocks that set it at 100%. */
+function holdState(source: string, kf: KeyframeRule, property: string) {
+  let last = -1;
+  let lastBlock: Block | null = null;
+  const ends: Block[] = [];
+  for (const b of kf.blocks) {
+    if (!ownDecl(source, b, property)) continue;
+    for (const s of b.selectors)
+      if (approxPct(s, 100)) ends.push(b);
+      else if (s > last) {
+        last = s;
+        lastBlock = b;
+      }
+  }
+  const hold =
+    ends.length === 1 &&
+    ends[0].selectors.some((s) => !approxPct(s, 100) && approxPct(s, last));
+  return { last, lastBlock, ends, hold };
+}
+
+/** Does `property` end on an editor hold (`N%, 100%` on its last key)? */
+function holdOf(source: string, name: string, property: string): boolean {
+  const loc = locateStop(source, name, -1);
+  return typeof loc !== "string" && holdState(source, loc.kf, property).hold;
+}
+
+/** Move `property` out of a block that also sets other properties, into its own copy just before it. */
+function splitOut(source: string, b: Block, property: string): Splice[] {
+  const d = ownDecl(source, b, property)!;
+  const easing = easingDecl(source, b);
+  const sel = source.slice(b.selectorSpan.start, b.selectorSpan.end);
+  const copy = `${sel} { ${written(source, d)}: ${source.slice(d.valueSpan.start, d.valueSpan.end)};${easing ? ` animation-timing-function: ${easing.value};` : ""} }`;
+  const sep = isInline(source, b.span)
+    ? " "
+    : `\n${indentAt(source, b.span.start)}`;
+  return [
+    { start: b.span.start, end: b.span.start, text: `${copy}${sep}` },
+    removeSpan(source, d.span),
+  ];
+}
+
+/** Move `property`'s 100% onto its current last key (after an edit to `before`, which ended on a hold). */
+function rehold(
+  source: string,
+  name: string,
+  property: string,
+  before: string,
+): TimelineEditResult {
+  const cur = parseCurrent(before);
+  if (typeof cur === "string") return fail(cur);
+  let src = source;
+  // Each pass makes one structural step: split, detach the old 100%, or attach the new one.
+  for (let pass = 0; pass < 6; pass++) {
+    const loc = locateStop(src, name, -1);
+    if (typeof loc === "string") return fail(loc);
+    const st = holdState(src, loc.kf, property);
+    if (st.hold || !st.lastBlock) return commitValidated(src, cur.errs);
+    const others = (b: Block) =>
+      b.declarations.filter(live).length > 1
+        ? splitOut(src, b, property)
+        : null;
+    const end = st.ends[0];
+    let splices: Splice[];
+    if (end) {
+      const i = end.selectors.findIndex((x) => approxPct(x, 100));
+      splices =
+        others(end) ??
+        (end.selectors.length > 1
+          ? [selectorWithout(src, end, i)]
+          : [removeSpan(src, end.span)]);
+    } else
+      splices = others(st.lastBlock) ?? [
+        {
+          start: st.lastBlock.selectorSpan.end,
+          end: st.lastBlock.selectorSpan.end,
+          text: ", 100%",
+        },
+      ];
+    src = applySplices(src, splices);
+  }
+  return fail("could not move the trailing hold; not applied");
+}
+
+/** Rewrite a block's selector list without its item `index`. */
+function selectorWithout(source: string, b: Block, index: number): Splice {
+  const selText = source.slice(b.selectorSpan.start, b.selectorSpan.end);
+  const items = splitTopLevel(selText).map((it) => it.text.trim());
+  return {
+    start: b.selectorSpan.start,
+    end: b.selectorSpan.end,
+    text: items.filter((_, i) => i !== index).join(", "),
+  };
+}
+
 /** Set (or with `null` remove) the easing leaving the stop at `offset`; `step-end` holds. */
 export function setKeyframeEasing(
   source: string,
@@ -859,6 +1038,7 @@ export function setKeyframeEasing(
   const b = loc.block;
   if (!b)
     return fail(`no keyframe at ${pct}% in @keyframes '${animationName}'`);
+  // NOTE: easing is per block; a stop split per property eases only the first block's properties.
   const cur = easingDecl(src, b);
   let splice: Splice | Splice[] | null;
   if (value === null) splice = cur ? removeSpan(src, cur.span) : null;
@@ -1147,20 +1327,27 @@ export function upsertKeyframe(
 
 // --- addAnimation -------------------------------------------------------------
 
-// Animation length when the scene authors no `:root { duration }`.
-const DEFAULT_DURATION = 1000;
+/** Working length (ms) a scene with no length of its own is edited and keyed over. */
+export const WORKING_LENGTH_MS = 3000;
 
-/** Animate `property` from its static value to `value` at `timeMs` (then hold) with a new `@keyframes`. */
+/** Options for a new animation: `lengthMs` is the scene's current length (no `:root { duration }`); `from` keys a property with no static value, and allows t = 0. */
+export interface AddAnimationOpts {
+  lengthMs?: number;
+  from?: string;
+}
+
+/** Animate `property` from its static value (or `from`) to `value` at `timeMs` (then hold) with a new `@keyframes`. */
 export function addAnimation(
   source: string,
   selector: string,
   property: string,
   timeMs: number,
   rawValue: string,
+  opts: AddAnimationOpts = {},
 ): TimelineEditResult {
   if (!isAnimatableProperty(property, rawValue))
     return fail(`'${property}' can't be animated`);
-  const bad = checkValue(rawValue);
+  const bad = checkValue(rawValue) ?? (opts.from && checkValue(opts.from));
   if (bad) return fail(bad);
   const value = rawValue.trim();
   const cur = parseCurrent(source);
@@ -1168,10 +1355,12 @@ export function addAnimation(
   const existing = findAnimationFor(source, selector, property);
   if (existing)
     return fail(`'${property}' is already animated by '${existing}'`);
-  if (!(timeMs > 0))
+  if (!(timeMs > 0 || (opts.from !== undefined && timeMs === 0)))
     return fail("move the playhead past 0 to start an animation");
+  // The scene's own length, so a first animation doesn't shrink the timeline to its key.
   const duration =
-    cur.sheet.canvas?.duration ?? Math.max(DEFAULT_DURATION, Math.ceil(timeMs));
+    cur.sheet.canvas?.duration ??
+    Math.max(opts.lengthMs || WORKING_LENGTH_MS, Math.ceil(timeMs));
   if (timeMs > duration)
     return fail("the playhead is past the scene's duration");
   const resolved = resolveDeclarations(cur.sheet.rules, selector);
@@ -1185,14 +1374,18 @@ export function addAnimation(
   const { base } = parseSelectorArg(selector);
   const name = freshName(cur.sheet, `${base.replace(/^[#.]/, "")}-${property}`);
   const pct = round2((timeMs / duration) * 100);
-  const start = getDeclarations(source, selector)?.find(
-    (d) => d.property === property || d.property === canonical(property),
-  )?.value;
-  const stops = [
-    // No static value: CSS's implicit 0% is the base value.
-    ...(start !== undefined ? [`0% { ${property}: ${start}; }`] : []),
-    `${pct === 100 ? "100%" : `${pct}%, 100%`} { ${property}: ${value}; }`,
-  ];
+  const start =
+    getDeclarations(source, selector)?.find(
+      (d) => d.property === property || d.property === canonical(property),
+    )?.value ?? opts.from?.trim();
+  const stops =
+    pct === 0
+      ? [`0%, 100% { ${property}: ${value}; }`]
+      : [
+          // No start value: CSS's implicit 0% is the base value.
+          ...(start !== undefined ? [`0% { ${property}: ${start}; }`] : []),
+          `${pct === 100 ? "100%" : `${pct}%, 100%`} { ${property}: ${value}; }`,
+        ];
   const block = `@keyframes ${name} {\n${stops.map((s) => `  ${s}\n`).join("")}}`;
   const lastKf = cur.sheet.keyframes[cur.sheet.keyframes.length - 1];
   const at = lastKf ? lastKf.span.end : source.trimEnd().length;
@@ -1232,7 +1425,7 @@ export function propertyEdit(
   selector: string,
   property: string,
   value: string,
-  opts: { autoKey: boolean; timeMs: number },
+  opts: { autoKey: boolean; timeMs: number; lengthMs?: number },
 ): TimelineEditResult {
   if (!opts.autoKey) return setDeclaration(source, selector, property, value);
   const anim = findAnimationFor(source, selector, property);
@@ -1240,5 +1433,160 @@ export function propertyEdit(
     return upsertKeyframe(source, selector, anim, property, opts.timeMs, value);
   if (!isAnimatableProperty(property, value) || opts.timeMs < 1)
     return setDeclaration(source, selector, property, value);
-  return addAnimation(source, selector, property, opts.timeMs, value);
+  return addAnimation(source, selector, property, opts.timeMs, value, {
+    lengthMs: opts.lengthMs,
+  });
+}
+
+/** Re-key an edit of `selector` (`prev` → `next`) at `timeMs`, one keyframe per changed value; null when it stays a static edit. */
+export function autoKeyEdit(
+  prev: string,
+  next: string,
+  selector: string,
+  opts: { timeMs: number; lengthMs?: number },
+): TimelineEditResult | null {
+  const before = getDeclarations(prev, selector);
+  const after = before && getDeclarations(next, selector);
+  if (!before || !after) return null;
+  const was = new Map(before.map((d) => [d.property, d.value]));
+  const now = new Map(after.map((d) => [d.property, d.value]));
+  const changed = [...now].filter(([p, v]) => was.get(p) !== v);
+  if (!changed.length || [...was.keys()].some((p) => !now.has(p))) return null;
+  let src = prev;
+  for (const [property, value] of changed) {
+    const r = propertyEdit(src, selector, property, value, {
+      autoKey: true,
+      ...opts,
+    });
+    if (!r.ok) return r;
+    src = r.source;
+  }
+  return { ok: true, source: src };
+}
+
+// --- add keyframe from a layer row ------------------------------------------
+
+// Values of common properties an element has when its rule doesn't declare them.
+const IMPLICIT: Record<string, string> = {
+  translate: "0px 0px",
+  scale: "1",
+  rotate: "0deg",
+  opacity: "1",
+};
+// Menu order; any other animatable declaration follows in source order.
+const KEY_ORDER = [
+  "translate",
+  "x",
+  "y",
+  "cx",
+  "cy",
+  "scale",
+  "rotate",
+  "transform",
+  "opacity",
+  "fill",
+  "stroke",
+  "stroke-width",
+  "width",
+  "height",
+  "r",
+  "rx",
+  "ry",
+  "d",
+];
+const NOT_KEYABLE = /^(type|animation|transition|z-index|visible-)/;
+
+export interface KeyableProperty {
+  property: string;
+  /** The element's current static value, which the first keyframe holds. */
+  value: string;
+  /** Why it can't be keyed from here. */
+  disabled?: string;
+}
+
+/** Properties a layer row can add a keyframe for: animatable, not yet keyed on `selector`, with their current value. */
+export function keyableProperties(
+  source: string,
+  selector: string,
+): KeyableProperty[] | string {
+  const decls = getDeclarations(source, selector);
+  if (!decls) return `no rule for '${selector}'`;
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return cur;
+  const resolved = resolveDeclarations(cur.sheet.rules, selector);
+  if ("error" in resolved) return resolved.error;
+  const known = cur.sheet.keyframes;
+  const keyed = new Set<string>();
+  for (const n of animationNames(
+    source,
+    resolved.declarations,
+    new Set(known.map((k) => k.name)),
+  ))
+    for (const b of known.find((k) => k.name === n)?.blocks ?? [])
+      for (const d of b.declarations) {
+        keyed.add(d.property);
+        keyed.add(written(source, d));
+      }
+  const values = new Map<string, string>();
+  const hasTransform = decls.some((d) => d.property === "transform");
+  for (const [p, v] of Object.entries(IMPLICIT))
+    if (!hasTransform || p === "opacity") values.set(p, v);
+  for (const d of decls) values.set(d.property, d.value);
+  const rank = (p: string) => {
+    const i = KEY_ORDER.indexOf(p);
+    return i === -1 ? KEY_ORDER.length : i;
+  };
+  return [...values]
+    .filter(
+      ([p, v]) =>
+        !NOT_KEYABLE.test(p) &&
+        !keyed.has(p) &&
+        !keyed.has(canonical(p)) &&
+        isAnimatableProperty(p, v),
+    )
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([property, value]) =>
+      /\b(var|input)\(/.test(value)
+        ? { property, value, disabled: "bound to var()/input()" }
+        : { property, value },
+    );
+}
+
+/** Key `property` at `timeMs` holding `value`: into the animation already driving its family, else a new one from 0%. */
+export function addKeyframe(
+  source: string,
+  selector: string,
+  property: string,
+  value: string,
+  timeMs: number,
+  lengthMs?: number,
+): TimelineEditResult {
+  const anim = findAnimationFor(source, selector, property);
+  if (!anim)
+    return addAnimation(source, selector, property, timeMs, value, {
+      lengthMs,
+      from: value,
+    });
+  const users = keyframesUsers(source, anim);
+  if (users.length > 1)
+    return fail(
+      `@keyframes '${anim}' is shared by ${users.join(", ")}; make it unique first`,
+    );
+  const r = upsertKeyframe(source, selector, anim, property, timeMs, value);
+  if (!r.ok) return r;
+  // A property new to this animation also starts at 0% and holds its last key.
+  const cur = parseCurrent(r.source);
+  const kf =
+    typeof cur === "string"
+      ? undefined
+      : cur.sheet.keyframes.find((k) => k.name === anim);
+  if (!kf) return r;
+  const st = holdState(r.source, kf, property);
+  if (st.ends.length) return r;
+  const start = kf.blocks.some((b) =>
+    b.selectors.some((x) => approxPct(x, 0) && ownDecl(r.source, b, property)),
+  )
+    ? r
+    : upsertStop(r.source, anim, property, 0, value.trim());
+  return start.ok ? rehold(start.source, anim, property, source) : start;
 }

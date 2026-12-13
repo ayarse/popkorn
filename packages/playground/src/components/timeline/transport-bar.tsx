@@ -27,6 +27,7 @@ export function TransportBar({
   onToggleExpanded,
   paused,
   disabled,
+  playDisabled = disabled,
   onTogglePlay,
   clock,
   displayEnd,
@@ -45,6 +46,8 @@ export function TransportBar({
   onToggleExpanded: () => void;
   paused: boolean;
   disabled: boolean;
+  /** A still scene scrubs but has nothing to play. */
+  playDisabled?: boolean;
   onTogglePlay: () => void;
   clock: Clock;
   displayEnd: number;
@@ -107,7 +110,7 @@ export function TransportBar({
         variant="ghost"
         size="icon"
         onClick={onTogglePlay}
-        disabled={disabled}
+        disabled={playDisabled}
         aria-label={paused ? "Play" : "Pause"}
         className="size-7"
       >

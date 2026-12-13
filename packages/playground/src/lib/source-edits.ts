@@ -154,6 +154,21 @@ export function resolveDeclarations(
 
 // --- validation gate ---------------------------------------------------------
 
+type ParseMemo = { text: string; sheet: StyleSheet }[];
+// The last two sources (and their `:root`-masked twins): a helper chain re-reads the same intermediate text.
+const rawMemo: ParseMemo = [];
+const maskedMemo: ParseMemo = [];
+
+/** `parse(text)`, reusing one of the last two results; the AST is shared, so callers must not mutate it. */
+function parseMemo(memo: ParseMemo, text: string): StyleSheet {
+  const hit = memo.find((e) => e.text === text);
+  if (hit) return hit.sheet;
+  const sheet = parse(text);
+  memo.unshift({ text, sheet });
+  memo.length = Math.min(memo.length, 2);
+  return sheet;
+}
+
 const errorCount = (sheet: StyleSheet): number =>
   sheet.diagnostics.filter((d) => d.severity === "error").length;
 
@@ -162,7 +177,7 @@ export function parseCurrent(
   source: string,
 ): { sheet: StyleSheet; errs: number } | string {
   try {
-    const sheet = parse(source);
+    const sheet = parseMemo(rawMemo, source);
     return { sheet, errs: errorCount(sheet) };
   } catch (e) {
     return `current source does not parse: ${e instanceof Error ? e.message : String(e)}`;
@@ -176,7 +191,7 @@ export function commitValidated(
 ): SourceEditResult {
   let errsAfter: number;
   try {
-    errsAfter = errorCount(parse(edited));
+    errsAfter = errorCount(parseMemo(rawMemo, edited));
   } catch (e) {
     return fail(
       `edit produced unparseable source: ${e instanceof Error ? e.message : String(e)}`,
@@ -207,7 +222,7 @@ function locate(
   });
   let sheet: StyleSheet;
   try {
-    sheet = parse(masked);
+    sheet = parseMemo(maskedMemo, masked);
   } catch (e) {
     return `source does not parse: ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -1310,7 +1325,7 @@ const ID_RE = /^[A-Za-z_][\w-]*$/;
 /** Whether the scene builds; the parse gate can't see dangling masks or id collisions. */
 function buildError(source: string): string | null {
   try {
-    buildSceneGraph(parse(source));
+    buildSceneGraph(parseMemo(rawMemo, source));
     return null;
   } catch (e) {
     return e instanceof Error ? e.message : String(e);

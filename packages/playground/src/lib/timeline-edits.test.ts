@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import {
   addAnimation,
+  addKeyframe,
   deleteKeyframe,
   findAnimationFor,
   isAnimatableProperty,
+  keyableProperties,
   keyframesUsers,
   makeKeyframesUnique,
   moveKeyframe,
@@ -386,8 +388,8 @@ test("addAnimation: start at the static value, hold after, scene duration", () =
 
 test("addAnimation: appends to an existing animation list", () => {
   const out = ok(addAnimation(shared, "#a", "x", 400, "5"));
-  expect(out).toContain("animation: f 1s, a-x 1s linear;");
-  expect(out).toContain("40%, 100% { x: 5; }");
+  expect(out).toContain("animation: f 1s, a-x 3s linear;");
+  expect(out).toContain("13.33%, 100% { x: 5; }");
 });
 
 test("addAnimation: rejects non-animatable and already-animated properties", () => {
@@ -425,12 +427,175 @@ test("propertyEdit: auto-key starts an animation, or edits statically at 0", () 
   const a = ok(
     propertyEdit(shared, "#a", "x", "9", { autoKey: true, timeMs: 500 }),
   );
-  expect(a).toContain("a-x 1s linear");
+  expect(a).toContain("a-x 3s linear");
   const b = ok(
     propertyEdit(shared, "#a", "x", "9", { autoKey: true, timeMs: 0 }),
   );
   expect(b).toContain("x: 9;");
   expect(b).not.toContain("@keyframes a-x");
+});
+
+test("addAnimation: a first animation spans the scene's current length", () => {
+  const src = "#r { type: rect; width: 10px; height: 10px; }";
+  // Still scene: the working length, so a key at 2s isn't the animation's end.
+  expect(ok(addAnimation(src, "#r", "opacity", 2000, "0"))).toContain(
+    "animation: r-opacity 3s linear;",
+  );
+  expect(
+    ok(addAnimation(src, "#r", "opacity", 500, "0", { lengthMs: 5000 })),
+  ).toContain("10%, 100% { opacity: 0; }");
+  expect(
+    ok(
+      propertyEdit(src, "#r", "opacity", "0", {
+        autoKey: true,
+        timeMs: 4000,
+        lengthMs: 3000,
+      }),
+    ),
+  ).toContain("animation: r-opacity 4s linear;");
+});
+
+// --- add keyframe from a layer row -------------------------------------------
+
+const still = `:root { width: 200px; height: 200px; }
+#box { type: rect; x: 20; y: 20; width: 50px; height: 50px; fill: #f80; }`;
+
+test("keyableProperties: current values, implicit defaults, keyed ones dropped", () => {
+  const list = keyableProperties(still, "#box");
+  if (typeof list === "string") throw new Error(list);
+  expect(list.map((k) => k.property)).toEqual([
+    "translate",
+    "x",
+    "y",
+    "scale",
+    "rotate",
+    "opacity",
+    "fill",
+    "width",
+    "height",
+  ]);
+  expect(list.find((k) => k.property === "fill")?.value).toBe("#f80");
+  const keyed = ok(addKeyframe(still, "#box", "opacity", "1", 1200));
+  const after = keyableProperties(keyed, "#box");
+  if (typeof after === "string") throw new Error(after);
+  expect(after.some((k) => k.property === "opacity")).toBe(false);
+  const bound = keyableProperties(
+    "#a { type: rect; width: 1px; height: 1px; opacity: var(--o); }",
+    "#a",
+  );
+  if (typeof bound === "string") throw new Error(bound);
+  expect(bound.find((k) => k.property === "opacity")?.disabled).toContain(
+    "var()",
+  );
+});
+
+test("addKeyframe: first key holds the current value from an explicit 0%", () => {
+  const out = ok(addKeyframe(still, "#box", "opacity", "1", 1200));
+  expect(
+    out,
+  ).toBe(`${still.replace("fill: #f80;", "fill: #f80; animation: box-opacity 3s linear;")}
+
+@keyframes box-opacity {
+  0% { opacity: 1; }
+  40%, 100% { opacity: 1; }
+}`);
+  // At t = 0 it is one stop held over the whole run.
+  expect(ok(addKeyframe(still, "#box", "opacity", "1", 0))).toContain(
+    "0%, 100% { opacity: 1; }",
+  );
+  // A second property of the transform family keys into the same animation.
+  const rot = ok(addKeyframe(still, "#box", "rotate", "0deg", 600));
+  const both = ok(addKeyframe(rot, "#box", "scale", "1", 1500));
+  expect(both).toContain("0% { rotate: 0deg; scale: 1; }");
+  expect(both).toContain("50%, 100% { scale: 1; }");
+  expect(both).not.toContain("@keyframes box-scale");
+  // A @keyframes shared with another rule is refused, not silently edited.
+  const r = addKeyframe(shared, "#b", "opacity", "1", 500);
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toContain("shared");
+});
+
+// --- trailing hold ---------------------------------------------------------------
+
+const keyed = (src: string) =>
+  ok(addKeyframe(src, "#box", "opacity", "1", 1200));
+
+test("hold: a later key takes over the trailing 100%", () => {
+  const out = ok(
+    propertyEdit(keyed(still), "#box", "opacity", "0", {
+      autoKey: true,
+      timeMs: 2000,
+    }),
+  );
+  expect(out).toContain(`@keyframes box-opacity {
+  0% { opacity: 1; }
+  40% { opacity: 1; }
+  66.67%, 100% { opacity: 0; }
+}`);
+});
+
+test("hold: a key before the last key leaves the hold alone", () => {
+  const out = ok(
+    propertyEdit(keyed(still), "#box", "opacity", "0.5", {
+      autoKey: true,
+      timeMs: 600,
+    }),
+  );
+  expect(out).toContain("20% { opacity: 0.5; }");
+  expect(out).toContain("40%, 100% { opacity: 1; }");
+});
+
+test("hold: an authored 100% in its own block is never moved", () => {
+  const src = `#a { type: rect; width: 1px; height: 1px; animation: k 1s; }
+@keyframes k { 0% { opacity: 0; } 40% { opacity: 1; } 100% { opacity: 0.2; } }`;
+  const out = ok(upsertKeyframeAt(src, "k", "opacity", 0.7, "0.5"));
+  expect(out).toContain(
+    "40% { opacity: 1; } 70% { opacity: 0.5; } 100% { opacity: 0.2; }",
+  );
+});
+
+test("hold: deleting the last key hands the hold to the new last key", () => {
+  const two = ok(
+    upsertKeyframeAt(keyed(still), "box-opacity", "opacity", 0.8, "0"),
+  );
+  expect(two).toContain("80%, 100% { opacity: 0; }");
+  const out = ok(deleteKeyframe(two, "box-opacity", "opacity", 0.8));
+  expect(out).toContain(`@keyframes box-opacity {
+  0% { opacity: 1; }
+  40%, 100% { opacity: 1; }
+}`);
+});
+
+test("hold: moving a key past the last key moves the hold with it", () => {
+  const two = ok(
+    upsertKeyframeAt(keyed(still), "box-opacity", "opacity", 0.2, "0"),
+  );
+  const out = ok(moveKeyframe(two, "box-opacity", 0.2, 0.9));
+  expect(out).toContain("40% { opacity: 1; }");
+  expect(out).toContain("90%, 100% { opacity: 0; }");
+});
+
+test("hold: two properties in one animation hold independently", () => {
+  const rot = ok(addKeyframe(still, "#box", "rotate", "0deg", 600));
+  const both = ok(addKeyframe(rot, "#box", "scale", "1", 1500));
+  expect(both).toContain("20%, 100% { rotate: 0deg; }");
+  expect(both).toContain("50%, 100% { scale: 1; }");
+  const out = ok(
+    propertyEdit(both, "#box", "scale", "2", { autoKey: true, timeMs: 2400 }),
+  );
+  expect(out).toContain("20%, 100% { rotate: 0deg; }");
+  expect(out).toContain("50% { scale: 1; }");
+  expect(out).toContain("80%, 100% { scale: 2; }");
+  // A hold block shared by two properties splits so only the keyed one moves.
+  const shared2 = `#a { type: rect; width: 1px; height: 1px; animation: k 1s; }
+@keyframes k { 0% { rotate: 0deg; scale: 1; } 40%, 100% { rotate: 10deg; scale: 1.5; } }`;
+  const split = ok(upsertKeyframeAt(shared2, "k", "scale", 0.6, "2"));
+  expect(
+    split,
+  ).toBe(`#a { type: rect; width: 1px; height: 1px; animation: k 1s; }
+@keyframes k { 0% { rotate: 0deg; scale: 1; } 40% { scale: 1.5; } 40%, 100% { rotate: 10deg; } 60%, 100% { scale: 2; } }`);
+  expect(readKeyframe(split, "k", "rotate", 0.4)?.value).toBe("10deg");
+  expect(readKeyframe(split, "k", "scale", 0.4)?.value).toBe("1.5");
 });
 
 // --- parser-expanded shorthands ---------------------------------------------

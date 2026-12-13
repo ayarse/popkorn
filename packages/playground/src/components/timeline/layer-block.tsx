@@ -6,6 +6,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AddKeyMenu } from "./add-key-menu";
 import { LABEL_W, type LayerRow, type TimelineCtx } from "./geometry";
 import { Pill } from "./pill";
 import { PropertyRow } from "./property-row";
@@ -41,44 +42,51 @@ export const LayerBlock = memo(function LayerBlock({
   return (
     <div className="group/layer">
       <div data-key={track.key} className="flex scroll-mt-14 items-stretch">
-        <button
-          type="button"
-          aria-current={selected || undefined}
-          onClick={() => {
-            onSelect(index);
-            onToggleLayer(track.nodeName);
-          }}
+        <div
           style={{ width: LABEL_W }}
           className={cn(
-            "sticky left-0 z-10 flex h-7 shrink-0 items-center gap-1 border-r border-border/40 bg-background px-1 text-xs text-foreground hover:bg-secondary/40 group-hover/layer:bg-secondary/20",
+            "sticky left-0 z-10 flex h-7 shrink-0 items-center border-r border-border/40 bg-background pr-1 group-hover/layer:bg-secondary/20",
             // Opaque base under a tint: the sticky label covers lanes scrolled beneath it.
             selected &&
               "bg-linear-to-r from-primary/15 to-primary/15 shadow-[inset_2px_0_0_var(--color-primary)]",
           )}
         >
-          {!animated ? (
-            <span className="size-3 shrink-0" />
-          ) : layerOpen ? (
-            <ChevronDown className="size-3 shrink-0 opacity-60" />
-          ) : (
-            <ChevronRight className="size-3 shrink-0 opacity-60" />
-          )}
-          <span
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              !animated && "opacity-30",
-            )}
-            style={{ background: `hsl(${hue} 70% 60%)` }}
-          />
-          <span
-            className={cn(
-              "truncate font-mono",
-              !animated && !selected && "text-muted-foreground",
-            )}
+          <button
+            type="button"
+            aria-current={selected || undefined}
+            onClick={() => {
+              onSelect(index);
+              onToggleLayer(track.nodeName);
+            }}
+            className="flex h-full min-w-0 flex-1 items-center gap-1 px-1 text-xs text-foreground hover:bg-secondary/40"
           >
-            {track.nodeName}
-          </span>
-        </button>
+            {!animated ? (
+              <span className="size-3 shrink-0" />
+            ) : layerOpen ? (
+              <ChevronDown className="size-3 shrink-0 opacity-60" />
+            ) : (
+              <ChevronRight className="size-3 shrink-0 opacity-60" />
+            )}
+            <span
+              className={cn(
+                "size-2 shrink-0 rounded-full",
+                !animated && "opacity-30",
+              )}
+              style={{ background: `hsl(${hue} 70% 60%)` }}
+            />
+            <span
+              className={cn(
+                "truncate font-mono",
+                !animated && !selected && "text-muted-foreground",
+              )}
+            >
+              {track.nodeName}
+            </span>
+          </button>
+          {ctx.keys && track.nodeName !== "root" && (
+            <AddKeyMenu selector={track.nodeName} keys={ctx.keys} />
+          )}
+        </div>
         <div
           onPointerDown={ctx.onLaneDown}
           onPointerMove={ctx.onLaneMove}

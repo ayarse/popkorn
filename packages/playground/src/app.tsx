@@ -24,8 +24,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useLottieCompat } from "@/hooks/use-lottie-compat";
 import { useScene } from "@/hooks/use-scene";
 import { useWebMcp } from "@/hooks/use-webmcp";
-import { getDeclarations } from "@/lib/source-edits";
-import { propertyEdit } from "@/lib/timeline-edits";
+import { autoKeyEdit } from "@/lib/timeline-edits";
 import { maybeStartTour } from "@/lib/tour";
 import { cn } from "@/lib/utils";
 
@@ -101,26 +100,19 @@ function App({
   // NOTE: only the selected rule is re-keyed; a drag that writes a wrapper group stays a static edit.
   const editSource = (next: string, coalesceKey?: string) => {
     const sel = selection?.selector;
-    const before = sel ? getDeclarations(scene.source, sel) : null;
-    const after = sel ? getDeclarations(next, sel) : null;
-    if (!(editing && autoKey && sel && before && after))
-      return scene.replaceSource(next, coalesceKey);
-    const was = new Map(before.map((d) => [d.property, d.value]));
-    const now = new Map(after.map((d) => [d.property, d.value]));
-    const changed = [...now].filter(([p, v]) => was.get(p) !== v);
-    if (!changed.length || [...was.keys()].some((p) => !now.has(p)))
-      return scene.replaceSource(next, coalesceKey);
-    let src = scene.source;
-    for (const [property, value] of changed) {
-      const r = propertyEdit(src, sel, property, value, {
-        autoKey: true,
-        timeMs: timelineRef.current?.getTime() ?? 0,
-      });
-      if (!r.ok)
-        return toast.error("Couldn't add a keyframe", { description: r.error });
-      src = r.source;
-    }
-    scene.replaceSource(src, coalesceKey);
+    const r =
+      editing && autoKey && sel
+        ? autoKeyEdit(scene.source, next, sel, {
+            timeMs: timelineRef.current?.getTime() ?? 0,
+            lengthMs: timelineRef.current?.getLength(),
+          })
+        : null;
+    if (!r) return scene.replaceSource(next, coalesceKey);
+    if (!r.ok)
+      return toast.error("Couldn't add a keyframe", { description: r.error });
+    // The timeline clock keeps the key time across the rebuild.
+    timelineRef.current?.hold();
+    scene.replaceSource(r.source, coalesceKey);
   };
   const setMode = (next: Mode) => {
     setStoredMode(next);

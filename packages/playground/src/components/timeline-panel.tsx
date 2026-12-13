@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { countBySelector } from "@/components/edit/scene-keys";
 import {
   type KfRef,
   LABEL_W,
@@ -24,8 +25,12 @@ import { Ruler } from "@/components/timeline/ruler";
 import { TransportBar } from "@/components/timeline/transport-bar";
 import { usePlayerTimeline } from "@/components/timeline/use-player-timeline";
 import { useTimelineZoom } from "@/components/timeline/use-timeline-zoom";
+import { describeRule } from "@/lib/source-edits";
 import {
+  addKeyframe,
   deleteKeyframe,
+  findAnimationFor,
+  keyableProperties,
   keyframesUsage,
   makeKeyframesUnique,
   moveKeyframe,
@@ -34,12 +39,15 @@ import {
   setKeyframeEasing,
   type TimelineEditResult,
   upsertKeyframeAt,
+  WORKING_LENGTH_MS,
 } from "@/lib/timeline-edits";
 
 /** What the app reads from the timeline for edits made elsewhere (auto-key). */
 export interface TimelineControl {
   /** Playhead time (ms). */
   getTime(): number;
+  /** Shown timeline length (ms): the scene's, or the working length of a still scene. */
+  getLength(): number;
   /** Keep the play position and paused state across the edit about to commit. */
   hold(): void;
 }
@@ -88,7 +96,8 @@ export function TimelinePanel({
   const [expanded, setExpanded] = useState(false);
   const [editErr, setEditErr] = useState<string | null>(null);
   const [selectedKf, setSelectedKf] = useState<KfRef | null>(null);
-  const tl = usePlayerTimeline(player);
+  // A still scene gets a working length in edit mode so the playhead can hold a time to key at.
+  const tl = usePlayerTimeline(player, editing ? WORKING_LENGTH_MS : 0);
   const { zoom, setZoom, ppm, viewportW, scrollRef, scrollEl } =
     useTimelineZoom();
   const laneRef = useRef<HTMLDivElement>(null); // x-origin of the lanes
@@ -98,11 +107,15 @@ export function TimelinePanel({
   // Key of the row last clicked, so selecting from the timeline doesn't scroll it.
   const clickedKey = useRef<string | null>(null);
 
-  const { seek, holdPlayback, displayEnd, clock } = tl;
+  const { seek, holdPlayback, displayEnd, clock, reveal } = tl;
   useImperativeHandle(
     controlRef,
-    () => ({ getTime: () => clock.get(), hold: holdPlayback }),
-    [clock, holdPlayback],
+    () => ({
+      getTime: () => clock.get(),
+      getLength: () => displayEnd,
+      hold: holdPlayback,
+    }),
+    [clock, holdPlayback, displayEnd],
   );
   const disabled = !player || displayEnd <= 0;
   const durationPx = displayEnd * ppm;
@@ -223,6 +236,36 @@ export function TimelinePanel({
       report,
       onLaneDown,
       onLaneMove,
+      keys: editing
+        ? {
+            time: () => clock.get(),
+            keyable: (selector) => {
+              const info = describeRule(sourceRef.current, selector);
+              const count = sceneRoot
+                ? countBySelector(sceneRoot, selector)
+                : 1;
+              if (info?.isSymbol)
+                return "it is part of a symbol (use: or @define)";
+              if (info?.hasRepeat) return "it repeats (repeat:)";
+              if (count > 1)
+                return `its rule draws ${count} elements; key it in the source`;
+              return keyableProperties(sourceRef.current, selector);
+            },
+            addKey: (selector, property, value, timeMs) => {
+              const r = addKeyframe(
+                sourceRef.current,
+                selector,
+                property,
+                value,
+                timeMs,
+                displayEnd,
+              );
+              if (!commit(r, "Add keyframe") || !r.ok) return;
+              const name = findAnimationFor(r.source, selector, property);
+              if (name) reveal(selector, `${selector}/${selector}/${name}`);
+            },
+          }
+        : undefined,
     }),
     [
       ppm,
@@ -236,6 +279,10 @@ export function TimelinePanel({
       users,
       onLaneDown,
       onLaneMove,
+      editing,
+      sceneRoot,
+      clock,
+      reveal,
     ],
   );
 
@@ -249,6 +296,7 @@ export function TimelinePanel({
         onToggleExpanded={() => setExpanded((v) => !v)}
         paused={tl.paused}
         disabled={disabled}
+        playDisabled={disabled || (tl.still && tl.paused)}
         onTogglePlay={tl.togglePlay}
         clock={tl.clock}
         displayEnd={displayEnd}

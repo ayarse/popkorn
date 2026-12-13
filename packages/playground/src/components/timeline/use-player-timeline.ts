@@ -49,9 +49,13 @@ function computeDisplayEnd(
 /**
  * Subscribes to the player's clock, transport, machine states and track
  * snapshot. Time lives in a `Clock` (per-frame, never React state) so only the
- * playhead re-paints each frame.
+ * playhead re-paints each frame. `fallbackEnd` is the extent shown for a scene
+ * with no length of its own (a still scene being edited); nothing is written.
  */
-export function usePlayerTimeline(player: PopkornPlayer | null) {
+export function usePlayerTimeline(
+  player: PopkornPlayer | null,
+  fallbackEnd = 0,
+) {
   const [clock] = useState(createClock);
   const [duration, setDuration] = useState(0);
   const [paused, setPaused] = useState(true);
@@ -68,14 +72,17 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
   // Latest extent & machine presence for per-frame time normalization inside onTime.
   const displayEndRef = useRef(0);
   const hasMachinesRef = useRef(false);
+  const fallbackRef = useRef(fallbackEnd);
+  fallbackRef.current = fallbackEnd;
 
   // Display extent: past the scene duration when delayed/looping/state anims
   // run longer. An unbounded scene reports Infinity — seed at 0 and let
   // animation ends (one cycle for infinite loops) establish the extent.
-  const displayEnd = useMemo(
+  const ownEnd = useMemo(
     () => computeDisplayEnd(duration, tracks, machineStates),
     [duration, tracks, machineStates],
   );
+  const displayEnd = ownEnd || fallbackEnd;
   displayEndRef.current = displayEnd;
   hasMachinesRef.current = machineStates.length > 0;
 
@@ -99,20 +106,25 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
       const t = player.getTimelineTracks();
       const d = player.duration;
       const ms = player.getMachineStates();
-      const end = computeDisplayEnd(d, t, ms);
+      const end = computeDisplayEnd(d, t, ms) || fallbackRef.current;
       displayEndRef.current = end;
       hasMachinesRef.current = ms.length > 0;
       setTracks(t);
       setDuration(d);
       setMachineStates(ms);
       clock.set(
-        normalizeTimelineTime(
-          player.currentTime,
-          d,
-          end,
-          player.paused,
-          ms.length > 0,
-        ),
+        // A lengthless scene's player always reports 0; the clock owns its time.
+        d === 0
+          ? initial
+            ? 0
+            : Math.min(clock.get(), end)
+          : normalizeTimelineTime(
+              player.currentTime,
+              d,
+              end,
+              player.paused,
+              ms.length > 0,
+            ),
       );
       const nodeNames = new Set(t.map((tr) => tr.nodeName));
       if (initial) {
@@ -140,7 +152,7 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
         player.paused,
         hasMachinesRef.current,
       );
-      clock.set(shown);
+      if (d.duration !== 0) clock.set(shown);
       setDuration(d.duration);
       setPaused(player.paused);
     };
@@ -205,9 +217,17 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
     [],
   );
 
+  /** Open a layer and one of its animations (after keying it). */
+  const reveal = useCallback((name: string, animKey: string) => {
+    setOpenLayers((prev) => new Set(prev).add(name));
+    setOpenAnims((prev) => new Set(prev).add(animKey));
+  }, []);
+
   return {
     clock,
     paused,
+    /** The scene has no length of its own; `displayEnd` is the fallback. */
+    still: ownEnd <= 0,
     tracks,
     machineStates,
     displayEnd,
@@ -215,6 +235,7 @@ export function usePlayerTimeline(player: PopkornPlayer | null) {
     openAnims,
     toggleLayer,
     toggleAnim,
+    reveal,
     seek,
     togglePlay,
     holdPlayback,
