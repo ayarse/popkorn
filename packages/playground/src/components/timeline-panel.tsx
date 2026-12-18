@@ -46,6 +46,7 @@ import {
 export interface TimelineControl {
   /** Playhead time (ms). */
   getTime(): number;
+  subscribe(fn: () => void): () => void;
   /** Shown timeline length (ms): the scene's, or the working length of a still scene. */
   getLength(): number;
   /** Keep the play position and paused state across the edit about to commit. */
@@ -112,6 +113,7 @@ export function TimelinePanel({
     controlRef,
     () => ({
       getTime: () => clock.get(),
+      subscribe: clock.subscribe,
       getLength: () => displayEnd,
       hold: holdPlayback,
     }),

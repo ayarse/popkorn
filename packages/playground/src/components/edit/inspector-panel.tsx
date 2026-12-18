@@ -64,6 +64,7 @@ import {
   setTransformChannels,
 } from "@/lib/source-edits";
 import {
+  declarationsAt,
   readAnimationTimingFunction,
   retimeAnimation,
   setAnimationTimingFunction,
@@ -106,6 +107,7 @@ export function InspectorPanel({
   tabs,
   source,
   onEdit,
+  keyTime = null,
   player,
   sceneRoot,
   selection,
@@ -114,6 +116,8 @@ export function InspectorPanel({
   tabs: ReactNode;
   source: string;
   onEdit: (next: string, coalesceKey?: string) => void;
+  /** Playhead time (ms) whose keyed values show, with auto-key on. */
+  keyTime?: number | null;
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
   selection: Selection | null;
@@ -127,6 +131,7 @@ export function InspectorPanel({
         key={selection ? sel.selector : ""}
         source={source}
         onEdit={onEdit}
+        keyTime={keyTime}
         player={player}
         sceneRoot={sceneRoot}
         selection={sel}
@@ -157,6 +162,7 @@ function rotationOf(transform: string | undefined): number | null {
 function RuleInspector({
   source,
   onEdit,
+  keyTime,
   player,
   sceneRoot,
   selection,
@@ -165,6 +171,7 @@ function RuleInspector({
 }: {
   source: string;
   onEdit: (next: string, coalesceKey?: string) => void;
+  keyTime: number | null;
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
   selection: Selection;
@@ -184,8 +191,11 @@ function RuleInspector({
   const type = node?.shapeData?.type ?? "group";
 
   const ruleDecls = useMemo(
-    () => getDeclarations(source, selector),
-    [source, selector],
+    () =>
+      keyTime === null
+        ? getDeclarations(source, selector)
+        : declarationsAt(source, selector, keyTime),
+    [source, selector, keyTime],
   );
   const hasRule = ruleDecls !== null;
   const decls: Decl[] = ruleDecls ?? [];

@@ -1313,7 +1313,7 @@ export function upsertKeyframe(
   if (typeof cur === "string") return fail(cur);
   const timing = timingFor(cur.sheet, selector, animationName);
   if (typeof timing === "string") return fail(timing);
-  const at = offsetAtTime(timing, timeMs);
+  const at = offsetAtTime(timing, Math.round(timeMs));
   if ("error" in at) return fail(at.error);
   return upsertKeyframeAt(
     source,
@@ -1349,6 +1349,7 @@ export function addAnimation(
     return fail(`'${property}' can't be animated`);
   const bad = checkValue(rawValue) ?? (opts.from && checkValue(opts.from));
   if (bad) return fail(bad);
+  timeMs = Math.round(timeMs);
   const value = rawValue.trim();
   const cur = parseCurrent(source);
   if (typeof cur === "string") return fail(cur);
@@ -1462,6 +1463,28 @@ export function autoKeyEdit(
     src = r.source;
   }
   return { ok: true, source: src };
+}
+
+/** `selector`'s declarations as edited at `timeMs`: a property with a stop exactly there reads that stop. */
+// NOTE: between stops, in `:state()` rules and for properties with no static declaration the static value shows; sampling the interpolated value is the upgrade.
+export function declarationsAt(
+  source: string,
+  selector: string,
+  timeMs: number,
+): { property: string; value: string }[] | null {
+  const decls = getDeclarations(source, selector);
+  const cur = parseCurrent(source);
+  if (!decls || typeof cur === "string" || selector.includes(":state("))
+    return decls;
+  return decls.map((d) => {
+    const anim = findAnimationFor(source, selector, d.property);
+    const timing = anim && timingFor(cur.sheet, selector, anim);
+    if (!anim || !timing || typeof timing === "string") return d;
+    const at = offsetAtTime(timing, Math.round(timeMs));
+    const k =
+      "error" in at ? null : readKeyframe(source, anim, d.property, at.offset);
+    return k && k.property === d.property ? { ...d, value: k.value } : d;
+  });
 }
 
 // --- add keyframe from a layer row ------------------------------------------

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   addAnimation,
   addKeyframe,
+  declarationsAt,
   deleteKeyframe,
   findAnimationFor,
   isAnimatableProperty,
@@ -664,4 +665,20 @@ test("timing: rejects non-easings and unknown animations", () => {
   const src = `${KF}#d { animation: spin 2s; }`;
   expect(setAnimationTimingFunction(src, "#d", "spin", "bogus").ok).toBe(false);
   expect(setAnimationTimingFunction(src, "#d", "nope", "ease").ok).toBe(false);
+});
+
+test("auto-key snaps to the millisecond and the inspector reads the stop at the playhead", () => {
+  const src = "#a { type: rect; opacity: 1; }";
+  const r = propertyEdit(src, "#a", "opacity", "0.5", {
+    autoKey: true,
+    timeMs: 1200.2,
+  });
+  if (!r.ok) throw new Error(r.error);
+  expect(r.source).toContain("40%");
+  expect(r.source).not.toContain("40.01%");
+  const at = (t: number) =>
+    declarationsAt(r.source, "#a", t)?.find((d) => d.property === "opacity")
+      ?.value;
+  expect(at(1200.2)).toBe("0.5");
+  expect(at(600)).toBe("1");
 });

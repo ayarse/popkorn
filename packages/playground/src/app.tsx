@@ -94,6 +94,26 @@ function App({
     } catch {}
   };
   const timelineRef = useRef<TimelineControl | null>(null);
+  // Playhead time the inspector reads keyed values at; follows the clock once it rests.
+  const [keyTime, setKeyTime] = useState(0);
+  useEffect(() => {
+    const tl = timelineRef.current;
+    if (isMobile || !editing || !autoKey || !tl) return;
+    let timer: number | undefined;
+    let last = tl.getTime();
+    setKeyTime(last);
+    // The clock ticks every frame, moved or not.
+    const off = tl.subscribe(() => {
+      if (tl.getTime() === last) return;
+      last = tl.getTime();
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setKeyTime(last), 120);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [editing, autoKey, isMobile]);
 
   // Inspector/canvas seam: the edit result (keyed at the playhead with auto-key on) for the caller to commit.
   // Canvas and inspector writes; with auto-key on, the selected rule's changed values become keyframes at the playhead.
@@ -330,6 +350,7 @@ function App({
               tabs={<PanelTabs value={panelTab} onChange={setPanelTab} />}
               source={scene.source}
               onEdit={editSource}
+              keyTime={autoKey ? keyTime : null}
               player={player}
               sceneRoot={sceneRoot}
               selection={selection}
