@@ -106,3 +106,12 @@ test("sibling paint order is part of the token", () => {
   group.sortedChildren = null;
   expect(subtreeToken(root)).not.toBe(before);
 });
+
+test("a preview transform moves the token so a cached raster can't go stale", () => {
+  const root = scene(SOURCE);
+  const base = subtreeToken(root);
+  root.children[0].children[0].previewTransform = [1, 0, 5, 0, 1, 0, 0, 0, 1];
+  expect(subtreeToken(root)).not.toBe(base);
+  root.children[0].children[0].previewTransform = null;
+  expect(subtreeToken(root)).toBe(base);
+});

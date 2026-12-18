@@ -178,6 +178,7 @@ export function createSceneNode(id: string, type: ShapeType): SceneNode {
     parent: null,
     children: [],
     transform: createDefaultTransform(),
+    previewTransform: null,
     fill: null,
     stroke: null,
     strokeWidth: 1,

@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
+import { parse } from "@popkorn/parser";
 import { PopkornPlayer } from "./component.js";
 import type { Renderer } from "./renderer/interface.js";
 import { RenderLoop } from "./runtime/loop.js";
 import { formatAnimatableValue } from "./runtime/timeline.js";
+import { computeViewport } from "./runtime/viewport.js";
+import { buildSceneGraph } from "./scene/builder.js";
 import { createDefaultTransform } from "./scene/node.js";
 
 /** Minimal canvas/window doubles: just enough surface for InputTracker.attach/
@@ -125,5 +128,97 @@ test("disconnectedCallback detaches the RenderLoop's InputTracker", () => {
     expect(win.count()).toBe(0);
   } finally {
     (globalThis as { window?: unknown }).window = prevWindow;
+  }
+});
+
+// A bare player over a 200×200 scene shown at 400×400 client px (contain, dpr 1): 1 client px = 0.5 scene units.
+function editorPlayer(source: string) {
+  const g = globalThis as { window?: unknown };
+  const prevWindow = g.window;
+  g.window = { addEventListener() {}, removeEventListener() {} };
+  const loop = new RenderLoop({} as unknown as Renderer);
+  loop.setScene(buildSceneGraph(parse(source)));
+  loop.setSceneSize(200, 200);
+  const t = loop.getInputTracker();
+  t.attach({
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+  } as unknown as HTMLCanvasElement);
+  t.setViewport(computeViewport(200, 200, 400, 400, 1, "contain"), 400, 400);
+  let redraws = 0;
+  loop.redraw = () => {
+    redraws++;
+  };
+  const player = Object.create(PopkornPlayer.prototype) as PopkornPlayer;
+  (player as unknown as { renderLoop: RenderLoop }).renderLoop = loop;
+  return {
+    player,
+    loop,
+    redraws: () => redraws,
+    done: () => {
+      t.detach();
+      g.window = prevWindow;
+    },
+  };
+}
+
+const EDIT_SCENE = `
+  :root { width: 200px; height: 200px; }
+  #ring { type: circle; cx: 50px; cy: 50px; r: 30px; stroke: #000; stroke-width: 2px; }
+  #line { type: path; d: "M 20 150 L 180 150"; stroke: #000; stroke-width: 1px; }
+  #wrap { type: group; transform: scale(4); > #box { type: rect; x: 30px; y: 5px; width: 10px; height: 10px; fill: #f00; } }
+`;
+
+test("hitTestAt tolerance is client px: picks strokes, unchanged without options", () => {
+  const e = editorPlayer(EDIT_SCENE);
+  try {
+    // Line at scene y=150 = client y=300; reach = 0.5 scene + 4 client px (2 scene) = 5 client px.
+    expect(e.player.hitTestAt(200, 304, { tolerance: 4 })?.id).toBe("line");
+    expect(e.player.hitTestAt(200, 306, { tolerance: 4 })).toBeNull();
+    expect(e.player.hitTestAt(200, 300)).toBeNull();
+    // Ring outline at client x=160, reach 2 (half stroke) + 4 = 6 client px.
+    expect(e.player.hitTestAt(165, 100, { tolerance: 4 })?.id).toBe("ring");
+    expect(e.player.hitTestAt(167, 100, { tolerance: 4 })).toBeNull();
+    expect(e.player.hitTestAt(165, 100)).toBeNull();
+    expect(e.player.hitTestAt(100, 100)?.id).toBe("ring");
+    // #box under scale(4): scene x 120..160, client 240..320; 4 client px reach regardless of the parent scale.
+    expect(e.player.hitTestAt(323, 40, { tolerance: 4 })?.key).toBe("@2.0");
+    expect(e.player.hitTestAt(326, 40, { tolerance: 4 })).toBeNull();
+  } finally {
+    e.done();
+  }
+});
+
+test("setPreviewTransform moves getNodeQuad and hits, clears via null, clearPreviewTransforms and rebuild", () => {
+  const e = editorPlayer(EDIT_SCENE);
+  try {
+    const before = e.player.getNodeQuad("box")!;
+    // Parent space of #box is the scale(4) group: translate 10 local = 40 scene = 80 client px.
+    expect(e.player.setPreviewTransform("box", [1, 0, 0, 1, 10, 0])).toBe(true);
+    expect(e.redraws()).toBe(1);
+    const after = e.player.getNodeQuad("box")!;
+    expect(after[0].x - before[0].x).toBeCloseTo(80, 6);
+    expect(after[0].y).toBeCloseTo(before[0].y, 6);
+    expect(e.player.hitTestAt(250, 40)).toBeNull();
+    expect(e.player.hitTestAt(330, 40)?.id).toBe("box");
+    // Rotation pins the DOMMatrix order: [cos, sin, -sin, cos] turns +x to +y.
+    e.player.setPreviewTransform("box", [0, 1, -1, 0, 0, 0]);
+    const r = e.player.getNodeQuad("box")!;
+    expect(r[1].y - r[0].y).toBeCloseTo(80, 6);
+    expect(e.player.setPreviewTransform("box", [1, 0, 0])).toBe(false);
+    expect(e.player.setPreviewTransform("nope", [1, 0, 0, 1, 0, 0])).toBe(
+      false,
+    );
+    e.player.setPreviewTransform("box", null);
+    expect(e.player.getNodeQuad("box")).toEqual(before);
+    e.player.setPreviewTransform("box", [1, 0, 0, 1, 10, 0]);
+    e.player.clearPreviewTransforms();
+    expect(e.player.getNodeQuad("box")).toEqual(before);
+    e.player.setPreviewTransform("box", [1, 0, 0, 1, 10, 0]);
+    e.loop.setScene(buildSceneGraph(parse(EDIT_SCENE)));
+    expect(e.player.getNodeQuad("box")).toEqual(before);
+  } finally {
+    e.done();
   }
 });

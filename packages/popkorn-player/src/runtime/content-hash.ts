@@ -127,6 +127,9 @@ function hashNodeState(
   if (node.hidden || node.displayNone) return;
 
   hashTransform(h, node.transform);
+  const pv = node.previewTransform;
+  h.flag(pv !== null);
+  if (pv) for (let i = 0; i < 6; i++) h.num(pv[i]);
   h.num(node.zIndex);
   if (!isolated) h.num(node.opacity);
   h.str(node.fill);

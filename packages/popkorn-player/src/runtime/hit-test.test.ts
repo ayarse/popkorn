@@ -417,3 +417,74 @@ test("hit gating: pointer-events none, display none, clip and mask sources", () 
   expect(hitTest(root, { x: 25, y: 175 })?.id).toBe("masked");
   expect(hitTestClick(root, { x: 25, y: 175 })?.node.id).toBe("masked");
 });
+
+const STROKE_SCENE = `
+  :root { width: 200px; height: 200px; }
+  #ring { type: circle; cx: 50px; cy: 50px; r: 30px; stroke: #000; stroke-width: 4px; }
+  #line { type: path; d: "M 20 150 L 180 150"; stroke: #000; stroke-width: 1px; }
+  #box  { type: rect; x: 120px; y: 20px; width: 40px; height: 40px; fill: #f00; }
+  #wrap { type: group; transform: scale(4); > #tiny { type: path; d: "M 0 45 L 10 45"; stroke: #000; stroke-width: 0.25px; } }
+`;
+
+test("tolerance picks a stroke-only shape's outline and a thin open line", () => {
+  const root = buildSceneGraph(parse(STROKE_SCENE));
+  // Ring: outline at r=30, half stroke 2, tolerance 3 -> reach 5.
+  expect(hitTestShape(root, { x: 84, y: 50 }, 3)?.node.id).toBe("ring");
+  expect(hitTestShape(root, { x: 86, y: 50 }, 3)).toBeNull();
+  // Thin line: half stroke 0.5 + tolerance 3.
+  expect(hitTestShape(root, { x: 100, y: 153 }, 3)?.node.id).toBe("line");
+  expect(hitTestShape(root, { x: 100, y: 154 }, 3)).toBeNull();
+  // An open path is not closed for distance: its implicit chord would be the line itself, so probe past an end.
+  expect(hitTestShape(root, { x: 185, y: 150 }, 3)).toBeNull();
+  // Filled shape: inside, or within tolerance of its unstroked outline.
+  expect(hitTestShape(root, { x: 140, y: 40 }, 3)?.node.id).toBe("box");
+  expect(hitTestShape(root, { x: 162, y: 40 }, 3)?.node.id).toBe("box");
+  expect(hitTestShape(root, { x: 164, y: 40 }, 3)).toBeNull();
+});
+
+test("no tolerance keeps the fill-region-only result", () => {
+  const root = buildSceneGraph(parse(STROKE_SCENE));
+  expect(hitTestShape(root, { x: 100, y: 150 })).toBeNull();
+  expect(hitTestShape(root, { x: 84, y: 50 })).toBeNull();
+  expect(hitTestShape(root, { x: 50, y: 50 })?.node.id).toBe("ring");
+  expect(hitTestShape(root, { x: 162, y: 40 })).toBeNull();
+});
+
+test("tolerance stays in scene units under a scaled parent", () => {
+  const root = buildSceneGraph(parse(STROKE_SCENE));
+  // Line at scene y=180 (45·4), x 0..40; stroke 0.25 local = 1 scene, so reach = 0.5 + tol.
+  expect(hitTestShape(root, { x: 20, y: 184 }, 4)?.node.id).toBe("tiny");
+  expect(hitTestShape(root, { x: 20, y: 186 }, 4)).toBeNull();
+});
+
+test("preview transform moves hit regions and leaves animated values and seek() alone", () => {
+  const src = `
+    :root { width: 200px; height: 200px; }
+    #box { type: rect; x: 0; y: 0; width: 20px; height: 20px; fill: #f00; animation: slide 1s linear; }
+    @keyframes slide { from { transform: translate(0px, 0px); } to { transform: translate(100px, 0px); } }
+  `;
+  const run = (preview: boolean) => {
+    const root = buildSceneGraph(parse(src));
+    const box = root.children[0];
+    // Rotate 90° about the parent origin, then move by (150, 50): row-major of DOMMatrix [0,1,-1,0,150,50].
+    if (preview) box.previewTransform = [0, -1, 150, 1, 0, 50, 0, 0, 1];
+    const loop = new RenderLoop(noopRenderer());
+    loop.setScene(root);
+    loop.setSceneSize(200, 200);
+    loop.seek(500);
+    const a = JSON.stringify(box.transform);
+    loop.seek(500);
+    expect(JSON.stringify(box.transform)).toBe(a);
+    return { root, box, transform: a, base: JSON.stringify(box.base) };
+  };
+  const plain = run(false);
+  const moved = run(true);
+  expect(moved.transform).toBe(plain.transform);
+  expect(moved.base).toBe(plain.base);
+  // At t=500 the box sits at x 50..70; the preview rotates it to x 130..150, y 100..120.
+  expect(hitTestShape(plain.root, { x: 60, y: 10 })?.node.id).toBe("box");
+  expect(hitTestShape(moved.root, { x: 60, y: 10 })).toBeNull();
+  expect(hitTestShape(moved.root, { x: 140, y: 110 })?.node.id).toBe("box");
+  moved.box.previewTransform = null;
+  expect(hitTestShape(moved.root, { x: 60, y: 10 })?.node.id).toBe("box");
+});

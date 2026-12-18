@@ -18,6 +18,7 @@ import {
   resolveNodeRef,
   sceneToNodeParent,
 } from "./scene/quad.js";
+import { forEachNode } from "./scene/walk.js";
 
 // Inert stub base class when there's no DOM (RN, bun tests) so the barrel import stays headless-safe.
 const HTMLElementBase: typeof HTMLElement =
@@ -500,17 +501,52 @@ export class PopkornPlayer extends HTMLElementBase {
     return node ? nodeKey(node) : null;
   }
 
-  /** Topmost shape under a client point, without crediting interactive ancestors. */
+  /** Topmost shape under a client point, without crediting interactive ancestors; `tolerance` (client px) also picks outlines and strokes. */
   hitTestAt(
     clientX: number,
     clientY: number,
+    options?: { tolerance?: number },
   ): { id: string; key: string; selector: string; path: string[] } | null {
     const loop = this.renderLoop;
-    const p = loop?.getInputTracker().clientToScene(clientX, clientY);
-    const hit = p && loop!.hitTestShapeAt(p);
+    const tracker = loop?.getInputTracker();
+    const p = tracker?.clientToScene(clientX, clientY);
+    if (!p) return null;
+    const tol = options?.tolerance;
+    let sceneTol: number | undefined;
+    if (tol !== undefined && Number.isFinite(tol) && tol >= 0) {
+      // Client px → scene units through the same mapping as the point (fit, DPR, CSS zoom).
+      const q = tracker!.clientToScene(clientX + tol, clientY);
+      sceneTol = q ? Math.hypot(q.x - p.x, q.y - p.y) : 0;
+    }
+    const hit = loop!.hitTestShapeAt(p, sceneTol);
     return hit
       ? { id: hit.id, key: hit.key, selector: hit.selector, path: hit.path }
       : null;
+  }
+
+  /** Editor drag preview: affine `[a, b, c, d, e, f]` (DOMMatrix order) in the node's parent space, applied outside its local transform; `null` clears. */
+  setPreviewTransform(ref: string, matrix: number[] | null): boolean {
+    const node = this.resolveRef(ref);
+    if (!node) return false;
+    if (matrix === null) {
+      node.previewTransform = null;
+    } else {
+      if (matrix.length !== 6 || !matrix.every(Number.isFinite)) return false;
+      const [a, b, c, d, e, f] = matrix;
+      node.previewTransform = [a, c, e, b, d, f, 0, 0, 1];
+    }
+    this.renderLoop!.redraw();
+    return true;
+  }
+
+  /** Drops every preview transform; a new `source` drops them too. */
+  clearPreviewTransforms(): void {
+    const root = this.renderLoop?.getScene();
+    if (!root) return;
+    forEachNode(root, (n) => {
+      n.previewTransform = null;
+    });
+    this.renderLoop!.redraw();
   }
 
   private resolveRef(ref: string) {

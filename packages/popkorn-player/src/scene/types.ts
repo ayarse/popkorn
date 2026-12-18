@@ -5,6 +5,7 @@ import type {
   GradientData,
   PathCommand,
 } from "../renderer/types.js";
+import type { Matrix3x3 } from "./matrix.js";
 import type { MotionPath } from "./path-parser.js";
 
 // `auto` follows the tangent; `angle` is an offset (auto) or fixed orientation.
@@ -222,6 +223,9 @@ export interface SceneNode {
 
   // Local, relative to parent
   transform: Transform;
+
+  // Editor drag preview in parent space, premultiplied onto the local matrix; outside `base`, never reset per frame.
+  previewTransform: Matrix3x3 | null;
 
   fill: string | null;
   stroke: string | null;

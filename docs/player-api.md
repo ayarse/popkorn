@@ -77,7 +77,9 @@ point the `src` attribute at a file to fetch.
 | `getNodeQuad(ref)`           | The node's four corners (top-left, top-right, bottom-right, bottom-left of its own box) in viewport client px, at the current frame, or `null`. `ref` is a node key or an id. |
 | `pointToNodeParent(ref, clientX, clientY)` | A client point converted into the node's parent space, where its `translate` is expressed, or `null`. |
 | `getNodeKey(id)`             | The node key of the first node with that id, or `null`. |
-| `hitTestAt(clientX, clientY)` | The topmost shape under a client point as `{ id, key, selector, path }`, or `null`. |
+| `hitTestAt(clientX, clientY, options?)` | The topmost shape under a client point as `{ id, key, selector, path }`, or `null`. `options.tolerance` (client px) also picks strokes and outlines. |
+| `setPreviewTransform(ref, matrix)` | Draw the node moved by a 2D affine `[a, b, c, d, e, f]` in its parent space, without touching the scene; `null` clears it. Returns `false` for an unknown ref or a malformed matrix. |
+| `clearPreviewTransforms()`   | Clear every preview transform. |
 
 ### Events
 
@@ -120,7 +122,8 @@ per-shape click helper to learn.
 
 ### Editing hooks
 
-`getNodeQuad`, `pointToNodeParent`, `getNodeKey` and `hitTestAt` let a host draw
+`getNodeQuad`, `pointToNodeParent`, `getNodeKey`, `hitTestAt` and
+`setPreviewTransform` let a host draw
 a selection box over a scene element and drag it, with all transform math left
 to the player. Points go in and come out in viewport client px, the space of
 `getBoundingClientRect()` and pointer `clientX`/`clientY`. They account for the
@@ -159,6 +162,34 @@ player.addEventListener("pointerdown", (e) => {
   const hit = player.hitTestAt(e.clientX, e.clientY);
   if (hit) drawBox(player.getNodeQuad(hit.key));
 });
+```
+
+Without options, `hitTestAt` tests fill regions only, so a stroke-only shape is
+picked only inside its outline and a thin line is hard to hit at all. Pass
+`{ tolerance }` in client px and a shape is also hit within that distance of its
+outline, plus half its `stroke-width` when it has a stroke. The distance stays a
+screen distance whatever the scene scale or fit. Trim, dashes and line caps are
+ignored, and under a non-uniform scale the tolerance is the average of the two
+axes.
+
+```js
+const hit = player.hitTestAt(e.clientX, e.clientY, { tolerance: 4 });
+```
+
+`setPreviewTransform(ref, matrix)` shows a drag before you commit it to the
+source. The matrix is in `DOMMatrix` order (`x' = a·x + c·y + e`,
+`y' = b·x + d·y + f`) and in the node's parent space, the space
+`pointToNodeParent` returns, and applies outside everything the node already
+has: its animation, `transform` and `offset-path`. Rendering, `getNodeQuad` and
+`hitTestAt` all see it, and it repaints at once while paused. It never changes
+animated values or the timeline. A preview is editor state: clear it when the
+drag ends and you write the new transform into the source. Setting `source`
+drops every preview.
+
+```js
+const start = player.pointToNodeParent(key, down.clientX, down.clientY);
+const now = player.pointToNodeParent(key, e.clientX, e.clientY);
+player.setPreviewTransform(key, [1, 0, 0, 1, now.x - start.x, now.y - start.y]);
 ```
 
 For interactive scenes, the player also dispatches `popkorn:statechange` and

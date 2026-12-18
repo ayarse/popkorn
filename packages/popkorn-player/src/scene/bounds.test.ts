@@ -92,6 +92,21 @@ test("a blurred descendant widens its ancestor's box", () => {
   expect(bounds(g)).toEqual(slop(85, 85, 40, 40));
 });
 
+test("a preview transform moves the composite region with the paint", () => {
+  // On the filtered node itself: the blurred box follows the preview.
+  const n = rect("r", 100, 100, 20, 20);
+  n.filter = [{ type: "blur", radius: 10 }];
+  n.previewTransform = [1, 0, 200, 0, 1, 50, 0, 0, 1];
+  expect(bounds(n)).toEqual(slop(270, 120, 80, 80));
+  // On a descendant of the filtered group: the group's region covers where the child now paints.
+  const g = createSceneNode("g", "group");
+  g.filter = [{ type: "blur", radius: 5 }];
+  const child = rect("c", 0, 0, 10, 10);
+  child.previewTransform = [2, 0, 300, 0, 2, 300, 0, 0, 1];
+  adopt(g, child);
+  expect(bounds(g)).toEqual(slop(285, 285, 50, 50));
+});
+
 test("a drop-shadow extends the box in the offset's direction", () => {
   const n = rect("r", 100, 100, 20, 20);
   n.filter = [{ type: "drop-shadow", dx: 10, dy: 0, blur: 0, color: "#000" }];

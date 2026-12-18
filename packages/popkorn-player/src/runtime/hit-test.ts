@@ -1,15 +1,17 @@
 // Uses the same world matrix as rendering (scene/transform.ts), so hit regions match paint exactly.
 
 import type { PathCommand, ResolvedClip } from "../renderer/types.js";
+import { shapeOutline } from "../scene/box-shadow.js";
 import { resolveClip } from "../scene/clip.js";
 import type { Matrix3x3 } from "../scene/matrix.js";
 import {
   IDENTITY_MATRIX,
   invertMatrix,
+  matrixScale,
   transformPoint,
 } from "../scene/matrix.js";
 import { childrenInPaintOrder } from "../scene/node.js";
-import { flattenToSubpaths } from "../scene/path-parser.js";
+import { computePathBounds, flattenToSubpaths } from "../scene/path-parser.js";
 import { polystarCommands } from "../scene/polystar.js";
 import { getShapeBounds } from "../scene/shape-bounds.js";
 import { computeWorldMatrix } from "../scene/transform.js";
@@ -49,15 +51,19 @@ export function hitTestClick(root: SceneNode, point: Point): ClickHit | null {
   return { node: target, path: ancestorPath(target) };
 }
 
-/** Topmost shape under the point, never credited to an ancestor (editor selection). */
-export function hitTestShape(root: SceneNode, point: Point): ClickHit | null {
-  const shape = walk(root, point).shape;
+/** Topmost shape under the point, never credited to an ancestor (editor selection); `tolerance` (scene units) also picks outlines. */
+export function hitTestShape(
+  root: SceneNode,
+  point: Point,
+  tolerance?: number,
+): ClickHit | null {
+  const shape = walk(root, point, tolerance).shape;
   return shape ? { node: shape, path: ancestorPath(shape) } : null;
 }
 
-function walk(root: SceneNode, point: Point): Found {
+function walk(root: SceneNode, point: Point, tolerance?: number): Found {
   const found: Found = { shape: null, shapeCredit: null, credited: null };
-  hitTestNode(root, point, IDENTITY_MATRIX, null, found);
+  hitTestNode(root, point, IDENTITY_MATRIX, null, found, tolerance);
   return found;
 }
 
@@ -73,6 +79,7 @@ function hitTestNode(
   parentWorld: Matrix3x3,
   nearestInteractive: SceneNode | null,
   found: Found,
+  tolerance?: number,
 ): void {
   // Same gating as the render walk.
   if (node.hidden || node.displayNone) return;
@@ -92,14 +99,18 @@ function hitTestNode(
   const credited = node.interactive ? node : nearestInteractive;
 
   // Groups have no geometry, so they're only credited via descendants.
-  if (isPointInShape(node, local)) {
+  const hit =
+    tolerance === undefined
+      ? isPointInShape(node, local)
+      : isPointInShapeOrNear(node, local, tolerance / matrixScale(world));
+  if (hit) {
     found.shape = node;
     found.shapeCredit = credited;
     if (credited) found.credited = credited;
   }
 
   for (const child of childrenInPaintOrder(node)) {
-    hitTestNode(child, point, world, credited, found);
+    hitTestNode(child, point, world, credited, found, tolerance);
   }
 }
 
@@ -139,6 +150,72 @@ function isPointInShape(node: SceneNode, point: Point): boolean {
     default:
       return false;
   }
+}
+
+// Fill region, or within the painted stroke's half-width plus `tol` (local units) of the outline.
+// NOTE: ignores trim, dash, caps/joins and non-uniform scale (tol uses the √det mean); stroke the outline commands to be exact.
+function isPointInShapeOrNear(
+  node: SceneNode,
+  point: Point,
+  tol: number,
+): boolean {
+  if (isPointInShape(node, point)) return true;
+  if (node.shapeData.type === "group" || !Number.isFinite(tol)) return false;
+  const stroked = node.stroke !== null || node.strokeGradient !== null;
+  const reach = (stroked ? node.strokeWidth / 2 : 0) + tol;
+  const sd = node.shapeData;
+  const commands =
+    sd.type === "text" || sd.type === "image"
+      ? shapeOutline(
+          { type: "rect", ...getShapeBounds(node), rx: 0, ry: 0 },
+          0,
+          0,
+          0,
+        )
+      : sd.type === "star" || sd.type === "polygon"
+        ? polystarCommands(node)
+        : shapeOutline(sd, 0, 0, 0);
+  if (!commands || commands.length === 0) return false;
+  const b = computePathBounds(commands);
+  if (
+    point.x < b.x - reach ||
+    point.x > b.x + b.width + reach ||
+    point.y < b.y - reach ||
+    point.y > b.y + b.height + reach
+  )
+    return false;
+  return distanceToOutline(commands, point) <= reach;
+}
+
+/** Distance to the drawn outline; flattened subpaths end on their start when closed, so open ones stay open. */
+function distanceToOutline(commands: PathCommand[], point: Point): number {
+  let best = Infinity;
+  for (const poly of flattenToSubpaths(commands)) {
+    if (poly.length === 1)
+      best = Math.min(
+        best,
+        Math.hypot(point.x - poly[0].x, point.y - poly[0].y),
+      );
+    for (let i = 1; i < poly.length; i++) {
+      const a = poly[i - 1];
+      const b = poly[i];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      const t =
+        len2 > 0
+          ? Math.max(
+              0,
+              Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / len2),
+            )
+          : 0;
+      best = Math.min(
+        best,
+        Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy),
+      );
+    }
+  }
+  return best;
 }
 
 function isPointInRect(rect: Rect, point: Point): boolean {

@@ -67,7 +67,24 @@ export function computeLocalMatrix(node: SceneNode): Matrix3x3 {
     );
   if (hasOrigin) matrix = multiplyMatrices(matrix, translationMatrix(-ox, -oy));
 
+  if (node.previewTransform) premultiplyAffine(node.previewTransform, matrix);
   return matrix;
+}
+
+// m = p × m in place for affine matrices (bottom rows 0 0 1); `m` is always this call's own fresh array.
+function premultiplyAffine(p: Matrix3x3, m: Matrix3x3): void {
+  const m0 = m[0];
+  const m1 = m[1];
+  const m2 = m[2];
+  const m3 = m[3];
+  const m4 = m[4];
+  const m5 = m[5];
+  m[0] = p[0] * m0 + p[1] * m3;
+  m[1] = p[0] * m1 + p[1] * m4;
+  m[2] = p[0] * m2 + p[1] * m5 + p[2];
+  m[3] = p[3] * m0 + p[4] * m3;
+  m[4] = p[3] * m1 + p[4] * m4;
+  m[5] = p[3] * m2 + p[4] * m5 + p[5];
 }
 
 export function computeWorldMatrix(

@@ -233,10 +233,13 @@ export class RenderLoop {
     this.interactive = enabled;
   }
 
-  /** Topmost shape at a scene point, uncredited; the artboard clip gates it like pointer input. */
-  hitTestShapeAt(point: Point): (ClickDetail & { key: string }) | null {
+  /** Topmost shape at a scene point, uncredited; the artboard clip gates it like pointer input. `tolerance` is scene units. */
+  hitTestShapeAt(
+    point: Point,
+    tolerance?: number,
+  ): (ClickDetail & { key: string }) | null {
     if (!this.sceneRoot || this.clippedOut(point.x, point.y)) return null;
-    const hit = hitTestShape(this.sceneRoot, point);
+    const hit = hitTestShape(this.sceneRoot, point, tolerance);
     if (!hit) return null;
     return {
       id: hit.node.id,
