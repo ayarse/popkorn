@@ -190,14 +190,24 @@ export function measureQuad(
   return toClient && toLocal ? { box, local, toClient, toLocal } : null;
 }
 
-/** A resize drag of `handle` by a client delta: the factors to write and the ghost (client). */
+/** DOMMatrix order `[a, b, c, d, e, f]` (x' = a·x + c·y + e), what `setPreviewTransform` takes. */
+export const toDOMMatrix = (m: Affine): number[] => [
+  m[0],
+  m[2],
+  m[1],
+  m[3],
+  m[4],
+  m[5],
+];
+
+/** A resize drag of `handle` by a client delta: the factors to write, the ghost (client) and the same change as a parent-space preview. */
 export function resizeDrag(
   m: Measure,
   handle: Handle,
   delta: Pt,
   uniform: boolean,
   fromCentre = false,
-): { fx: number; fy: number; anchor: Pt; ghost: Pt[] } {
+): { fx: number; fy: number; anchor: Pt; ghost: Pt[]; preview: Affine } {
   const at = handlePoint(m.box, handle);
   const d = applyLinear(m.toLocal, delta);
   const f = resizeFactors(
@@ -214,10 +224,13 @@ export function resizeDrag(
       y: q.y + (c.y - q.y) * f.fy,
     }),
   );
-  return { ...f, ghost };
+  const scale: Affine = [f.fx, 0, 0, f.fy, q.x - f.fx * q.x, q.y - f.fy * q.y];
+  // invert(m.local) is non-null: measureQuad already inverted it.
+  const preview = compose(m.local, compose(scale, invert(m.local)!));
+  return { ...f, ghost, preview };
 }
 
-/** A rotate drag from `a` to `b` (parent space) about a local pivot: new rotate value and ghost. */
+/** A rotate drag from `a` to `b` (parent space) about a local pivot: new rotate value, ghost and parent-space preview. */
 export function rotateDrag(
   m: Measure,
   pivotLocal: Pt,
@@ -225,7 +238,7 @@ export function rotateDrag(
   b: Pt,
   rotate: number,
   snap: boolean,
-): { target: number; ghost: Pt[] } | null {
+): { target: number; ghost: Pt[]; preview: Affine } | null {
   const inv = invert(m.local);
   if (!inv) return null;
   const pivot = apply(m.local, pivotLocal);
@@ -236,13 +249,12 @@ export function rotateDrag(
     Math.PI;
   let target = rotate + turn;
   if (snap) target = Math.round(target / 15) * 15;
-  const toClient = compose(
-    compose(m.toClient, inv),
-    rotation(target - rotate, pivot),
-  );
+  const preview = rotation(target - rotate, pivot);
+  const toClient = compose(compose(m.toClient, inv), preview);
   return {
     target,
     ghost: corners(m.box).map((c) => apply(toClient, apply(m.local, c))),
+    preview,
   };
 }
 

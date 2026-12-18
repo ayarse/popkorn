@@ -7,6 +7,7 @@ import {
 import {
   Circle,
   Hand,
+  Minus,
   MousePointer2,
   PenTool,
   RotateCw,
@@ -51,7 +52,9 @@ import {
   resizeCursor,
   resizeDrag,
   rotateDrag,
+  toDOMMatrix,
 } from "@/components/edit/manipulate";
+import { PathEditor } from "@/components/edit/path-editor";
 import {
   ancestorKeys,
   countBySelector,
@@ -65,6 +68,7 @@ import {
   snapMove,
   snapTargets,
 } from "@/components/edit/snap";
+import { TextEditor } from "@/components/edit/text-editor";
 import {
   FIT_VIEW,
   type View,
@@ -78,6 +82,7 @@ import {
   describeMovability,
   describeRule,
   duplicateRule,
+  type Frame,
   type Handling,
   moveElement,
   type Pt,
@@ -89,9 +94,8 @@ import {
   wrapInGroup,
 } from "@/lib/source-edits";
 
-type Tool = "select" | "hand" | "rect" | "ellipse" | "pen" | "text";
+type Tool = "select" | "hand" | "rect" | "ellipse" | "line" | "pen" | "text";
 
-// NOTE: no Line tool: the player hit-tests the fill region only, so a straight path could never be clicked again.
 const TOOLS: DockTool[] = [
   { id: "select", label: "Select", icon: MousePointer2, shortcut: "V" },
   { id: "hand", label: "Hand", icon: Hand, shortcut: "H" },
@@ -102,13 +106,33 @@ const TOOLS: DockTool[] = [
     tools: [
       { id: "rect", label: "Rectangle", icon: Square, shortcut: "R" },
       { id: "ellipse", label: "Ellipse", icon: Circle, shortcut: "O" },
+      { id: "line", label: "Line", icon: Minus, shortcut: "L" },
     ],
   },
   { id: "pen", label: "Pen", icon: PenTool, shortcut: "P" },
   { id: "text", label: "Text", icon: Type, shortcut: "T" },
 ];
 
-const CREATES = new Set<Tool>(["rect", "ellipse", "pen", "text"]);
+const CREATES = new Set<Tool>(["rect", "ellipse", "line", "pen", "text"]);
+
+/** Client px around an outline that still picks it, so strokes and thin lines can be selected. */
+const HIT_TOLERANCE = 4;
+
+/** The in-canvas editors (path points, text content); null compiles double-click editing out. */
+const EDITORS: {
+  path: typeof PathEditor;
+  text: typeof TextEditor;
+} | null = { path: PathEditor, text: TextEditor };
+
+/** A node open in an in-canvas editor. */
+interface Editing {
+  kind: "path" | "text";
+  key: string;
+}
+
+/** The editor a node type opens on double-click, if any. */
+const editorFor = (type: string | undefined): Editing["kind"] | null =>
+  type === "path" ? "path" : type === "text" ? "text" : null;
 
 /** Client ↔ scene affines, probed through the root ("@" maps into scene space). */
 function sceneMap(
@@ -246,6 +270,16 @@ function moveDelta(d: Drag): { dx: number; dy: number; guides: SnapGuide[] } {
   };
 }
 
+/** A Line drag's end point (client); Shift turns it to 45° steps. */
+const lineEnd = (c: {
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  shift: boolean;
+}): Pt =>
+  c.shift ? snapAngle({ x: c.x0, y: c.y0 }, c, 45) : { x: c.x, y: c.y };
+
 const parentKey = (key: string) => {
   const keys = ancestorKeys(key);
   return keys[keys.length - 2] ?? key;
@@ -293,6 +327,8 @@ export function EditLayer({
 }) {
   const [tool, setTool] = useState<Tool>("select");
   const [dragging, setDragging] = useState<DragKind | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const selPoly = useRef<SVGPolygonElement>(null);
   const hoverPoly = useRef<SVGPolygonElement>(null);
@@ -344,7 +380,7 @@ export function EditLayer({
     onEdit,
     drag: null as Drag | null,
     create: null as {
-      kind: "rect" | "ellipse";
+      kind: "rect" | "ellipse" | "line";
       id: number;
       x0: number;
       y0: number;
@@ -357,6 +393,21 @@ export function EditLayer({
     selection,
     pending: null as Pt[] | null,
     nudge: { at: 0, run: 0 },
+    /** The preview transform this layer has set on the player (parent space). */
+    preview: null as { key: string; m: Affine } | null,
+    /** An arrow-key run not yet written: the rule, the node it previews on and the summed delta. */
+    nudging: null as {
+      base: string;
+      type: string;
+      key: string;
+      dx: number;
+      dy: number;
+    } | null,
+    /** Arrow keys held down now. */
+    arrows: new Set<string>(),
+    editing: null as Editing | null,
+    /** A just-created element that opens in its editor once it has a key. */
+    editNext: null as { kind: Editing["kind"]; id: string } | null,
   });
   Object.assign(live.current, {
     player,
@@ -370,25 +421,57 @@ export function EditLayer({
     movability,
     onEdit,
     selection,
+    editing,
   });
 
-  const measure = useCallback((): (Measure & { node: SceneNode }) | null => {
-    const { player: p, selKey: key, sceneRoot: root } = live.current;
-    const n = root && key ? (nodeAtKey(root, key) as SceneNode | null) : null;
-    const quad = n && key && p?.getNodeQuad(key);
-    if (!n || !key || !quad || !p) return null;
-    const par = quad.map((c) => p.pointToNodeParent(key, c.x, c.y));
-    if (par.some((c) => !c)) return null;
-    const m = measureQuad(quad, par as Pt[], fromMatrix(computeLocalMatrix(n)));
-    return m && { ...m, node: n };
+  /** Show `pv` as the player's preview transform (one node at a time); skips unchanged frames. */
+  const setPreview = useCallback((pv: { key: string; m: Affine } | null) => {
+    const l = live.current;
+    const p = l.player;
+    const was = l.preview;
+    if (
+      !p ||
+      was === pv ||
+      (was && pv && was.key === pv.key && was.m.every((v, i) => v === pv.m[i]))
+    )
+      return;
+    if (was && was.key !== pv?.key) p.setPreviewTransform(was.key, null);
+    if (pv) p.setPreviewTransform(pv.key, toDOMMatrix(pv.m));
+    l.preview = pv;
   }, []);
 
-  /** The ghost outline (client px), snap guides, and the edit a drag would write on release (`select`: the copy to select). */
+  const measure = useCallback(():
+    | (Measure & { node: SceneNode; frame: Frame })
+    | null => {
+    const { player: p, selKey: key, sceneRoot: root } = live.current;
+    const n = root && key ? (nodeAtKey(root, key) as SceneNode | null) : null;
+    if (!n || !key || !p) return null;
+    // Measured without the drag preview, so a gesture's base stays the committed pose.
+    const pv = n.previewTransform;
+    n.previewTransform = null;
+    try {
+      const quad = p.getNodeQuad(key);
+      if (!quad) return null;
+      const par = quad.map((c) => p.pointToNodeParent(key, c.x, c.y));
+      if (par.some((c) => !c)) return null;
+      const m = measureQuad(
+        quad,
+        par as Pt[],
+        fromMatrix(computeLocalMatrix(n)),
+      );
+      return m && { ...m, node: n, frame: frameOf(n, m.box) };
+    } finally {
+      n.previewTransform = pv;
+    }
+  }, []);
+
+  /** What a drag shows (a preview on the node the edit writes, or a ghost outline in client px for a copy), snap guides, and the edit it writes on release (`select`: the copy to select). */
   const gesture = useCallback(
     (
       d: Drag,
     ): {
-      ghost: Pt[];
+      ghost: Pt[] | null;
+      preview: { key: string; m: Affine } | null;
       guides?: SnapGuide[];
       edit: () => SourceEditResult & { select?: string };
     } | null => {
@@ -398,13 +481,20 @@ export function EditLayer({
       if (!p || !key) return null;
       const { source: src, base: sel, type: ty } = l;
       if (d.kind === "move") {
-        const quad = p.getNodeQuad(key);
-        if (!quad) return null;
         const h = l.movability?.move;
         const target = h?.how === "wrapper" ? parentKey(key) : key;
         const { dx, dy, guides } = moveDelta(d);
+        // The copy doesn't exist until the edit lands, so it gets a ghost and the original stays put.
+        const quad = d.copy ? p.getNodeQuad(key) : null;
+        const a0 = p.pointToNodeParent(target, d.x0, d.y0);
+        const b0 = p.pointToNodeParent(target, d.x0 + dx, d.y0 + dy);
+        if (d.copy ? !quad : !a0 || !b0) return null;
         return {
-          ghost: quad.map((c) => ({ x: c.x + dx, y: c.y + dy })),
+          ghost: quad ? quad.map((c) => ({ x: c.x + dx, y: c.y + dy })) : null,
+          preview:
+            !d.copy && a0 && b0
+              ? { key: target, m: [1, 0, 0, 1, b0.x - a0.x, b0.y - a0.y] }
+              : null,
           guides,
           edit: () => {
             const tn = l.sceneRoot && nodeAtKey(l.sceneRoot, target);
@@ -444,7 +534,7 @@ export function EditLayer({
       }
       const m = measure();
       if (!m) return null;
-      const frame = frameOf(m.node, m.box);
+      const frame = m.frame;
       if (d.kind === "resize" && d.handle) {
         const r = resizeDrag(
           m,
@@ -453,8 +543,10 @@ export function EditLayer({
           d.shift || ty === "circle",
           d.alt,
         );
+        // NOTE: a geometry resize (width, rx, ...) previews as a scale, so the stroke scales until the edit lands.
         return {
-          ghost: r.ghost,
+          ghost: null,
+          preview: { key, m: r.preview },
           edit: () => resizeElement(src, sel, ty, frame, r),
         };
       }
@@ -464,7 +556,8 @@ export function EditLayer({
       const r = a && b && rotateDrag(m, pivot, a, b, frame.rotate, d.shift);
       if (!r) return null;
       return {
-        ghost: r.ghost,
+        ghost: null,
+        preview: { key, m: r.preview },
         edit: () => rotateElement(src, sel, ty, frame, r.target),
       };
     },
@@ -511,19 +604,23 @@ export function EditLayer({
     const l = live.current;
     const { player: p, selKey: sk, hoverKey: hk } = l;
     if (!svg) return;
+    const g = l.drag?.started ? gesture(l.drag) : null;
+    // The preview goes first so the selection box below reads the moved pose.
+    if (l.drag?.started) setPreview(g?.preview ?? null);
     // All layout reads happen before the first write, so no write forces a reflow mid-frame.
     const r = svg.getBoundingClientRect();
     const selQ = sk ? p?.getNodeQuad(sk) : null;
     const hovQ = hk && hk !== sk ? p?.getNodeQuad(hk) : null;
     const cr = l.create;
-    const g = l.drag?.started ? gesture(l.drag) : null;
     const ghost = l.drag?.started
       ? g?.ghost
       : cr && Math.hypot(cr.x - cr.x0, cr.y - cr.y0) > DRAG_SLOP
-        ? boxOutline(
-            dragBox({ x: cr.x0, y: cr.y0 }, cr, cr.shift, cr.alt),
-            cr.kind === "ellipse",
-          )
+        ? cr.kind === "line"
+          ? [{ x: cr.x0, y: cr.y0 }, lineEnd(cr)]
+          : boxOutline(
+              dragBox({ x: cr.x0, y: cr.y0 }, cr, cr.shift, cr.alt),
+              cr.kind === "ellipse",
+            )
         : l.pending;
     const guides = (g?.guides ?? [])
       .map((s) =>
@@ -548,7 +645,10 @@ export function EditLayer({
 
     const box = handlesRef.current;
     if (!box) return;
-    const quad = !l.drag?.started && !l.pending ? selQ : null;
+    const quad =
+      (!l.drag?.started || g?.preview) && !l.pending && !l.editing
+        ? selQ
+        : null;
     const display = quad ? "" : "none";
     if (box.style.display !== display) box.style.display = display;
     if (!quad || box.dataset.at === sel) return;
@@ -615,7 +715,7 @@ export function EditLayer({
       knob.style.left = `${top.x - V.x * 24 - r.left}px`;
       knob.style.top = `${top.y - V.y * 24 - r.top}px`;
     }
-  }, [gesture, drawPen]);
+  }, [gesture, drawPen, setPreview]);
 
   // Runs while something is selected, hovered or dragged; one last draw clears the outlines.
   const kick = useCallback(() => {
@@ -634,7 +734,20 @@ export function EditLayer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: restart the loop when the selection changes
   useEffect(() => kick(), [selKey, kick]);
 
-  /** Apply a canvas edit; the ghost stays up until the rebuilt scene is ready. */
+  // A rebuild drops every preview; an unwritten arrow run shows again on the new scene.
+  useEffect(() => {
+    if (!player) return;
+    const onReady = () => {
+      const l = live.current;
+      l.preview = null;
+      const n = l.nudging;
+      if (n) setPreview({ key: n.key, m: [1, 0, 0, 1, n.dx, n.dy] });
+    };
+    player.addEventListener("popkorn:ready", onReady);
+    return () => player.removeEventListener("popkorn:ready", onReady);
+  }, [player, setPreview]);
+
+  /** Apply a canvas edit (later edits in the same event see its source); the ghost stays up until the rebuilt scene is ready. */
   const write = useCallback(
     (
       r: SourceEditResult,
@@ -651,6 +764,7 @@ export function EditLayer({
         onEdit: l.onEdit,
         coalesceKey,
       });
+      if (changed && r.ok) l.source = r.source;
       if (!changed || !ghost || !l.player) return changed;
       l.pending = ghost;
       const clear = () => {
@@ -666,6 +780,63 @@ export function EditLayer({
     [kick],
   );
 
+  /** A committed preview stays until the rebuild drops it; nothing written clears it now, no rebuild within 2s clears it then. */
+  const settlePreview = useCallback(
+    (wrote: boolean) => {
+      const l = live.current;
+      const pv = l.preview;
+      if (!wrote) return setPreview(null);
+      setTimeout(() => {
+        if (l.preview === pv) setPreview(null);
+      }, 2000);
+    },
+    [setPreview],
+  );
+
+  /** Write the pending arrow-key run as one edit. */
+  const flushNudge = useCallback(() => {
+    const l = live.current;
+    const n = l.nudging;
+    if (!n) return;
+    l.nudging = null;
+    settlePreview(
+      write(
+        moveElement(l.source, n.base, n.type, n.dx, n.dy),
+        "position",
+        null,
+        `nudge:${n.base}:${l.nudge.run}`,
+      ),
+    );
+  }, [write, settlePreview]);
+
+  // An arrow run belongs to the element it started on.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: flush when the selection changes
+  useEffect(() => flushNudge(), [selKey, flushNudge]);
+
+  // The editor closes when its node is deselected or gone, or for a tool that has nothing to do with it.
+  useEffect(() => {
+    if (!editing) return;
+    const n = sceneRoot && nodeAtKey(sceneRoot, editing.key);
+    const related =
+      tool === "select" ||
+      tool === "hand" ||
+      tool === (editing.kind === "path" ? "pen" : "text");
+    if (
+      selKey !== editing.key ||
+      !related ||
+      editorFor(n?.shapeData?.type) !== editing.kind
+    )
+      setEditing(null);
+  }, [editing, selKey, tool, sceneRoot]);
+
+  // A text just placed opens in the text editor once the rebuilt scene gives it a key.
+  useEffect(() => {
+    const next = live.current.editNext;
+    if (!next || !selKey || selection?.id !== next.id) return;
+    live.current.editNext = null;
+    setEditing({ kind: next.kind, key: selKey });
+  }, [selKey, selection]);
+
   /** Append a new element, select it and return to the Select tool. */
   const place = useCallback(
     (
@@ -675,7 +846,7 @@ export function EditLayer({
       focus?: Selection["focus"],
     ) => {
       const l = live.current;
-      if (!write(addRule(l.source, text), "the scene", ghost)) return;
+      if (!write(addRule(l.source, text), "the scene", ghost)) return false;
       l.onSelect({
         selector: `#${id}`,
         id,
@@ -683,6 +854,7 @@ export function EditLayer({
         ...(focus && { focus }),
       });
       setTool("select");
+      return true;
     },
     [write],
   );
@@ -761,12 +933,13 @@ export function EditLayer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run on tool change
   useEffect(() => {
     syncCursor();
+    flushNudge();
     // Switching tools drops an unfinished pen path.
     if (tool !== "pen" && live.current.pen) {
       live.current.pen = null;
       kick();
     }
-  }, [tool, syncCursor]);
+  }, [tool, syncCursor, flushNudge]);
 
   /** Start a handle drag; pointer moves arrive at the area, which captures them. */
   const beginHandle = (
@@ -811,15 +984,39 @@ export function EditLayer({
         t === svgRef.current
       );
     };
-    // Handle hit areas cover the outline, so pan and zoom must still start there.
+    // Handle and editor hit areas cover the outline, so pan and zoom must still start there.
     const onHandles = (e: Event) => {
       const t = e.composedPath()[0];
-      return t instanceof Node && !!handlesRef.current?.contains(t);
+      return (
+        t instanceof Node &&
+        (!!handlesRef.current?.contains(t) || !!editorRef.current?.contains(t))
+      );
     };
-    const hitAt = (e: PointerEvent) =>
+    const onEditor = (e: Event) => {
+      const t = e.composedPath()[0];
+      return t instanceof Node && !!editorRef.current?.contains(t);
+    };
+    const hitAt = (e: { clientX: number; clientY: number } & Event) =>
       onSurface(e)
-        ? (live.current.player?.hitTestAt(e.clientX, e.clientY) ?? null)
+        ? (live.current.player?.hitTestAt(e.clientX, e.clientY, {
+            tolerance: HIT_TOLERANCE,
+          }) ?? null)
         : null;
+    /** Open the in-canvas editor for a hit path or text node; false when it has none. */
+    const openEditor = (
+      hit: { selector: string; id: string; key: string } | null,
+      only?: Editing["kind"],
+    ) => {
+      const l = live.current;
+      if (!hit || !l.onEdit || !EDITORS || !l.sceneRoot) return false;
+      const kind = editorFor(
+        (nodeAtKey(l.sceneRoot, hit.key) as SceneNode | null)?.shapeData.type,
+      );
+      if (!kind || (only && kind !== only)) return false;
+      l.onSelect({ selector: hit.selector, id: hit.id, key: hit.key });
+      setEditing({ kind, key: hit.key });
+      return true;
+    };
     const setHover = (key: string | null) => {
       if (live.current.hoverKey === key) return;
       live.current.hoverKey = key;
@@ -959,14 +1156,15 @@ export function EditLayer({
         return;
       }
       down = { x: e.clientX, y: e.clientY };
-      // A press inside the selected box may become a move; under the slop it stays a click.
+      // A press inside the selected box (or on the selected line, whose box is flat) may become a move; under the slop it stays a click.
       const quad = l.selKey ? l.player?.getNodeQuad(l.selKey) : null;
       if (
         l.tool === "select" &&
         l.onEdit &&
+        !l.editing &&
         writable(l.movability?.move) &&
         quad &&
-        inQuad(quad, down)
+        (inQuad(quad, down) || hitAt(e)?.key === l.selKey)
       )
         l.drag = dragAt(e, "move", e);
     };
@@ -1045,6 +1243,7 @@ export function EditLayer({
           const g = gesture(d);
           endDrag();
           down = null;
+          setPreview(g?.preview ?? null);
           if (!g) return;
           const r = g.edit();
           const wrote = write(
@@ -1058,6 +1257,7 @@ export function EditLayer({
                   : "rotation",
             g.ghost,
           );
+          settlePreview(wrote);
           if (wrote && r.ok && r.select)
             l.onSelect({ selector: `#${r.select}`, id: r.select, key: null });
           return;
@@ -1080,17 +1280,26 @@ export function EditLayer({
     };
     const onCancel = (e: PointerEvent) => {
       const l = live.current;
-      if (l.drag?.id === e.pointerId) endDrag();
+      if (l.drag?.id === e.pointerId) {
+        endDrag();
+        setPreview(null);
+      }
       if (l.create?.id === e.pointerId) l.create = null;
       if (l.pen?.drag?.id === e.pointerId) l.pen.drag = null;
       kick();
     };
 
-    /** Rectangle/Ellipse start a drag box; Text places on click; Pen adds an anchor. */
+    /** Rectangle/Ellipse/Line start a drag; Text places on click; Pen adds an anchor. A Pen or Text click on an existing path or text edits it instead. */
     const createDown = (e: PointerEvent) => {
       const l = live.current;
       e.preventDefault();
-      if (l.tool === "rect" || l.tool === "ellipse") {
+      if (
+        (l.tool === "text" || (l.tool === "pen" && !l.pen)) &&
+        openEditor(hitAt(e), l.tool === "pen" ? "path" : "text")
+      )
+        return;
+      if (l.editing) setEditing(null);
+      if (l.tool === "rect" || l.tool === "ellipse" || l.tool === "line") {
         area.setPointerCapture(e.pointerId);
         l.create = {
           kind: l.tool,
@@ -1110,7 +1319,9 @@ export function EditLayer({
       let at = apply(m.toScene, { x: e.clientX, y: e.clientY });
       if (l.tool === "text") {
         const id = uniqueId(l.source, "text");
-        place(textRule(id, at), id, null, "content");
+        // With the text editor available the new text opens in it; otherwise the inspector's field takes focus.
+        if (place(textRule(id, at), id, null, EDITORS ? undefined : "content"))
+          l.editNext = EDITORS && { kind: "text", id };
         return;
       }
       l.pen ??= {
@@ -1163,6 +1374,23 @@ export function EditLayer({
       const m = c && sceneMap(l.player, area);
       if (!c || !m) return;
       const moved = Math.hypot(e.clientX - c.x0, e.clientY - c.y0) > DRAG_SLOP;
+      if (c.kind === "line") {
+        const a = { x: c.x0, y: c.y0 };
+        const b = lineEnd({
+          ...c,
+          x: e.clientX,
+          y: e.clientY,
+          shift: e.shiftKey,
+        });
+        if (!moved) return;
+        const id = uniqueId(l.source, "line");
+        place(
+          penRule(id, [apply(m.toScene, a), apply(m.toScene, b)], false),
+          id,
+          [a, b],
+        );
+        return;
+      }
       const box = dragBox(
         apply(m.toScene, { x: c.x0, y: c.y0 }),
         moved ? apply(m.toScene, { x: e.clientX, y: e.clientY }) : null,
@@ -1176,6 +1404,11 @@ export function EditLayer({
         id,
         boxOutline(box, c.kind === "ellipse").map((p) => apply(m.toClient, p)),
       );
+    };
+    /** Double-click a path or text with the Select tool to edit its points or content in place. */
+    const onDblClick = (e: MouseEvent) => {
+      if (live.current.tool === "select" && !live.current.space && !onEditor(e))
+        openEditor(hitAt(e));
     };
     const onLeave = () => {
       pointer = null;
@@ -1289,12 +1522,13 @@ export function EditLayer({
       const now = performance.now();
       if (now - l.nudge.at > 1000) l.nudge.run++;
       l.nudge.at = now;
-      write(
-        moveElement(l.source, l.base, l.type, delta.x, delta.y),
-        "position",
-        null,
-        `nudge:${l.base}:${l.nudge.run}`,
-      );
+      if (l.nudging && (l.nudging.base !== l.base || l.nudging.key !== target))
+        flushNudge();
+      l.nudging ??= { base: l.base, type: l.type, key: target, dx: 0, dy: 0 };
+      const n = l.nudging;
+      n.dx += delta.x;
+      n.dy += delta.y;
+      setPreview({ key: target, m: [1, 0, 0, 1, n.dx, n.dy] });
     };
     const ARROWS: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0],
@@ -1325,11 +1559,13 @@ export function EditLayer({
       if (e.key === "Escape" && live.current.drag) {
         e.preventDefault();
         endDrag();
+        setPreview(null);
         return;
       }
       if (isTyping(e) || e.defaultPrevented) return;
       if (e.key === "Escape") {
-        live.current.onSelect(null);
+        if (live.current.editing) setEditing(null);
+        else live.current.onSelect(null);
         return;
       }
       const focus = document.activeElement;
@@ -1359,7 +1595,7 @@ export function EditLayer({
         action = { kind: "reorder", direction: "backward" };
       else if (mod && !e.altKey && !e.shiftKey && e.code === "KeyG")
         action = { kind: "group" };
-      if (action && l.selection && l.onEdit && !l.pen) {
+      if (action && l.selection && l.onEdit && !l.pen && !l.editing) {
         // Also stops the browser's own Cmd+[ (back) and Cmd+G (find next).
         e.preventDefault();
         if (l.selection.selector !== "root")
@@ -1378,6 +1614,7 @@ export function EditLayer({
       const arrow = ARROWS[e.key];
       if (
         arrow &&
+        !l.editing &&
         live.current.selKey &&
         live.current.onEdit &&
         writable(live.current.movability?.move) &&
@@ -1386,16 +1623,18 @@ export function EditLayer({
         !e.ctrlKey &&
         (!focus ||
           focus === document.body ||
+          focus === area ||
           handlesRef.current?.contains(focus))
       ) {
         e.preventDefault();
+        l.arrows.add(e.key);
         const step = e.shiftKey ? 10 : 1;
         nudge(arrow[0] * step, arrow[1] * step);
         return;
       }
       if (
         e.code === "Space" &&
-        (!focus || focus === document.body) &&
+        (!focus || focus === document.body || focus === area) &&
         area.matches(":hover")
       ) {
         e.preventDefault();
@@ -1409,11 +1648,23 @@ export function EditLayer({
     const onKeyUp = (e: KeyboardEvent) => {
       syncMods(e);
       if (e.code === "Space") releaseSpace();
+      const arrows = live.current.arrows;
+      if (arrows.delete(e.key) && !arrows.size) flushNudge();
     };
     const releaseSpace = () => {
       if (!live.current.space) return;
       live.current.space = false;
       syncCursor();
+    };
+    const onBlur = () => {
+      releaseSpace();
+      live.current.arrows.clear();
+      flushNudge();
+    };
+    // Anything but an arrow or a modifier writes a pending arrow run first; capture runs before the app's undo.
+    const flushOnKey = (e: KeyboardEvent) => {
+      if (!ARROWS[e.key] && !/^(?:Shift|Alt|Meta|Control)$/.test(e.key))
+        flushNudge();
     };
 
     area.addEventListener("pointerdown", onDown);
@@ -1424,7 +1675,10 @@ export function EditLayer({
     area.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", releaseSpace);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("keydown", flushOnKey, true);
+    window.addEventListener("pointerdown", flushNudge, true);
+    area.addEventListener("dblclick", onDblClick);
     return () => {
       cancelAnimationFrame(wheel.raf);
       area.removeEventListener("pointerdown", onDown);
@@ -1435,7 +1689,10 @@ export function EditLayer({
       area.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", releaseSpace);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("keydown", flushOnKey, true);
+      window.removeEventListener("pointerdown", flushNudge, true);
+      area.removeEventListener("dblclick", onDblClick);
     };
   }, [
     areaRef,
@@ -1448,6 +1705,9 @@ export function EditLayer({
     write,
     place,
     finishPen,
+    setPreview,
+    settlePreview,
+    flushNudge,
   ]);
 
   // Leaving edit mode resets the view.
@@ -1455,7 +1715,19 @@ export function EditLayer({
     const wrapper = wrapperRef.current;
     const area = areaRef.current;
     const l = live.current;
+    // Focusable from script only, so an in-canvas editor can hand focus back to the canvas.
+    if (area) {
+      area.tabIndex = -1;
+      area.style.outline = "none";
+    }
     return () => {
+      if (area) {
+        area.removeAttribute("tabindex");
+        area.style.outline = "";
+      }
+      flushNudge();
+      l.player?.clearPreviewTransforms();
+      l.preview = null;
       cancelAnimationFrame(raf.current);
       raf.current = 0;
       clearTimeout(resizeTimer.current);
@@ -1464,9 +1736,11 @@ export function EditLayer({
       // Shrink a zoomed backing store back to the unscaled size.
       l.player?.resize();
     };
-  }, [wrapperRef, areaRef]);
+  }, [wrapperRef, areaRef, flushNudge]);
 
-  const showHandles = tool === "select" && !!movability && !!selKey;
+  const showHandles = tool === "select" && !!movability && !!selKey && !editing;
+  const Editor = editing && EDITORS?.[editing.kind];
+  const area = areaRef.current;
   const scaleOff =
     movability && !writable(movability.scale)
       ? reasonOf(movability.scale)
@@ -1584,6 +1858,21 @@ export function EditLayer({
           </button>
         </fieldset>
       )}
+      {Editor && player && area && onEdit && selection && (
+        <div
+          ref={editorRef}
+          className="pointer-events-none absolute inset-0 z-20"
+        >
+          <Editor
+            player={player}
+            source={source}
+            selection={selection}
+            area={area}
+            onEdit={onEdit}
+            onExit={() => setEditing(null)}
+          />
+        </div>
+      )}
       <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2">
         <ToolDock
           tools={TOOLS}
@@ -1614,7 +1903,11 @@ export function EditLayer({
               <button
                 type="button"
                 onClick={() =>
-                  write(wrapInGroup(source, base), "structure", null)
+                  write(
+                    wrapInGroup(live.current.source, base),
+                    "structure",
+                    null,
+                  )
                 }
                 className="shrink-0 rounded border border-amber-500/40 px-1.5 py-0.5 text-foreground hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >

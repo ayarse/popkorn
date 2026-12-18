@@ -30,7 +30,9 @@ narrow screens the toggle is hidden and the workspace stays in Prompt mode.
 
 ## Selecting and transforming
 
-With the **Select** tool, click a shape to select it. The inspector header shows
+With the **Select** tool, click a shape to select it. A click within a few
+pixels of an outline counts, so strokes and thin lines are easy to pick. The
+inspector header shows
 its parent groups as a breadcrumb; click one to select that group instead.
 Click empty canvas or press **Escape** to clear the selection.
 
@@ -46,6 +48,15 @@ A selected element gets a box with handles:
   keep the aspect ratio, and Alt to resize from the centre.
 - **Rotate:** drag the rotate handle, or drag just outside any corner. Hold
   Shift to snap to 15° steps.
+
+The element itself follows a move, resize or rotate as you drag, and the change
+is written to the source once when you let go. Escape cancels the drag and puts
+it back. A held arrow key moves the element live and writes once when you
+release the keys, so a whole nudge is one undo step. An Alt-drag copy shows as
+an outline until you let go, because the copy only exists once it's written.
+While you resize a shape whose size is written as geometry (a rectangle's
+`width`, a circle's `r`), its stroke scales with it during the drag and returns
+to its real width when you let go.
 
 The handles' grab areas reach a little past the box, so small shapes stay easy
 to grab. On a very small shape the handles move outside it, so you can still
@@ -83,18 +94,27 @@ works whenever you're not typing in a field.
 
 - **Select (V)** selects and transforms elements.
 - **Hand (H)** pans the view.
-- **Rectangle (R)** and **Ellipse (O)** share a slot in the dock. Drag to draw
-  (Shift for a square or circle, Alt to draw out from the centre), or click to
-  place a 100-unit shape. New
-  shapes get a visible fill so they never land invisible.
+- **Rectangle (R)**, **Ellipse (O)** and **Line (L)** share a slot in the
+  dock. Drag to draw (Shift for a square or circle, Alt to draw out from the
+  centre), or click to place a 100-unit shape. New shapes get a visible fill so
+  they never land invisible. A line is a stroked two-point path; hold Shift to
+  keep it at 45° steps.
 - **Pen (P)** draws a path. Click to place a corner point, drag to pull out a
   curve handle, click the first point to close the shape, and press Enter or
   double-click to finish an open path. Escape discards it. A dragged handle is
   mirrored on both sides of its point; hold Alt to move only the outgoing side.
   Hold Shift to keep the new segment, or the handle, at 15° steps. Two points
-  close into a shape when a curve joins them.
-- **Text (T)** places a text element where you click and puts the cursor in
-  the inspector's text field so you can type its content.
+  close into a shape when a curve joins them. Click an existing path with the
+  Pen to edit its points.
+- **Text (T)** places a text element where you click and opens it for typing
+  on the canvas. Click an existing text with the Text tool to edit it.
+
+### Editing paths and text in place
+
+Double-click a path to edit its points on the canvas, or a text element to
+type its content where it sits. While an element is open, its resize and
+rotate handles are hidden and pan and zoom still work. Selecting something
+else, switching to an unrelated tool or pressing Escape closes it.
 
 Every new element is a new rule with a unique id, added to the source like
 anything your agent writes.
@@ -196,13 +216,14 @@ keep prompting.
 
 | Keys | Action |
 |---|---|
-| V, H, R, O, P, T | Select, Hand, Rectangle, Ellipse, Pen, Text tool |
+| V, H, R, O, L, P, T | Select, Hand, Rectangle, Ellipse, Line, Pen, Text tool |
+| Double-click a path or text | Edit its points or content on the canvas |
 | Arrow keys (Shift: ×10) | Nudge the selection by 1 unit |
 | Delete or Backspace | Delete the selected element |
 | Cmd/Ctrl + ] | Bring forward |
 | Cmd/Ctrl + [ | Send backward |
 | Cmd/Ctrl + G | Group the selection |
-| Escape | Cancel the current drag, shape or pen path; otherwise clear the selection |
+| Escape | Cancel the current drag, shape or pen path, or close an in-place editor; otherwise clear the selection |
 | Enter | Finish an open pen path |
 | Hold Space + drag | Pan |
 | Cmd/Ctrl + scroll, or pinch | Zoom |
@@ -210,7 +231,7 @@ keep prompting.
 | Shift + 0 | Zoom to 100% |
 | Shift + 1 | Fit the stage |
 | Shift + 2 | Zoom to the selection |
-| Shift while dragging | Move along one axis, square or circle when drawing, keep aspect when resizing, 15° steps when rotating or drawing with the Pen |
+| Shift while dragging | Move along one axis, square or circle when drawing, keep aspect when resizing, 15° steps when rotating or drawing with the Pen, 45° steps for a Line |
 | Alt while dragging | Move a copy (hold it as the move starts), resize or draw from the centre, split a Pen handle |
 | Cmd/Ctrl while moving | Turn snapping off |
 | Cmd/Ctrl + Z | Undo |
@@ -224,13 +245,8 @@ Escape cancels.
 Edit mode covers the everyday tweaks. Some things are still to come:
 
 - **One element at a time.** There is no multi-select.
-- **No path point editing.** The Pen tool draws new paths, but an existing
-  path's points are edited as `d` text in the inspector (or by your agent).
 - **No ungroup.** Group wraps an element in a new group; undo it, or ask your
   agent, to take one apart.
-- **No Line tool.** Canvas selection hits filled areas, so a bare line
-  couldn't be clicked again. An open Pen path is drawn as a stroke; select it
-  from its timeline row.
 - **Auto-key keys the selected element's own rule.** If a drag moves a wrapper
   group (because the element's transform is animated), that move stays a static
   edit.

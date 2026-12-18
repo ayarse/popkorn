@@ -159,6 +159,7 @@ import {
   rotationPivot,
 } from "@/lib/source-edits";
 import {
+  type Affine,
   affineFrom3,
   apply,
   axisLock,
@@ -171,6 +172,8 @@ import {
   resizeDrag,
   resizeFactors,
   rotateDrag,
+  rotation,
+  toDOMMatrix,
 } from "./manipulate";
 
 type P = { x: number; y: number };
@@ -226,6 +229,15 @@ function landed(out: string, id: string, type: string): P[] {
   return BOX_OF[type](n).map((c) => apply(fromMatrix(worldOf(n)), c));
 }
 
+/** The node's box (client) with a preview set the way `setPreviewTransform` stores it. */
+function previewed(n: SceneNode, type: string, pv: Affine): P[] {
+  const [a, b, c, d, e, f] = toDOMMatrix(pv);
+  n.previewTransform = [a, c, e, b, d, f, 0, 0, 1];
+  const out = BOX_OF[type](n).map((p) => apply(fromMatrix(worldOf(n)), p));
+  n.previewTransform = null;
+  return out;
+}
+
 const expectNear = (a: P[], b: P[]) =>
   a.forEach((p, i) => {
     expect(p.x).toBeCloseTo(b[i].x, 1);
@@ -266,6 +278,7 @@ describe("drag gestures", () => {
         const res = resizeElement(src, `#${id}`, type, frameOf(n, m.box), r);
         if (!res.ok) throw new Error(res.error);
         expectNear(landed(res.source, id, type), r.ghost);
+        expectNear(previewed(n, type, r.preview), r.ghost);
       });
 
   for (const [src, id, type] of [
@@ -311,7 +324,16 @@ describe("drag gestures", () => {
         const res = rotateElement(src, `#${id}`, type, frame, r.target);
         if (!res.ok) throw new Error(res.error);
         expectNear(landed(res.source, id, type), r.ghost);
+        expectNear(previewed(n, type, r.preview), r.ghost);
       });
+});
+
+test("toDOMMatrix swaps the shear terms into DOMMatrix order", () => {
+  const r = rotation(90, { x: 0, y: 0 });
+  const [a, b, c, d] = toDOMMatrix(r);
+  // DOMMatrix: x' = a·x + c·y, y' = b·x + d·y; a 90° turn takes (1, 0) to (0, 1).
+  expect([a, b].map((v) => Math.round(v))).toEqual([0, 1]);
+  expect([c, d].map((v) => Math.round(v))).toEqual([-1, 0]);
 });
 
 test("resizeFactors: edge handles scale one axis about the centre; Shift and clamps", () => {

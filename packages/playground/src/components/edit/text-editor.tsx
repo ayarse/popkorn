@@ -238,7 +238,11 @@ export function TextEditor({
         quad && box && quadMatrix(quad, shownW, shownH, box.left, box.top);
       if (!m) return;
       field.style.transform = `matrix(${m.join(",")}) translate(${ox}px, ${oy}px)`;
+      if (field.style.visibility === "visible") return;
       field.style.visibility = "visible";
+      // A hidden field can't take focus, so it is focused once placed.
+      field.focus({ preventScroll: true });
+      field.select();
     };
 
     const stop = (e: Event) => e.stopPropagation();
@@ -265,8 +269,6 @@ export function TextEditor({
     };
 
     layout();
-    field.focus({ preventScroll: true });
-    field.select();
     frame = requestAnimationFrame(tick);
     field.addEventListener("keydown", onKey);
     field.addEventListener("keyup", stop);
