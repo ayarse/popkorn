@@ -29,7 +29,6 @@ import { autoKeyEdit } from "@/lib/timeline-edits";
 import { maybeStartTour } from "@/lib/tour";
 import { cn } from "@/lib/utils";
 
-const COPILOT_OPEN_KEY = "popkorn:copilot-open";
 const SOURCE_COLLAPSED_KEY = "popkorn:source-collapsed";
 const MODE_KEY = "popkorn:mode";
 const AUTO_KEY_KEY = "popkorn:auto-key";
@@ -69,7 +68,8 @@ function App({
     onImportClose?.(imported);
   };
   const [showShare, setShowShare] = useState(false);
-  const [copilotOpen, setCopilotOpenState] = useState(false);
+  // The mobile drawer; on desktop the panel is always shown.
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [player, setPlayer] = useState<PopkornPlayer | null>(null);
 
   // Clear selection when loading a different scene.
@@ -213,22 +213,12 @@ function App({
     } catch {}
   };
 
-  // Copilot opens by default on desktop; explicit open/close choices for
-  // Copilot and source are remembered.
-  const setCopilotOpen = (open: boolean) => {
-    setCopilotOpenState(open);
-    try {
-      localStorage.setItem(COPILOT_OPEN_KEY, open ? "1" : "0");
-    } catch {}
-  };
   useEffect(() => {
     if (window.matchMedia("(max-width: 639px)").matches) return;
-    let storedCopilot: string | null = null;
     let storedSource: string | null = null;
     let savedMode: string | null = null;
     try {
       setAutoKeyState(localStorage.getItem(AUTO_KEY_KEY) === "1");
-      storedCopilot = localStorage.getItem(COPILOT_OPEN_KEY);
       storedSource = localStorage.getItem(SOURCE_COLLAPSED_KEY);
       savedMode = localStorage.getItem(MODE_KEY);
     } catch {}
@@ -236,7 +226,6 @@ function App({
       setStoredMode("edit");
       setPanelTab("inspector");
     }
-    setCopilotOpenState(storedCopilot !== null ? storedCopilot === "1" : true);
     setSourceCollapsedState(
       storedSource !== null ? storedSource === "1" : true,
     );
@@ -334,24 +323,18 @@ function App({
               lottieCompat={lottieCompat}
               selectedSelector={selectedSelector}
               onClearSelection={() => setSelection(null)}
-              copilotOpen={editing ? panelTab === "copilot" : copilotOpen}
-              onToggleCopilot={() =>
-                editing
-                  ? setPanelTab(
-                      panelTab === "copilot" ? "inspector" : "copilot",
-                    )
-                  : setCopilotOpen(!copilotOpen)
-              }
+              copilotOpen={copilotOpen}
+              onToggleCopilot={() => setCopilotOpen(!copilotOpen)}
             />
           </div>
 
           {/* Agent panel — sidebar on desktop, fullscreen drawer on mobile.
               Always mounted: it owns the agent's live connection. */}
           <AgentPanel
-            open={editing ? panelTab === "copilot" : copilotOpen}
-            onClose={() =>
-              editing ? setPanelTab("inspector") : setCopilotOpen(false)
+            open={
+              editing ? panelTab === "copilot" : isMobile ? copilotOpen : true
             }
+            onClose={() => setCopilotOpen(false)}
             tabs={
               editing && <PanelTabs value={panelTab} onChange={setPanelTab} />
             }

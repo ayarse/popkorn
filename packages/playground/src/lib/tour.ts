@@ -40,8 +40,8 @@ export async function startTour() {
             title: "Copilot",
             description:
               "Connect your AI agent to describe a new animation or ask for edits to one you imported.",
-            side: "bottom",
-            align: "end",
+            side: "left",
+            align: "start",
           },
         },
         {

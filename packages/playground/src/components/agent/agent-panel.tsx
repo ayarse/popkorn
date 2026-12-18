@@ -96,6 +96,7 @@ function AgentPanel({
 
   return (
     <div
+      data-tour={fullscreen ? undefined : "copilot"}
       className={
         fullscreen
           ? "fixed inset-0 z-50 flex flex-col bg-popover/95 text-popover-foreground backdrop-blur-sm animate-in fade-in-0"
@@ -131,7 +132,9 @@ function AgentPanel({
               onClick={() => setSetupOpen((v) => !v)}
             />
           )}
-          <HeaderIconButton icon={X} label="Close panel" onClick={onClose} />
+          {fullscreen && (
+            <HeaderIconButton icon={X} label="Close panel" onClick={onClose} />
+          )}
         </div>
 
         <div

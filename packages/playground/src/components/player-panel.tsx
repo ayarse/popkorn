@@ -39,6 +39,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import type { CommunityScene } from "@/hooks/use-scene";
 import type { ExportTarget } from "@/lib/export-target";
@@ -106,6 +107,7 @@ export function PlayerPanel({
   // Right-click context menu over the player area ({x,y} | null).
   const [bgMenu, setBgMenu] = useState<{ x: number; y: number } | null>(null);
   const eventBadge = useEventBadge(player);
+  const isMobile = useIsMobile();
   const { exporting, prompt, closePrompt, runExport, cancelExport } =
     useExport(source);
 
@@ -232,18 +234,22 @@ export function PlayerPanel({
           />
           <div className="mx-1 h-5 w-px bg-border" />
           <BgPicker bgIndex={bgIndex} onSelect={setBgIndex} />
-          <div className="mx-1 h-5 w-px bg-border" />
-          <Button
-            data-tour="copilot"
-            variant="outline"
-            aria-pressed={copilotOpen}
-            size="sm"
-            className="h-7 gap-1.5 px-2 text-xs"
-            onClick={onToggleCopilot}
-          >
-            <Sparkles className="size-3.5" />
-            <span className="hidden @3xl:inline">Copilot</span>
-          </Button>
+          {/* Mobile only: the panel is a drawer there; on desktop it is always shown. */}
+          {isMobile && (
+            <>
+              <div className="mx-1 h-5 w-px bg-border" />
+              <Button
+                data-tour="copilot"
+                variant="outline"
+                aria-pressed={copilotOpen}
+                size="sm"
+                className="h-7 gap-1.5 px-2 text-xs"
+                onClick={onToggleCopilot}
+              >
+                <Sparkles className="size-3.5" />
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
