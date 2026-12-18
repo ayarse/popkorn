@@ -634,7 +634,7 @@ export function parseTransformList(value: string): TFn[] | null {
   return fns;
 }
 
-type Channel = "tx" | "ty" | "rotate" | "sx" | "sy";
+export type Channel = "tx" | "ty" | "rotate" | "sx" | "sy";
 
 // The engine reads transform args as raw numbers, so only these units mean what they say.
 const FN_UNITS: Record<string, string[]> = {
@@ -706,6 +706,21 @@ function channelValue(fns: TFn[], ch: Channel): number {
   const a = argFor(fns[i], ch)!;
   if (a === -1) return 0;
   return plainNumber(fns[i].args[a === -2 ? 0 : a])!.n;
+}
+
+/** The translate/rotate/scale channels of a plain transform list; null when it can't be read as numbers. */
+export function transformChannels(
+  value: string,
+): Record<Channel, number> | null {
+  const fns = parseTransformList(value);
+  if (!fns || fns.some((f) => f.name === "matrix")) return null;
+  return {
+    tx: channelValue(fns, "tx"),
+    ty: channelValue(fns, "ty"),
+    rotate: channelValue(fns, "rotate"),
+    sx: channelValue(fns, "sx"),
+    sy: channelValue(fns, "sy"),
+  };
 }
 
 const UNIT: Record<string, string> = { t: "px", r: "deg", s: "" };

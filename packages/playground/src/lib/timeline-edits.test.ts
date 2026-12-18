@@ -682,3 +682,13 @@ test("auto-key snaps to the millisecond and the inspector reads the stop at the 
   expect(at(1200.2)).toBe("0.5");
   expect(at(600)).toBe("1");
 });
+
+test("a keyed property between stops reads the live value", () => {
+  const src = `#a { type: rect; x: 0px; animation: m 2s linear; }
+@keyframes m { 0% { x: 0px; } 100% { x: 100px; } }`;
+  const at = (t: number) =>
+    declarationsAt(src, "#a", t, () => "50px")?.find((d) => d.property === "x")
+      ?.value;
+  expect(at(1000)).toBe("50px");
+  expect(at(2000)).toBe("100px");
+});

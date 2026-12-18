@@ -1465,12 +1465,16 @@ export function autoKeyEdit(
   return { ok: true, source: src };
 }
 
-/** `selector`'s declarations as edited at `timeMs`: a property with a stop exactly there reads that stop. */
-// NOTE: between stops, in `:state()` rules and for properties with no static declaration the static value shows; sampling the interpolated value is the upgrade.
+/** A property's value at the playhead as source text, given its static value; null when it can't be read. */
+export type Pose = (property: string, staticValue: string) => string | null;
+
+/** `selector`'s declarations as edited at `timeMs`: a keyed property reads its stop there, else `live`. */
+// NOTE: `:state()` rules and properties with no static declaration show the static value.
 export function declarationsAt(
   source: string,
   selector: string,
   timeMs: number,
+  live?: Pose,
 ): { property: string; value: string }[] | null {
   const decls = getDeclarations(source, selector);
   const cur = parseCurrent(source);
@@ -1483,7 +1487,9 @@ export function declarationsAt(
     const at = offsetAtTime(timing, Math.round(timeMs));
     const k =
       "error" in at ? null : readKeyframe(source, anim, d.property, at.offset);
-    return k && k.property === d.property ? { ...d, value: k.value } : d;
+    const value =
+      k && k.property === d.property ? k.value : live?.(d.property, d.value);
+    return value ? { ...d, value } : d;
   });
 }
 

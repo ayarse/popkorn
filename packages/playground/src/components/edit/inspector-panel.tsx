@@ -38,6 +38,7 @@ import {
   TextField,
 } from "@/components/edit/fields";
 import { type LayerAction, runLayerAction } from "@/components/edit/layer-ops";
+import { livePose } from "@/components/edit/live-values";
 import {
   ancestorKeys,
   countBySelector,
@@ -194,8 +195,13 @@ function RuleInspector({
     () =>
       keyTime === null
         ? getDeclarations(source, selector)
-        : declarationsAt(source, selector, keyTime),
-    [source, selector, keyTime],
+        : declarationsAt(
+            source,
+            selector,
+            keyTime,
+            node ? livePose(node as SceneNode) : undefined,
+          ),
+    [source, selector, keyTime, node],
   );
   const hasRule = ruleDecls !== null;
   const decls: Decl[] = ruleDecls ?? [];
