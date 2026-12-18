@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Code2,
   Crosshair,
+  MousePointer2,
   Sparkles,
   X,
 } from "lucide-react";
@@ -213,10 +214,15 @@ export function PlayerPanel({
             data-tour="mode"
             className="hidden gap-0.5 sm:flex"
           >
-            <ToggleGroupItem value="prompt" className="h-7 py-0 text-xs">
+            <ToggleGroupItem
+              value="prompt"
+              className="h-7 gap-1.5 py-0 text-xs"
+            >
+              <Sparkles className="size-3.5" />
               Prompt
             </ToggleGroupItem>
-            <ToggleGroupItem value="edit" className="h-7 py-0 text-xs">
+            <ToggleGroupItem value="edit" className="h-7 gap-1.5 py-0 text-xs">
+              <MousePointer2 className="size-3.5" />
               Edit
             </ToggleGroupItem>
           </ToggleGroup>
