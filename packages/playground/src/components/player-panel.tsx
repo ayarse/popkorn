@@ -69,6 +69,7 @@ export function PlayerPanel({
   copilotOpen,
   onToggleCopilot,
   onEdit,
+  autoKey,
 }: {
   /** Latest editor text (save, export, byline). */
   source: string;
@@ -98,6 +99,7 @@ export function PlayerPanel({
   onToggleCopilot: () => void;
   /** Applies canvas edits (move/resize/rotate); without it edit mode only selects. */
   onEdit?: OnEdit;
+  autoKey?: boolean;
 }) {
   const [bgIndex, setBgIndex] = useState(3); // Graphite
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -340,6 +342,7 @@ export function PlayerPanel({
             source={source}
             sceneRoot={sceneRoot}
             onEdit={onEdit}
+            autoKey={autoKey}
           />
         )}
         {/* Event badge — flashes the latest player DOM event (click / machine).

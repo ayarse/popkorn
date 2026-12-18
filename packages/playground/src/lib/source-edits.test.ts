@@ -376,7 +376,7 @@ test("move: an animated element inside a sole-child wrapper moves the wrapper", 
   );
 });
 
-test("move: an animated element without a wrapper offers wrapInGroup", () => {
+test("move: an animated element without a wrapper gets one", () => {
   const src = `${SPIN}#s {
   type: rect;
   width: 10px;
@@ -391,7 +391,8 @@ test("move: an animated element without a wrapper offers wrapInGroup", () => {
     reason: "its transform is animated by @keyframes",
     refusal: null,
   });
-  expect(moveElement(src, "#s", "rect", 1, 1).ok).toBe(false);
+  const moved = ok(moveElement(src, "#s", "rect", 1, 2));
+  expect(moved).toContain("#s-wrap {\n  transform: translate(1px, 2px);");
   const wrapped = wrapInGroup(src, "#s");
   const out = ok(wrapped);
   expect(out).toContain(
@@ -422,7 +423,7 @@ test("moveElements: one valid source for the whole set, refused ones skipped", (
   transform: translate(10px, 10px);
   > #s { type: rect; width: 10px; height: 10px; animation: spin 1s linear infinite; }
 }
-#n { type: rect; width: 5px; height: 5px; animation: spin 1s linear infinite; }
+#n { type: rect; width: 5px; height: 5px; translate: 1px 2px; }
 .dot { type: circle; cx: 1; cy: 1; r: 2; }`;
   const r = moveElements(src, [
     { selector: "#a", type: "rect", dx: 5, dy: -1 },

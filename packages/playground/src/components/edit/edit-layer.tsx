@@ -41,6 +41,7 @@ import {
   runLayerAction,
   runSetAction,
 } from "@/components/edit/layer-ops";
+import { livePose } from "@/components/edit/live-values";
 import {
   type Affine,
   affineFrom3,
@@ -109,7 +110,6 @@ import {
   rotationPivot,
   type SourceEditResult,
   uniqueId,
-  wrapInGroup,
 } from "@/lib/source-edits";
 
 type Tool = "select" | "hand" | "rect" | "ellipse" | "line" | "pen" | "text";
@@ -322,8 +322,23 @@ const parentKey = (key: string) => {
 
 const multiOf = (l: { selected: Selection[] }) => l.selected.length > 1;
 
+/** The selected node's animated values, when the edit will be keyed at the playhead. */
+const poseOf = (l: {
+  keyed: boolean;
+  sceneRoot: SceneNode | null | undefined;
+  selKey: string | null;
+}) => {
+  const n =
+    l.keyed && l.sceneRoot && l.selKey && nodeAtKey(l.sceneRoot, l.selKey);
+  return n ? livePose(n as SceneNode) : undefined;
+};
+
 const writable = (h: Handling | undefined) =>
-  !!h && (h.how === "geometry" || h.how === "transform" || h.how === "wrapper");
+  !!h &&
+  (h.how === "geometry" ||
+    h.how === "transform" ||
+    h.how === "wrapper" ||
+    (h.how === "wrap" && !h.refusal));
 
 /** Inside a convex quad (either winding). */
 function inQuad(q: Pt[], p: Pt): boolean {
@@ -351,6 +366,7 @@ export function EditLayer({
   source,
   sceneRoot,
   onEdit,
+  autoKey = false,
 }: {
   player: PopkornPlayer | null;
   /** The canvas area: receives pointer input, holds the overlay. */
@@ -367,6 +383,8 @@ export function EditLayer({
   sceneRoot: SceneNode | null;
   /** Applies a canvas edit; without it the handles are hidden. */
   onEdit?: OnEdit;
+  /** Edits of a single selection become keyframes at the playhead. */
+  autoKey?: boolean;
 }) {
   const [tool, setTool] = useState<Tool>("select");
   const [dragging, setDragging] = useState<DragKind | null>(null);
@@ -398,9 +416,11 @@ export function EditLayer({
       : null;
   const type = node?.shapeData.type ?? "group";
   const base = selection?.selector.replace(/:state\(.*$/, "") ?? "";
+  const keyed = autoKey && selected.length === 1;
   const movability = useMemo(
-    () => (onEdit && base ? describeMovability(source, base, type) : null),
-    [onEdit, source, base, type],
+    () =>
+      onEdit && base ? describeMovability(source, base, type, keyed) : null,
+    [onEdit, source, base, type, keyed],
   );
   const multi = selected.length > 1;
   const selKeys = selected
@@ -458,6 +478,7 @@ export function EditLayer({
     type,
     sceneRoot,
     movability,
+    keyed,
     onEdit,
     drag: null as Drag | null,
     create: null as {
@@ -509,6 +530,7 @@ export function EditLayer({
     type,
     sceneRoot,
     movability,
+    keyed,
     onEdit,
     selection,
     selected,
@@ -682,7 +704,14 @@ export function EditLayer({
             if (!multiOf(l)) {
               if (firstError) return firstError;
               const it = items[0];
-              const moved = moveElement(s0, it.selector, it.type, it.dx, it.dy);
+              const moved = moveElement(
+                s0,
+                it.selector,
+                it.type,
+                it.dx,
+                it.dy,
+                d.copy ? undefined : poseOf(l),
+              );
               return moved.ok && d.copy ? { ...moved, select } : moved;
             }
             if (!items.length)
@@ -995,7 +1024,7 @@ export function EditLayer({
     const [one] = n.items;
     const r: ReturnType<typeof moveElements> =
       n.items.length === 1 && !n.skipped.length
-        ? moveElement(l.source, one.base, one.type, one.dx, one.dy)
+        ? moveElement(l.source, one.base, one.type, one.dx, one.dy, poseOf(l))
         : moveElements(
             l.source,
             n.items.map((i) => ({ ...i, selector: i.base })),
@@ -2307,23 +2336,6 @@ export function EditLayer({
           className="absolute top-14 left-1/2 z-20 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-md border border-amber-500/30 bg-popover/95 px-2.5 py-1.5 text-[11px] text-amber-500 shadow-md backdrop-blur-md"
         >
           <span className="truncate">{notice}</span>
-          {!dragging &&
-            movability?.move.how === "wrap" &&
-            !movability.move.refusal && (
-              <button
-                type="button"
-                onClick={() =>
-                  write(
-                    wrapInGroup(live.current.source, base),
-                    "structure",
-                    null,
-                  )
-                }
-                className="shrink-0 rounded border border-amber-500/40 px-1.5 py-0.5 text-foreground hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Wrap in group
-              </button>
-            )}
         </div>
       )}
     </>
@@ -2362,12 +2374,8 @@ function noticeFor(
   if (dragging && sharedCount > 0)
     return `Editing ${base}, used by ${sharedCount} element${sharedCount === 1 ? "" : "s"}`;
   if (!move || dragging) return null;
-  if (move.how === "wrapper")
-    return `Moving ${base} moves its wrapper ${move.selector}: ${base}'s transform is animated`;
-  if (move.how === "wrap")
-    return move.refusal
-      ? `Can't move ${base}: ${move.reason}, and it can't be wrapped: ${move.refusal}`
-      : `Can't move ${base}: ${move.reason}.`;
+  if (move.how === "wrap" && move.refusal)
+    return `Can't move ${base}: ${move.reason}, and it can't be wrapped: ${move.refusal}`;
   if (move.how === "disabled") return `Can't move ${base}: ${move.reason}`;
   return null;
 }

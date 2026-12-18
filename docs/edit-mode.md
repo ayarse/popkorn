@@ -64,7 +64,7 @@ shape itself.
 Several selected elements share one box. Drag inside it or use the arrow keys
 to move them all; Shift, Alt and snapping work as they do for one element, and
 the whole move is one undo step. An element that can't be moved (for example,
-one whose transform is animated and has no wrapper group) stays put, and a
+one that follows a motion path) stays put, and a
 message names it. Delete removes them all, and Cmd/Ctrl+G groups them when
 they are next to each other under the same parent. Clicking one of the
 selected elements without dragging selects just that one.
@@ -102,8 +102,8 @@ source, or an element whose siblings use `sibling-index()`, and says why.
 Popkorn writes each change where the element is placed in the source: its
 geometry (`x`, `cx`, ...) or its `transform`. When an element's transform is
 animated, a drag can't write a static position into the animated channel, so
-Edit mode moves its wrapper group instead and says so in a notice over the
-canvas. If there is no wrapper yet, the notice offers **Wrap in group**. An
+Edit mode moves its wrapper group instead. If there is no wrapper yet, the
+first drag adds one around the element. An
 element that follows a motion path (`offset-path`) can't be dragged; change its
 `offset-distance` instead.
 
@@ -290,7 +290,9 @@ Edit mode covers the everyday tweaks. Some things are still to come:
   their properties can't be edited at once. Select one to do that.
 - **No ungroup.** Group wraps an element in a new group; undo it, or ask your
   agent, to take one apart.
-- **Auto-key keys the selected element's own rule.** If a drag moves a wrapper
-  group (because the element's transform is animated), that move stays a static
-  edit. So does any edit with several elements selected.
+- **Auto-key keys the selected element's own rule.** A move adds a keyframe at
+  the playhead, also when the position is already animated. Two cases stay
+  static edits: a move of an element whose animation is shared with other
+  elements (its wrapper group moves instead), and any edit with several
+  elements selected.
 - **Desktop only.**

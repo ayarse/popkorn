@@ -318,6 +318,7 @@ function App({
               }}
               onSelectMany={setSelected}
               onEdit={editSource}
+              autoKey={editing && autoKey}
               exportTarget={scene.exportTarget}
               onExportTargetChange={scene.setExportTarget}
               lottieCompat={lottieCompat}

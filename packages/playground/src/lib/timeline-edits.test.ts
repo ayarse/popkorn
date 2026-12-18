@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { moveElement } from "./source-edits";
 import {
   addAnimation,
   addKeyframe,
+  autoKeyEdit,
   declarationsAt,
   deleteKeyframe,
   findAnimationFor,
@@ -691,4 +693,55 @@ test("a keyed property between stops reads the live value", () => {
       ?.value;
   expect(at(1000)).toBe("50px");
   expect(at(2000)).toBe("100px");
+});
+
+test("auto-key: moves at two times key the same rule, no wrapper and no mixed channels", () => {
+  const at = (
+    src: string,
+    sel: string,
+    type: string,
+    d: [number, number],
+    timeMs: number,
+    live: Record<string, string>,
+  ) => {
+    const m = moveElement(src, sel, type, d[0], d[1], (p) => live[p] ?? null);
+    if (!m.ok) throw new Error(m.error);
+    const r = autoKeyEdit(src, m.source, sel, { timeMs, lengthMs: 5000 });
+    if (!r?.ok) throw new Error("not keyed");
+    return r.source;
+  };
+  const head = ":root { width: 800px; height: 600px; duration: 5s; }\n";
+  let a = `${head}#p { type: path; d: 'M0 0 L10 10'; transform: translate(100px, 100px) scale(2); }`;
+  a = at(a, "#p", "path", [50, 0], 1000, {});
+  a = at(a, "#p", "path", [0, 80], 3000, {
+    transform: "translate(150px, 100px) scale(2)",
+  });
+  expect(a).not.toContain("-wrap");
+  expect(a).toMatch(
+    /20% \{ transform: translate\(150px, 100px\) scale\(2\); \}/,
+  );
+  expect(a).toMatch(
+    /60%[^{]*\{ transform: translate\(150px, 180px\) scale\(2\); \}/,
+  );
+  expect(a).toContain(
+    "#p { type: path; d: 'M0 0 L10 10'; transform: translate(100px, 100px) scale(2);",
+  );
+
+  let b = `${head}#r { type: rect; x: 10px; y: 10px; width: 5px; height: 5px; }`;
+  b = at(b, "#r", "rect", [50, 0], 1000, {});
+  b = at(b, "#r", "rect", [0, 80], 3000, { x: "60px" });
+  expect(b).not.toContain("transform");
+  expect(b).toMatch(/60%[^{]*\{ y: 90px; \}/);
+
+  // Keyframes another rule plays are left alone: the move goes to a wrapper.
+  const c = `${head}@keyframes spin { to { transform: rotate(360deg); } }
+#s { type: rect; width: 5px; height: 5px; animation: spin 5s linear infinite; }
+#t { type: rect; width: 5px; height: 5px; animation: spin 5s linear infinite; }`;
+  const m = moveElement(c, "#s", "rect", 5, 0, () => "rotate(72deg)");
+  expect(m.ok && m.source).toContain(
+    "#s-wrap {\n  transform: translate(5px, 0px);",
+  );
+  expect(m.ok && m.source).toContain(
+    "@keyframes spin { to { transform: rotate(360deg); } }",
+  );
 });

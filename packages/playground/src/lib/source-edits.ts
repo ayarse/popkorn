@@ -819,6 +819,7 @@ interface Analysis {
   /** Why the rule's own transform can't be written, or null. */
   tfBlock: string | null;
   tfAnimated: boolean;
+  shared: Set<string>;
   fns: TFn[] | null;
   tfValue: string;
 }
@@ -866,10 +867,22 @@ function analyze(source: string, selector: string): Analysis | string {
     if (d.property === "animation" || d.property === "animation-name")
       for (const t of valueText(source, d).split(/[\s,]+/)) names.add(t);
   const animated = new Set<string>();
+  // Animated by @keyframes that another rule plays too.
+  const shared = new Set<string>();
   for (const k of loc.keyframes)
-    if (names.has(k.name))
+    if (names.has(k.name)) {
+      const uses = source.match(
+        new RegExp(
+          `animation(?:-name)?:[^;]*[\\s,:]${escapeRe(k.name)}(?![\\w-])`,
+          "g",
+        ),
+      );
       for (const blk of k.blocks)
-        for (const d of blk.declarations) animated.add(d.property);
+        for (const d of blk.declarations) {
+          animated.add(d.property);
+          if ((uses?.length ?? 0) > 1) shared.add(d.property);
+        }
+    }
 
   const tfDecls = decls.filter((d) => d.property === "transform");
   const tfValue = tfDecls.length ? valueText(source, tfDecls[0]) : "";
@@ -898,6 +911,7 @@ function analyze(source: string, selector: string): Analysis | string {
     last,
     has,
     animated,
+    shared,
     tfBlock,
     tfAnimated,
     fns,
@@ -950,11 +964,16 @@ function wrapRefusal(source: string, a: Analysis): string | null {
   return null;
 }
 
+/** A property's value at the playhead as source text, given its static value. */
+type LiveValue = (property: string, staticValue: string) => string | null;
+
 /** How move, scale and rotate write for an element (selector of its rule, its shape type). */
+// `keyed`: the write becomes a keyframe at the playhead, so an animated position is written in place.
 export function describeMovability(
   source: string,
   selector: string,
   type: string,
+  keyed = false,
 ): Movability | null {
   const a = analyze(source, selector);
   if (typeof a === "string") return null;
@@ -976,7 +995,14 @@ export function describeMovability(
   };
 
   let move: Handling;
-  if (a.tfAnimated) {
+  if (
+    keyed &&
+    a.tfBlock === ANIMATED_TRANSFORM &&
+    a.fns?.every(unitsOk) &&
+    !TRANSFORM_PROPS.some((p) => a.shared.has(p))
+  )
+    move = { how: "transform" };
+  else if (a.tfAnimated) {
     const p = a.parent;
     const pa = p && analyze(source, ruleSelText(p));
     const wrapper =
@@ -1001,7 +1027,8 @@ export function describeMovability(
     const bad = plainProp(px) ?? plainProp(py);
     move = bad
       ? { how: "disabled", reason: bad }
-      : a.animated.has(px) || a.animated.has(py)
+      : (a.animated.has(px) || a.animated.has(py)) &&
+          !(keyed && !a.shared.has(px) && !a.shared.has(py))
         ? { how: "transform" }
         : { how: "geometry" };
   } else move = { how: "transform" };
@@ -1060,14 +1087,16 @@ export function describeMovability(
 }
 
 /** Move by (dx, dy), in the parent space of the rule that is written (the wrapper's for `wrapper`). */
+// `live`: the edit will be keyed at the playhead, so it starts from the animated values there.
 export function moveElement(
   source: string,
   selector: string,
   type: string,
   dx: number,
   dy: number,
+  live?: LiveValue,
 ): SourceEditResult {
-  const mv = describeMovability(source, selector, type);
+  const mv = describeMovability(source, selector, type, !!live);
   if (!mv) return fail(`no rule matches selector '${selector}'`);
   const h = mv.move;
   const base = parseSelectorArg(selector).base;
@@ -1075,7 +1104,10 @@ export function moveElement(
     const a = analyze(source, base) as Analysis;
     const [px, py] = POS[type];
     const unit = geometryUnit(a, POS[type]);
-    const cur = (p: string) => plainNumber(a.last(p) ?? "0")!;
+    const cur = (p: string) => {
+      const v = a.last(p) ?? "0";
+      return plainNumber((a.animated.has(p) && live?.(p, v)) || v)!;
+    };
     const cx = cur(px);
     const cy = cur(py);
     return setDeclarations(source, base, {
@@ -1087,13 +1119,22 @@ export function moveElement(
     const target = h.how === "wrapper" ? h.selector : base;
     const a = analyze(source, target);
     if (typeof a === "string") return fail(a);
-    const fns = a.fns ?? [];
-    const value = setTransformChannels(a.tfValue, {
+    const from = (a.tfAnimated && live?.("transform", a.tfValue)) || a.tfValue;
+    const fns = parseTransformList(from) ?? [];
+    const value = setTransformChannels(from, {
       tx: channelValue(fns, "tx") + dx,
       ty: channelValue(fns, "ty") + dy,
     });
     if (value === null) return fail("transform could not be edited");
     return setDeclarations(source, target, { transform: value });
+  }
+  // An animated transform can't hold a static position, so a wrapper group is made to carry it.
+  if (h.how === "wrap" && !h.refusal) {
+    const w = wrapInGroup(source, base);
+    if (!w.ok) return w;
+    if (describeMovability(w.source, selector, type)?.move.how !== "wrapper")
+      return fail(h.reason);
+    return moveElement(w.source, selector, type, dx, dy);
   }
   return fail(h.reason);
 }
