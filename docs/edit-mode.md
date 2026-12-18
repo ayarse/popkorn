@@ -36,6 +36,39 @@ inspector header shows
 its parent groups as a breadcrumb; click one to select that group instead.
 Click empty canvas or press **Escape** to clear the selection.
 
+A click selects the top-level element under the pointer. If the shape you
+click sits inside a group, the click selects the whole group. To reach inside:
+
+- **Double-click** goes one level deeper, to the part of the selected group
+  under the pointer. Double-click again to keep going.
+- Once you are inside a group, a click selects other elements at that same
+  level. A click outside the group goes back to the top level.
+- **Cmd/Ctrl-click** selects the innermost shape under the pointer directly.
+- The hover outline shows what a click would select.
+
+In a scene without groups, every shape is top level, so a click selects the
+shape itself.
+
+### Selecting several elements
+
+- **Shift-click** adds an element to the selection, or removes it if it's
+  already selected.
+- **Drag a box** from empty canvas to select every element the box touches. It
+  doesn't have to cover them fully. Hold Cmd/Ctrl as you start the drag to box
+  innermost shapes instead, or to start the box on top of an element. Hold
+  Shift to add the boxed elements to the selection (a boxed element that was
+  already selected is removed).
+- In the timeline and in the inspector's list, Shift-click or Cmd/Ctrl-click a
+  row to add or remove it.
+
+Several selected elements share one box. Drag inside it or use the arrow keys
+to move them all; Shift, Alt and snapping work as they do for one element, and
+the whole move is one undo step. An element that can't be moved (for example,
+one whose transform is animated and has no wrapper group) stays put, and a
+message names it. Delete removes them all, and Cmd/Ctrl+G groups them when
+they are next to each other under the same parent. Clicking one of the
+selected elements without dragging selects just that one.
+
 A selected element gets a box with handles:
 
 - **Move:** drag inside the box, or nudge with the arrow keys (1 unit, or 10
@@ -111,8 +144,10 @@ works whenever you're not typing in a field.
 
 ### Editing paths and text in place
 
-Double-click a path to edit its points on the canvas, or a text element to
-type its content where it sits. While an element is open, its resize and
+With the Select tool, double-click a selected path to edit its points on the
+canvas, or a selected text element to type its content where it sits. In a
+scene without groups one double-click does it; inside a group, the first
+double-click selects the shape and the next one opens it. While an element is open, its resize and
 rotate handles are hidden and pan and zoom still work. Selecting something
 else, switching to an unrelated tool or pressing Escape closes it.
 
@@ -127,6 +162,9 @@ the ones that apply to its shape type.
 - **Header:** the selector, its type, and layer actions: rename (for `#id`
   rules), bring to front, bring forward, send backward, send to back, group, and
   delete.
+- **Several selected:** the inspector shows how many, lists them (click one to
+  select only it), and offers group, duplicate and delete for all of them.
+  Reordering and property fields work on one element at a time.
 - **Text** (text elements): content, font, size, line height, weight, style,
   alignment and case.
 - **Layout:** the shape's geometry, rotation, the raw `transform` and
@@ -171,7 +209,8 @@ one.
 
 The timeline at the bottom works in both modes. In Edit mode it lists every
 layer in the scene, not only animated ones, and highlights the selected
-element's row; clicking a row selects that element.
+elements' rows; clicking a row selects that element, and Shift- or
+Cmd/Ctrl-clicking adds or removes it.
 
 - Drag an animation's bar to shift it in time.
 - Drag a keyframe diamond to move it.
@@ -217,9 +256,12 @@ keep prompting.
 | Keys | Action |
 |---|---|
 | V, H, R, O, L, P, T | Select, Hand, Rectangle, Ellipse, Line, Pen, Text tool |
-| Double-click a path or text | Edit its points or content on the canvas |
+| Shift-click | Add to or remove from the selection |
+| Cmd/Ctrl-click | Select the innermost shape |
+| Drag on empty canvas | Select everything the box touches |
+| Double-click | Select one level deeper; on a selected path or text, edit it on the canvas |
 | Arrow keys (Shift: ×10) | Nudge the selection by 1 unit |
-| Delete or Backspace | Delete the selected element |
+| Delete or Backspace | Delete the selection |
 | Cmd/Ctrl + ] | Bring forward |
 | Cmd/Ctrl + [ | Send backward |
 | Cmd/Ctrl + G | Group the selection |
@@ -233,7 +275,7 @@ keep prompting.
 | Shift + 2 | Zoom to the selection |
 | Shift while dragging | Move along one axis, square or circle when drawing, keep aspect when resizing, 15° steps when rotating or drawing with the Pen, 45° steps for a Line |
 | Alt while dragging | Move a copy (hold it as the move starts), resize or draw from the centre, split a Pen handle |
-| Cmd/Ctrl while moving | Turn snapping off |
+| Cmd/Ctrl while moving | Turn snapping off (press it after the drag starts) |
 | Cmd/Ctrl + Z | Undo |
 | Shift + Cmd/Ctrl + Z, or Ctrl + Y | Redo |
 
@@ -244,10 +286,11 @@ Escape cancels.
 
 Edit mode covers the everyday tweaks. Some things are still to come:
 
-- **One element at a time.** There is no multi-select.
+- **Several selected elements can't be resized or rotated together,** and
+  their properties can't be edited at once. Select one to do that.
 - **No ungroup.** Group wraps an element in a new group; undo it, or ask your
   agent, to take one apart.
 - **Auto-key keys the selected element's own rule.** If a drag moves a wrapper
   group (because the element's transform is animated), that move stays a static
-  edit.
+  edit. So does any edit with several elements selected.
 - **Desktop only.**

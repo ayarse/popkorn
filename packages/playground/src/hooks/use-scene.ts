@@ -380,6 +380,11 @@ export function useScene() {
     redo: () => step("redo"),
     canUndo,
     canRedo,
+    /** Live check, for handlers that run before the next render. */
+    canStep: (dir: "undo" | "redo") =>
+      dir === "undo"
+        ? history.canUndo || pendingTyped.current !== null
+        : history.canRedo,
     selectExample,
     dismissImport: () => setImportResult(null),
     toggleMinify,

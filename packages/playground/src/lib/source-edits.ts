@@ -1098,6 +1098,32 @@ export function moveElement(
   return fail(h.reason);
 }
 
+/** Move several elements as one edit; a refused one is skipped, a rule already moved is not moved twice. */
+export function moveElements(
+  source: string,
+  items: { selector: string; type: string; dx: number; dy: number }[],
+): SourceEditResult & { skipped?: { selector: string; reason: string }[] } {
+  let src = source;
+  const written = new Set<string>();
+  const skipped: { selector: string; reason: string }[] = [];
+  for (const it of items) {
+    const base = parseSelectorArg(it.selector).base;
+    const h = describeMovability(src, it.selector, it.type)?.move;
+    const rule = h?.how === "wrapper" ? h.selector : base;
+    if (written.has(rule)) continue;
+    const r = moveElement(src, it.selector, it.type, it.dx, it.dy);
+    if (!r.ok) {
+      skipped.push({ selector: base, reason: r.error });
+      continue;
+    }
+    written.add(rule);
+    src = r.source;
+  }
+  if (!written.size)
+    return fail(skipped.map((s) => `${s.selector}: ${s.reason}`).join("; "));
+  return { ok: true, source: src, skipped };
+}
+
 /** The unit already used by the rule's geometry, else px. */
 function geometryUnit(a: Analysis, props: string[]): string {
   for (const p of props) {
@@ -1778,4 +1804,88 @@ export function groupRule(
   const t = structuralTarget(source, selector);
   if (typeof t === "string") return fail(t);
   return wrapInGroup(source, selector, uniqueId(source, "group"));
+}
+
+/** Wrap adjacent sibling rules in one new `group-N` at their place, keeping their order. */
+export function groupRules(
+  source: string,
+  selectors: string[],
+): SourceEditResult & { wrapper?: string } {
+  if (selectors.length === 1) return groupRule(source, selectors[0]);
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return fail(cur);
+  const placed: Placed[] = [];
+  for (const sel of selectors) {
+    const t = structuralTarget(source, sel);
+    if (typeof t === "string") return fail(`${sel}: ${t}`);
+    if (!t.placed)
+      return fail(`${sel} is inside a symbol definition (@define)`);
+    placed.push(t.placed);
+  }
+  const sibs = placed[0].siblings;
+  // Each lookup parses afresh, so siblings are compared by position, not identity.
+  if (placed.some((p) => p.siblings[0].span.start !== sibs[0].span.start))
+    return fail("they don't share a parent; group elements that are siblings");
+  const idx = [...new Set(placed.map((p) => p.siblings.indexOf(p.rule)))].sort(
+    (a, b) => a - b,
+  );
+  if (idx[idx.length - 1] - idx[0] !== idx.length - 1)
+    return fail(
+      "they aren't next to each other in paint order; group adjacent layers",
+    );
+  const rules = idx.map((i) => sibs[i]);
+  const z = rules.find((r) =>
+    r.declarations.some((d) => d.property === "z-index"),
+  );
+  if (z) return fail(`${ruleSelText(z)} sets z-index`);
+  if (usesSiblingFns(source, sibs))
+    return fail(
+      "a sibling uses sibling-index()/sibling-count(), which grouping would change",
+    );
+  for (const r of rules) {
+    const a = analyze(source, ruleSelText(r));
+    const refusal = typeof a === "string" ? a : wrapRefusal(source, a);
+    if (refusal) return fail(`${ruleSelText(r)}: ${refusal}`);
+  }
+  // The last rule is wrapped in place; the earlier ones (offsets unchanged) move in ahead of it.
+  const last = rules[rules.length - 1];
+  const g = groupRule(source, ruleSelText(last));
+  if (!g.ok || !g.wrapper) return g;
+  const out = g.source;
+  const loc = locate(out);
+  const w = typeof loc === "string" ? null : findRule(loc.rules, g.wrapper);
+  const inner = w?.children.find((c) => ruleSelText(c) === ruleSelText(last));
+  if (!inner) return fail("could not locate the new group");
+  const at = blockStart(out, inner);
+  const ownLine = out.slice(lineStartOf(out, at), at).trim() === "";
+  const sep = ownLine ? `${styleOf(out).nl}${indentAt(out, at)}` : " ";
+  const moved = rules
+    .slice(0, -1)
+    .map(
+      (r) =>
+        `> ${source.slice(r.span.start, r.span.end).replace(/\n(?=.)/g, "\n  ")}${sep}`,
+    )
+    .join("");
+  const from = blockStart(out, rules[0]);
+  const to = blockStart(out, last);
+  // Only whitespace between the moved rules: drop the whole run, else cut rule by rule so comments stay.
+  const gaps = rules
+    .slice(0, -1)
+    .map((r, i) => out.slice(r.span.end, blockStart(out, rules[i + 1])));
+  const final = applySplices(out, [
+    ...(gaps.every((g) => g.trim() === "")
+      ? [{ start: from, end: to, text: "" }]
+      : rules
+          .slice(0, -1)
+          .map((r) => cut(out, blockStart(out, r), r.span.end))),
+    { start: at, end: at, text: moved },
+  ]);
+  const r = commitStructural(source, final, cur.errs);
+  if (!r.ok) return r;
+  const loc2 = locate(final);
+  const w2 = typeof loc2 !== "string" && findRule(loc2.rules, g.wrapper);
+  const names = rules.map(ruleSelText);
+  if (!w2 || !names.every((n) => w2.children.some((c) => ruleSelText(c) === n)))
+    return fail("grouping changed the rule structure; not applied");
+  return { ...r, wrapper: g.wrapper };
 }

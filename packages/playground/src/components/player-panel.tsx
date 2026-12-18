@@ -56,7 +56,9 @@ export function PlayerPanel({
   mode,
   onModeChange,
   selection,
+  selected,
   onSelect,
+  onSelectMany,
   exportTarget,
   onExportTargetChange,
   lottieCompat,
@@ -81,7 +83,10 @@ export function PlayerPanel({
   mode: Mode;
   onModeChange: (mode: Mode) => void;
   selection: Selection | null;
+  /** The whole selection, primary last. */
+  selected: Selection[];
   onSelect: (selection: Selection | null) => void;
+  onSelectMany: (selected: Selection[]) => void;
   exportTarget: ExportTarget;
   onExportTargetChange: (target: ExportTarget) => void;
   lottieCompat: LottieCompat;
@@ -317,7 +322,9 @@ export function PlayerPanel({
             areaRef={areaRef}
             wrapperRef={wrapperRef}
             selection={selection}
+            selected={selected}
             onSelect={onSelect}
+            onSelectMany={onSelectMany}
             source={source}
             sceneRoot={sceneRoot}
             onEdit={onEdit}

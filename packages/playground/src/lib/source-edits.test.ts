@@ -6,6 +6,7 @@ import {
   duplicateRule,
   getDeclarations,
   groupRule,
+  groupRules,
   renameRule,
   reorderRule,
   setDeclaration,
@@ -247,6 +248,7 @@ import {
   type Box,
   describeMovability,
   moveElement,
+  moveElements,
   type Pt,
   resizeElement,
   rotateElement,
@@ -412,6 +414,35 @@ test("wrapInGroup refuses class rules and sibling-index formulas", () => {
     how: "wrap",
     refusal: "it uses sibling-index(), which wrapping would change",
   });
+});
+
+test("moveElements: one valid source for the whole set, refused ones skipped", () => {
+  const src = `${SPIN}#a { type: rect; x: 1px; y: 2px; width: 4px; height: 4px; }
+#w {
+  transform: translate(10px, 10px);
+  > #s { type: rect; width: 10px; height: 10px; animation: spin 1s linear infinite; }
+}
+#n { type: rect; width: 5px; height: 5px; animation: spin 1s linear infinite; }
+.dot { type: circle; cx: 1; cy: 1; r: 2; }`;
+  const r = moveElements(src, [
+    { selector: "#a", type: "rect", dx: 5, dy: -1 },
+    { selector: "#s", type: "rect", dx: 5, dy: -1 },
+    { selector: "#n", type: "rect", dx: 5, dy: -1 },
+    { selector: ".dot", type: "circle", dx: 5, dy: -1 },
+    { selector: ".dot", type: "circle", dx: 5, dy: -1 },
+  ]);
+  const out = ok(r);
+  expect(out).toContain("#a { type: rect; x: 6px; y: 1px;");
+  expect(out).toContain("transform: translate(15px, 9px);");
+  expect(out).toContain(".dot { type: circle; cx: 6; cy: 0; r: 2; }");
+  expect(r.ok && r.skipped?.map((x) => x.selector)).toEqual(["#n"]);
+  expect(() => parseScene(out)).not.toThrow();
+  expect(
+    ok(moveElements(src, [{ selector: "#a", type: "rect", dx: 5, dy: -1 }])),
+  ).toBe(ok(moveElement(src, "#a", "rect", 5, -1)));
+  expect(
+    moveElements(src, [{ selector: "#n", type: "rect", dx: 1, dy: 1 }]).ok,
+  ).toBe(false);
 });
 
 test("move: a shared class rule is movable (moves every element it draws)", () => {
@@ -779,6 +810,42 @@ test("groupRule wraps in a fresh group-N", () => {
     "#group-2 {\n  transform: translate(0px, 0px);\n\n  > #a { type: rect; }\n}",
   );
   expect(bad(groupRule(".c { type: rect; }", ".c"))).toContain("class rule");
+});
+
+test("groupRules wraps adjacent siblings in one group at their place", () => {
+  const src =
+    "#a {\n  type: rect;\n}\n\n#b {\n  type: rect;\n}\n\n#c {\n  type: rect;\n}\n";
+  const out = ok(groupRules(src, ["#b", "#a"]));
+  expect(out).toBe(
+    "#group-1 {\n  transform: translate(0px, 0px);\n\n  > #a {\n    type: rect;\n  }\n  > #b {\n    type: rect;\n  }\n}\n\n#c {\n  type: rect;\n}\n",
+  );
+  expect(nodeById(out, "a")).toBeTruthy();
+  expect(bad(groupRules(src, ["#a", "#c"]))).toContain("adjacent");
+  const nested = "#g { type: group; > #x { type: rect; } }\n#y { type: rect; }";
+  expect(bad(groupRules(nested, ["#x", "#y"]))).toContain("siblings");
+  expect(
+    bad(
+      groupRules("#a { type: rect; z-index: 2; } #b { type: rect; }", [
+        "#a",
+        "#b",
+      ]),
+    ),
+  ).toContain("z-index");
+  expect(
+    ok(groupRules("#a { type: rect; } #b { type: rect; }", ["#a", "#b"])),
+  ).toBe(
+    "#group-1 { transform: translate(0px, 0px); > #a { type: rect; } > #b { type: rect; } }",
+  );
+  const inGroup =
+    "#g {\n  type: group;\n  > #x {\n    type: rect;\n  }\n  > #y {\n    type: rect;\n  }\n}\n";
+  expect(ok(groupRules(inGroup, ["#x", "#y"]))).toBe(
+    "#g {\n  type: group;\n  > #group-1 {\n    transform: translate(0px, 0px);\n\n    > #x {\n      type: rect;\n    }\n    > #y {\n      type: rect;\n    }\n  }\n}\n",
+  );
+  const commented = "#a { type: rect; }\n/* keep */\n#b { type: rect; }\n";
+  const kept = ok(groupRules(commented, ["#a", "#b"]));
+  expect(kept).toContain("/* keep */");
+  expect(kept).toContain("> #a { type: rect; }");
+  expect(() => parseScene(kept)).not.toThrow();
 });
 
 test("duplicateRule copies the subtree after the original with fresh ids", () => {

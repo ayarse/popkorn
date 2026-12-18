@@ -67,6 +67,7 @@ export function TimelinePanel({
   source,
   onEditSource,
   selectedKey,
+  selectedKeys,
   onSelectSelector,
   onUndo,
   onRedo,
@@ -83,8 +84,11 @@ export function TimelinePanel({
   source: string;
   onEditSource: (next: string, coalesceKey?: string) => void;
   /** Scene key of the selected node; its row is highlighted in edit mode. */
+  /** The primary selection's key: its row scrolls into view. */
   selectedKey?: string | null;
-  onSelectSelector?: (selector: string, key?: string) => void;
+  /** Every selected node's key: their rows are highlighted. */
+  selectedKeys?: (string | null)[];
+  onSelectSelector?: (selector: string, key?: string, toggle?: boolean) => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -179,6 +183,10 @@ export function TimelinePanel({
   );
 
   const shownKey = editing ? selectedKey : null;
+  const shownKeys = useMemo(
+    () => new Set(editing ? (selectedKeys ?? [selectedKey]) : []),
+    [editing, selectedKeys, selectedKey],
+  );
   useEffect(() => {
     if (!expanded || !shownKey) return;
     if (clickedKey.current !== shownKey)
@@ -349,11 +357,11 @@ export function TimelinePanel({
                     laneW={laneW}
                     layerOpen={tl.openLayers.has(track.nodeName)}
                     openAnims={tl.openAnims}
-                    selected={!!shownKey && track.key === shownKey}
-                    onSelect={() => {
+                    selected={!!track.key && shownKeys.has(track.key)}
+                    onSelect={(_, toggle) => {
                       if (track.nodeName && track.nodeName !== "root") {
                         clickedKey.current = track.key ?? null;
-                        onSelectSelector?.(track.nodeName, track.key);
+                        onSelectSelector?.(track.nodeName, track.key, toggle);
                       }
                     }}
                     onToggleLayer={tl.toggleLayer}

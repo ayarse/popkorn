@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { addRule, moveElements } from "./source-edits";
 import { SourceHistory } from "./source-history";
 
 describe("SourceHistory", () => {
@@ -163,4 +164,33 @@ describe("SourceHistory", () => {
     ]);
     expect([h.redo(), h.redo(), h.redo()]).toEqual(["xs01y", "x01y", "x0Q1y"]);
   });
+});
+
+test("two canvas creates and a multi-move undo as three steps", () => {
+  // The edit layer writes creates and drag moves without a coalesce key.
+  const s0 = "#hello { type: rect; width: 10px; height: 10px; }";
+  const h = new SourceHistory(s0);
+  const add = (src: string, id: string) => {
+    const r = addRule(
+      src,
+      `#${id} {\n  type: rect;\n  x: 1px;\n  y: 1px;\n  width: 5px;\n  height: 5px;\n}`,
+    );
+    if (!r.ok) throw new Error(r.error);
+    return r.source;
+  };
+  const s1 = add(s0, "rect-1");
+  h.push(s1);
+  const s2 = add(s1, "rect-2");
+  h.push(s2);
+  const m = moveElements(s2, [
+    { selector: "#rect-1", type: "rect", dx: 4, dy: 2 },
+    { selector: "#rect-2", type: "rect", dx: 4, dy: 2 },
+  ]);
+  if (!m.ok) throw new Error(m.error);
+  h.push(m.source);
+  expect(h.undo()).toBe(s2);
+  expect(h.undo()).toBe(s1);
+  expect(h.canUndo).toBe(true);
+  expect(h.undo()).toBe(s0);
+  expect(h.canUndo).toBe(false);
 });

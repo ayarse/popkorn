@@ -5,6 +5,7 @@ import {
   Blend,
   BringToFront,
   ChevronRight,
+  Copy,
   Group,
   type LucideIcon,
   Minus,
@@ -37,7 +38,12 @@ import {
   Section,
   TextField,
 } from "@/components/edit/fields";
-import { type LayerAction, runLayerAction } from "@/components/edit/layer-ops";
+import {
+  type LayerAction,
+  runLayerAction,
+  runSetAction,
+  type SetAction,
+} from "@/components/edit/layer-ops";
 import { livePose } from "@/components/edit/live-values";
 import {
   ancestorKeys,
@@ -48,6 +54,7 @@ import {
   type Selection,
   selectionAt,
 } from "@/components/edit/scene-keys";
+import { toggleIn } from "@/components/edit/select-logic";
 import {
   cssString,
   lastValue,
@@ -112,7 +119,9 @@ export function InspectorPanel({
   player,
   sceneRoot,
   selection,
+  selected = selection ? [selection] : [],
   onSelect,
+  onSelectMany = () => {},
 }: {
   tabs: ReactNode;
   source: string;
@@ -122,23 +131,144 @@ export function InspectorPanel({
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
   selection: Selection | null;
+  /** The whole selection, primary last; more than one shows the set panel. */
+  selected?: Selection[];
   onSelect: (selection: Selection | null) => void;
+  onSelectMany?: (selected: Selection[]) => void;
 }) {
   const sel = selection ?? STAGE;
   return (
     <div className="flex w-[360px] shrink-0 flex-col border-l border-border bg-popover text-popover-foreground">
       {tabs}
-      <RuleInspector
-        key={selection ? sel.selector : ""}
-        source={source}
-        onEdit={onEdit}
-        keyTime={keyTime}
-        player={player}
-        sceneRoot={sceneRoot}
-        selection={sel}
-        isStageView={!selection}
-        onSelect={onSelect}
-      />
+      {selected.length > 1 ? (
+        <SetInspector
+          source={source}
+          onEdit={onEdit}
+          player={player}
+          selected={selected}
+          onSelect={onSelect}
+          onSelectMany={onSelectMany}
+        />
+      ) : (
+        <RuleInspector
+          key={selection ? sel.selector : ""}
+          source={source}
+          onEdit={onEdit}
+          keyTime={keyTime}
+          player={player}
+          sceneRoot={sceneRoot}
+          selection={sel}
+          isStageView={!selection}
+          onSelect={onSelect}
+        />
+      )}
+    </div>
+  );
+}
+
+// NOTE: no field editing for a set; mixed-value fields (one value shown as "mixed", written to every rule) would go here.
+/** Several selected layers: their ids and the layer actions that work on a set. */
+function SetInspector({
+  source,
+  onEdit,
+  player,
+  selected,
+  onSelect,
+  onSelectMany,
+}: {
+  source: string;
+  onEdit: (next: string, coalesceKey?: string) => void;
+  player: PopkornPlayer | null;
+  selected: Selection[];
+  onSelect: (selection: Selection | null) => void;
+  onSelectMany: (selected: Selection[]) => void;
+}) {
+  const run = (kind: SetAction) =>
+    runSetAction(
+      { source, player, onEdit, onSelect, onSelectMany },
+      selected,
+      kind,
+    );
+  const single = "Works on one layer at a time; select one";
+  return (
+    <div className="flex flex-1 flex-col overflow-y-auto">
+      <header className="space-y-2 border-b border-border p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-[13px] font-semibold">
+            {selected.length} layers
+          </h2>
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            selection
+          </span>
+        </div>
+        <div role="toolbar" aria-label="Layers" className="flex gap-0.5">
+          <IconButton
+            icon={BringToFront}
+            label="Bring to front"
+            disabled={single}
+            onClick={() => {}}
+          />
+          <IconButton
+            icon={ArrowUp}
+            label="Bring forward"
+            disabled={single}
+            onClick={() => {}}
+          />
+          <IconButton
+            icon={ArrowDown}
+            label="Send backward"
+            disabled={single}
+            onClick={() => {}}
+          />
+          <IconButton
+            icon={SendToBack}
+            label="Send to back"
+            disabled={single}
+            onClick={() => {}}
+          />
+          <IconButton
+            icon={Group}
+            label="Group the selection"
+            keys="Meta+G"
+            hint="⌘G"
+            onClick={() => run("group")}
+          />
+          <IconButton
+            icon={Copy}
+            label="Duplicate the selection"
+            onClick={() => run("duplicate")}
+          />
+          <IconButton
+            icon={Trash2}
+            label={`Delete ${selected.length} layers`}
+            keys="Delete"
+            hint="Delete"
+            onClick={() => run("delete")}
+            className="ml-auto hover:text-destructive"
+          />
+        </div>
+      </header>
+      <Section title="Selected">
+        <ul className="space-y-0.5">
+          {selected.map((s, i) => (
+            <li key={s.key ?? `${s.selector}:${i}`}>
+              <button
+                type="button"
+                title="Click to select only this layer; Shift or Cmd/Ctrl-click removes it from the selection"
+                aria-current={i === selected.length - 1 ? "true" : undefined}
+                onClick={(e) =>
+                  e.shiftKey || e.metaKey || e.ctrlKey
+                    ? onSelectMany(toggleIn(selected, s))
+                    : onSelect(s)
+                }
+                className="w-full truncate rounded px-1.5 py-1 text-left font-mono text-[12px] text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:text-foreground"
+              >
+                {s.selector}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Section>
     </div>
   );
 }
@@ -830,6 +960,7 @@ function IconButton({
   hint,
   onClick,
   className,
+  disabled,
 }: {
   icon: LucideIcon;
   label: string;
@@ -837,16 +968,21 @@ function IconButton({
   hint?: string;
   onClick: () => void;
   className?: string;
+  /** Why the action is unavailable; shown as the tooltip. */
+  disabled?: string;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
       aria-keyshortcuts={keys}
-      title={hint ? `${label} (${hint})` : label}
-      onClick={onClick}
+      aria-disabled={disabled ? true : undefined}
+      title={
+        disabled ? `${label}: ${disabled}` : hint ? `${label} (${hint})` : label
+      }
+      onClick={disabled ? undefined : onClick}
       className={cn(
-        "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent",
         className,
       )}
     >

@@ -131,7 +131,12 @@ agent *can't* infer from the code.
 - **Edit mode** (`components/edit/`) — canvas and inspector edits all go
   through `commitEdit` → `onEdit`, which is `app.tsx` `editSource` (auto-key
   re-keying lives there, not in `commitEdit`); the timeline writes through
-  `onEditSource` (`scene.replaceSource`) instead. Selection carries a node
+  `onEditSource` (`scene.replaceSource`) instead. The selection is a list
+  (`selected` in `app.tsx`, primary = last); `selection` is that last entry and
+  is what single-node UI reads. Click depth, marquee hit-testing and set
+  toggling are pure functions in `select-logic.ts`; a set's moves go through
+  `moveElements` as one write, and auto-key is skipped for a set (it would
+  replay only one rule's change). Each selection entry carries a node
   `key` (`"@0.2"` child-index path, from the player's `hitTestAt`) because ids
   aren't unique (repeat copies, symbols); resolve through the key, fall back
   to the id. The player gets `interactive="false"` in Edit mode so `:hover`,

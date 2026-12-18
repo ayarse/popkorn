@@ -32,7 +32,8 @@ export const LayerBlock = memo(function LayerBlock({
   layerOpen: boolean;
   openAnims: Set<string>;
   selected: boolean;
-  onSelect: (index: number) => void;
+  /** `toggle`: Shift or Cmd/Ctrl was held, so the row joins or leaves the selection. */
+  onSelect: (index: number, toggle: boolean) => void;
   onToggleLayer: (nodeName: string) => void;
   onToggleAnim: (key: string) => void;
 }) {
@@ -54,9 +55,11 @@ export const LayerBlock = memo(function LayerBlock({
           <button
             type="button"
             aria-current={selected || undefined}
-            onClick={() => {
-              onSelect(index);
-              onToggleLayer(track.nodeName);
+            title="Shift or Cmd/Ctrl-click adds to the selection"
+            onClick={(e) => {
+              const toggle = e.shiftKey || e.metaKey || e.ctrlKey;
+              onSelect(index, toggle);
+              if (!toggle) onToggleLayer(track.nodeName);
             }}
             className="flex h-full min-w-0 flex-1 items-center gap-1 px-1 text-xs text-foreground hover:bg-secondary/40"
           >

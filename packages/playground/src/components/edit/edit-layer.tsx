@@ -23,6 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
 import { commitEdit, type OnEdit } from "@/components/edit/commit";
 import {
   boxOutline,
@@ -35,13 +36,16 @@ import {
   snapAngle,
   textRule,
 } from "@/components/edit/create";
-import { type LayerAction, runLayerAction } from "@/components/edit/layer-ops";
+import {
+  type LayerAction,
+  runLayerAction,
+  runSetAction,
+} from "@/components/edit/layer-ops";
 import {
   type Affine,
   affineFrom3,
   apply,
   applyLinear,
-  axisLock,
   compose,
   frameOf,
   fromMatrix,
@@ -61,11 +65,24 @@ import {
   nodeAtKey,
   ruleSelector,
   type Selection,
+  selectionAt,
 } from "@/components/edit/scene-keys";
+import {
+  boxQuad,
+  clickTarget,
+  deeperTarget,
+  marqueeSelection,
+  moveDelta,
+  parentOf,
+  quadsTouch,
+  rectQuad,
+  toggleIn,
+  topmost,
+  unionBox,
+} from "@/components/edit/select-logic";
 import {
   type Box as SnapBox,
   type SnapGuide,
-  snapMove,
   snapTargets,
 } from "@/components/edit/snap";
 import { TextEditor } from "@/components/edit/text-editor";
@@ -85,6 +102,7 @@ import {
   type Frame,
   type Handling,
   moveElement,
+  moveElements,
   type Pt,
   resizeElement,
   rotateElement,
@@ -255,19 +273,36 @@ const dragAt = (
 });
 
 // NOTE: only moves snap; resize snapping would run the dragged handle through snapMove in the same way.
-/** The client move a drag makes: Shift locks the dominant axis, then snapping adjusts it (Cmd/Ctrl suspends). */
-function moveDelta(d: Drag): { dx: number; dy: number; guides: SnapGuide[] } {
-  let dx = d.x - d.x0;
-  let dy = d.y - d.y0;
-  const lock = d.shift ? axisLock({ x: dx, y: dy }) : null;
-  if (lock) ({ x: dx, y: dy } = lock);
-  if (!d.snap || d.mod) return { dx, dy, guides: [] };
-  const s = snapMove(d.snap.box, dx, dy, d.snap.targets, SNAP_TOLERANCE);
-  return {
-    dx: lock?.axis === "y" ? 0 : s.dx,
-    dy: lock?.axis === "x" ? 0 : s.dy,
-    guides: lock ? s.guides.filter((g) => g.axis === lock.axis) : s.guides,
-  };
+
+/** A node a move writes: its rule, shape type, node key and how the move lands. */
+interface Mover {
+  base: string;
+  type: string;
+  key: string;
+  move: Handling;
+}
+
+/** A preview transform on one node (parent space). */
+type Preview = { key: string; m: Affine };
+
+/** A primary-button drag that starts on empty canvas (or with Cmd/Ctrl) and selects what it touches. */
+interface Marquee {
+  id: number;
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  started: boolean;
+  /** Cmd/Ctrl at the press: candidates are the deepest shapes. */
+  deep: boolean;
+  shift: boolean;
+  /** The selection at drag start, for Shift toggling. */
+  base: Selection[];
+  /** Candidate nodes and their quads, collected once when the marquee starts. */
+  cands: { key: string; quad: Pt[] }[];
+  hits: string[];
+  /** What the overlay outlines: the hits, or with Shift the start set toggled by them. */
+  shown: string[];
 }
 
 /** A Line drag's end point (client); Shift turns it to 45° steps. */
@@ -284,6 +319,8 @@ const parentKey = (key: string) => {
   const keys = ancestorKeys(key);
   return keys[keys.length - 2] ?? key;
 };
+
+const multiOf = (l: { selected: Selection[] }) => l.selected.length > 1;
 
 const writable = (h: Handling | undefined) =>
   !!h && (h.how === "geometry" || h.how === "transform" || h.how === "wrapper");
@@ -308,7 +345,9 @@ export function EditLayer({
   areaRef,
   wrapperRef,
   selection,
+  selected,
   onSelect,
+  onSelectMany,
   source,
   sceneRoot,
   onEdit,
@@ -318,8 +357,12 @@ export function EditLayer({
   areaRef: RefObject<HTMLDivElement | null>;
   /** The player's wrapper, which the view transform moves. */
   wrapperRef: RefObject<HTMLDivElement | null>;
+  /** The primary (last clicked) node of `selected`. */
   selection: Selection | null;
+  /** The whole selection, primary last. */
+  selected: Selection[];
   onSelect: (selection: Selection | null) => void;
+  onSelectMany: (selected: Selection[]) => void;
   source: string;
   sceneRoot: SceneNode | null;
   /** Applies a canvas edit; without it the handles are hidden. */
@@ -332,6 +375,8 @@ export function EditLayer({
   const svgRef = useRef<SVGSVGElement>(null);
   const selPoly = useRef<SVGPolygonElement>(null);
   const hoverPoly = useRef<SVGPolygonElement>(null);
+  const outlinePath = useRef<SVGPathElement>(null);
+  const marqueePoly = useRef<SVGPolygonElement>(null);
   const ghostPoly = useRef<SVGPolygonElement>(null);
   const penPathRef = useRef<SVGPathElement>(null);
   const penStartRef = useRef<SVGCircleElement>(null);
@@ -357,6 +402,42 @@ export function EditLayer({
     () => (onEdit && base ? describeMovability(source, base, type) : null),
     [onEdit, source, base, type],
   );
+  const multi = selected.length > 1;
+  const selKeys = selected
+    .map((s) => s.key ?? player?.getNodeKey(s.id) ?? null)
+    .filter((k): k is string => k !== null);
+  const selSig = selKeys.join(" ");
+  const multiSig = multi ? selected.map((s) => s.selector).join(" ") : "";
+  // One mover for a single selection; for a set, each topmost node with its own movability.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the selection signatures
+  const movers = useMemo((): Mover[] => {
+    if (!onEdit) return [];
+    if (!multi)
+      return selKey && movability
+        ? [{ base, type, key: selKey, move: movability.move }]
+        : [];
+    if (!sceneRoot) return [];
+    return topmost(selKeys).flatMap((k) => {
+      const n = nodeAtKey(sceneRoot, k) as SceneNode | null;
+      const s = selected.find((x) => (x.key ?? player?.getNodeKey(x.id)) === k);
+      if (!n || !s) return [];
+      const b = s.selector.replace(/:state\(.*$/, "");
+      const t = n.shapeData.type ?? "group";
+      const mv = describeMovability(source, b, t);
+      return mv ? [{ base: b, type: t, key: k, move: mv.move }] : [];
+    });
+  }, [
+    onEdit,
+    multi,
+    selKey,
+    movability,
+    base,
+    type,
+    sceneRoot,
+    selSig,
+    multiSig,
+    source,
+  ]);
   const sharedCount = useMemo(() => {
     if (!sceneRoot || !base) return 0;
     const count = countBySelector(sceneRoot, base);
@@ -391,17 +472,26 @@ export function EditLayer({
     } | null,
     pen: null as Pen | null,
     selection,
+    selected,
+    selKeys,
+    movers,
+    onSelectMany,
+    marquee: null as Marquee | null,
     pending: null as Pt[] | null,
     nudge: { at: 0, run: 0 },
-    /** The preview transform this layer has set on the player (parent space). */
-    preview: null as { key: string; m: Affine } | null,
-    /** An arrow-key run not yet written: the rule, the node it previews on and the summed delta. */
+    /** The preview transforms this layer has set on the player (parent space). */
+    preview: null as Preview[] | null,
+    /** An arrow-key run not yet written: per moved rule, the node it previews on and the summed delta; `skipped` can't move. */
     nudging: null as {
-      base: string;
-      type: string;
-      key: string;
-      dx: number;
-      dy: number;
+      sig: string;
+      items: {
+        base: string;
+        type: string;
+        key: string;
+        dx: number;
+        dy: number;
+      }[];
+      skipped: string[];
     } | null,
     /** Arrow keys held down now. */
     arrows: new Set<string>(),
@@ -421,23 +511,36 @@ export function EditLayer({
     movability,
     onEdit,
     selection,
+    selected,
+    selKeys,
+    movers,
+    onSelectMany,
     editing,
   });
 
-  /** Show `pv` as the player's preview transform (one node at a time); skips unchanged frames. */
-  const setPreview = useCallback((pv: { key: string; m: Affine } | null) => {
+  /** Show `pv` as the player's preview transforms; skips unchanged frames. */
+  const setPreview = useCallback((pv: Preview[] | null) => {
     const l = live.current;
     const p = l.player;
     const was = l.preview;
+    const next = pv?.length ? pv : null;
     if (
       !p ||
-      was === pv ||
-      (was && pv && was.key === pv.key && was.m.every((v, i) => v === pv.m[i]))
+      was === next ||
+      (was &&
+        next &&
+        was.length === next.length &&
+        was.every(
+          (w, i) =>
+            w.key === next[i].key && w.m.every((v, j) => v === next[i].m[j]),
+        ))
     )
       return;
-    if (was && was.key !== pv?.key) p.setPreviewTransform(was.key, null);
-    if (pv) p.setPreviewTransform(pv.key, toDOMMatrix(pv.m));
-    l.preview = pv;
+    for (const w of was ?? [])
+      if (!next?.some((n) => n.key === w.key))
+        p.setPreviewTransform(w.key, null);
+    for (const n of next ?? []) p.setPreviewTransform(n.key, toDOMMatrix(n.m));
+    l.preview = next;
   }, []);
 
   const measure = useCallback(():
@@ -465,15 +568,15 @@ export function EditLayer({
     }
   }, []);
 
-  /** What a drag shows (a preview on the node the edit writes, or a ghost outline in client px for a copy), snap guides, and the edit it writes on release (`select`: the copy to select). */
+  /** What a drag shows (previews on the nodes the edit writes, or a ghost outline in client px for a copy), snap guides, and the edit it writes on release (`select`: the copies to select; `skipped`: nodes that couldn't move). */
   const gesture = useCallback(
     (
       d: Drag,
     ): {
       ghost: Pt[] | null;
-      preview: { key: string; m: Affine } | null;
+      preview: Preview[] | null;
       guides?: SnapGuide[];
-      edit: () => SourceEditResult & { select?: string };
+      edit: () => SourceEditResult & { select?: string[]; skipped?: string[] };
     } | null => {
       const l = live.current;
       const p = l.player;
@@ -481,54 +584,115 @@ export function EditLayer({
       if (!p || !key) return null;
       const { source: src, base: sel, type: ty } = l;
       if (d.kind === "move") {
-        const h = l.movability?.move;
-        const target = h?.how === "wrapper" ? parentKey(key) : key;
-        const { dx, dy, guides } = moveDelta(d);
-        // The copy doesn't exist until the edit lands, so it gets a ghost and the original stays put.
-        const quad = d.copy ? p.getNodeQuad(key) : null;
-        const a0 = p.pointToNodeParent(target, d.x0, d.y0);
-        const b0 = p.pointToNodeParent(target, d.x0 + dx, d.y0 + dy);
-        if (d.copy ? !quad : !a0 || !b0) return null;
+        const ms = l.movers.filter((m) => writable(m.move));
+        const refused = l.movers
+          .filter((m) => !writable(m.move))
+          .map((m) => m.base);
+        if (!ms.length) return null;
+        const targets = ms.map((m) =>
+          m.move.how === "wrapper" ? parentKey(m.key) : m.key,
+        );
+        const { dx, dy, guides } = moveDelta(d, SNAP_TOLERANCE);
+        // The copies don't exist until the edit lands, so they get a ghost and the originals stay put.
+        const quads = d.copy ? ms.map((m) => p.getNodeQuad(m.key)) : null;
+        const box =
+          quads && !quads.some((q) => !q) && unionBox(quads as Pt[][]);
+        const ghostQ = quads?.length === 1 ? quads[0] : box && boxQuad(box);
+        const previews: Preview[] = [];
+        if (!d.copy)
+          for (const t of targets) {
+            const a0 = p.pointToNodeParent(t, d.x0, d.y0);
+            const b0 = p.pointToNodeParent(t, d.x0 + dx, d.y0 + dy);
+            if (!a0 || !b0) return null;
+            previews.push({
+              key: t,
+              m: [1, 0, 0, 1, b0.x - a0.x, b0.y - a0.y],
+            });
+          }
+        if (d.copy && !ghostQ) return null;
         return {
-          ghost: quad ? quad.map((c) => ({ x: c.x + dx, y: c.y + dy })) : null,
-          preview:
-            !d.copy && a0 && b0
-              ? { key: target, m: [1, 0, 0, 1, b0.x - a0.x, b0.y - a0.y] }
-              : null,
+          ghost: ghostQ
+            ? ghostQ.map((c) => ({ x: c.x + dx, y: c.y + dy }))
+            : null,
+          preview: d.copy ? null : previews,
           guides,
           edit: () => {
-            const tn = l.sceneRoot && nodeAtKey(l.sceneRoot, target);
-            if (
-              h?.how === "wrapper" &&
-              (!tn || ruleSelector(tn) !== h.selector)
-            )
-              return {
-                ok: false,
-                error: `${h.selector} is not the parent here`,
-              };
-            const a = p.pointToNodeParent(target, d.x0, d.y0);
-            const b = p.pointToNodeParent(target, d.x0 + dx, d.y0 + dy);
-            if (!a || !b)
-              return { ok: false, error: "element is not on screen" };
-            if (!d.copy) return moveElement(src, sel, ty, b.x - a.x, b.y - a.y);
-            // The copy sits beside the original, so it shares the parent space the delta is in.
-            const dup = duplicateRule(
-              src,
-              h?.how === "wrapper" ? h.selector : sel,
-            );
-            const id = dup.ok && dup.ids?.get(sel.slice(1));
-            if (!dup.ok || !id)
-              return dup.ok
-                ? { ok: false, error: `${sel} can't be copied` }
-                : dup;
-            const moved = moveElement(
-              dup.source,
-              `#${id}`,
-              ty,
-              b.x - a.x,
-              b.y - a.y,
-            );
-            return moved.ok ? { ...moved, select: id } : moved;
+            const skipped = [...refused];
+            const items: {
+              selector: string;
+              type: string;
+              dx: number;
+              dy: number;
+            }[] = [];
+            let s0 = src;
+            const select: string[] = [];
+            let firstError: SourceEditResult | null = null;
+            for (const [i, m] of ms.entries()) {
+              const h = m.move;
+              const target = targets[i];
+              const tn = l.sceneRoot && nodeAtKey(l.sceneRoot, target);
+              let r: SourceEditResult | null = null;
+              const a = p.pointToNodeParent(target, d.x0, d.y0);
+              const b = p.pointToNodeParent(target, d.x0 + dx, d.y0 + dy);
+              if (
+                h.how === "wrapper" &&
+                (!tn || ruleSelector(tn) !== h.selector)
+              )
+                r = {
+                  ok: false,
+                  error: `${h.selector} is not the parent here`,
+                };
+              else if (!a || !b)
+                r = { ok: false, error: "element is not on screen" };
+              else if (!d.copy)
+                items.push({
+                  selector: m.base,
+                  type: m.type,
+                  dx: b.x - a.x,
+                  dy: b.y - a.y,
+                });
+              else {
+                // The copy sits beside the original, so it shares the parent space the delta is in.
+                const dup = duplicateRule(
+                  s0,
+                  h.how === "wrapper" ? h.selector : m.base,
+                );
+                const id = dup.ok && dup.ids?.get(m.base.slice(1));
+                if (!dup.ok || !id)
+                  r = dup.ok
+                    ? { ok: false, error: `${m.base} can't be copied` }
+                    : dup;
+                else {
+                  s0 = dup.source;
+                  select.push(id);
+                  items.push({
+                    selector: `#${id}`,
+                    type: m.type,
+                    dx: b.x - a.x,
+                    dy: b.y - a.y,
+                  });
+                }
+              }
+              if (r) {
+                firstError ??= r;
+                skipped.push(m.base);
+              }
+            }
+            // A single node keeps the single-node edit and its error wording.
+            if (!multiOf(l)) {
+              if (firstError) return firstError;
+              const it = items[0];
+              const moved = moveElement(s0, it.selector, it.type, it.dx, it.dy);
+              return moved.ok && d.copy ? { ...moved, select } : moved;
+            }
+            if (!items.length)
+              return (
+                firstError ?? { ok: false, error: "nothing here can be moved" }
+              );
+            const moved = moveElements(s0, items);
+            if (!moved.ok) return moved;
+            for (const k of moved.skipped ?? []) skipped.push(k.selector);
+            return { ...moved, select: d.copy ? select : undefined, skipped };
           },
         };
       }
@@ -546,7 +710,7 @@ export function EditLayer({
         // NOTE: a geometry resize (width, rx, ...) previews as a scale, so the stroke scales until the edit lands.
         return {
           ghost: null,
-          preview: { key, m: r.preview },
+          preview: [{ key, m: r.preview }],
           edit: () => resizeElement(src, sel, ty, frame, r),
         };
       }
@@ -557,7 +721,7 @@ export function EditLayer({
       if (!r) return null;
       return {
         ghost: null,
-        preview: { key, m: r.preview },
+        preview: [{ key, m: r.preview }],
         edit: () => rotateElement(src, sel, ty, frame, r.target),
       };
     },
@@ -609,7 +773,19 @@ export function EditLayer({
     if (l.drag?.started) setPreview(g?.preview ?? null);
     // All layout reads happen before the first write, so no write forces a reflow mid-frame.
     const r = svg.getBoundingClientRect();
-    const selQ = sk ? p?.getNodeQuad(sk) : null;
+    const mq = l.marquee?.started ? l.marquee : null;
+    // A set (or a marquee's live hits) draws each node's outline and one box around them all.
+    const many = mq ? mq.shown : l.selected.length > 1 ? l.selKeys : null;
+    const outlines =
+      (many?.map((k) => p?.getNodeQuad(k)).filter((q) => !!q) as
+        | Pt[][]
+        | undefined) ?? [];
+    const union = many && !mq ? unionBox(outlines) : null;
+    const selQ = many
+      ? union && boxQuad(union)
+      : sk
+        ? p?.getNodeQuad(sk)
+        : null;
     const hovQ = hk && hk !== sk ? p?.getNodeQuad(hk) : null;
     const cr = l.create;
     const ghost = l.drag?.started
@@ -638,6 +814,13 @@ export function EditLayer({
     };
     drawPen(r);
     set(selPoly.current, sel);
+    set(
+      marqueePoly.current,
+      fmt(mq && rectQuad({ x: mq.x0, y: mq.y0 }, { x: mq.x, y: mq.y })),
+    );
+    const op = outlinePath.current;
+    const od = outlines.map((q) => `M${fmt(q)}Z`).join("");
+    if (op && op.getAttribute("d") !== od) op.setAttribute("d", od);
     set(hoverPoly.current, fmt(hovQ));
     set(ghostPoly.current, fmt(ghost));
     const gp = guidePath.current;
@@ -646,7 +829,7 @@ export function EditLayer({
     const box = handlesRef.current;
     if (!box) return;
     const quad =
-      (!l.drag?.started || g?.preview) && !l.pending && !l.editing
+      (!l.drag?.started || g?.preview) && !l.pending && !l.editing && !many
         ? selQ
         : null;
     const display = quad ? "" : "none";
@@ -724,7 +907,14 @@ export function EditLayer({
       draw();
       const l = live.current;
       raf.current =
-        l.selKey || l.hoverKey || l.drag || l.pending || l.create || l.pen
+        l.selKey ||
+        l.selKeys.length ||
+        l.hoverKey ||
+        l.drag ||
+        l.marquee ||
+        l.pending ||
+        l.create ||
+        l.pen
           ? requestAnimationFrame(tick)
           : 0;
     };
@@ -732,7 +922,7 @@ export function EditLayer({
   }, [draw]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: restart the loop when the selection changes
-  useEffect(() => kick(), [selKey, kick]);
+  useEffect(() => kick(), [selKey, selSig, kick]);
 
   // A rebuild drops every preview; an unwritten arrow run shows again on the new scene.
   useEffect(() => {
@@ -741,7 +931,10 @@ export function EditLayer({
       const l = live.current;
       l.preview = null;
       const n = l.nudging;
-      if (n) setPreview({ key: n.key, m: [1, 0, 0, 1, n.dx, n.dy] });
+      if (n)
+        setPreview(
+          n.items.map((i) => ({ key: i.key, m: [1, 0, 0, 1, i.dx, i.dy] })),
+        );
     };
     player.addEventListener("popkorn:ready", onReady);
     return () => player.removeEventListener("popkorn:ready", onReady);
@@ -799,19 +992,24 @@ export function EditLayer({
     const n = l.nudging;
     if (!n) return;
     l.nudging = null;
-    settlePreview(
-      write(
-        moveElement(l.source, n.base, n.type, n.dx, n.dy),
-        "position",
-        null,
-        `nudge:${n.base}:${l.nudge.run}`,
-      ),
-    );
+    const [one] = n.items;
+    const r: ReturnType<typeof moveElements> =
+      n.items.length === 1 && !n.skipped.length
+        ? moveElement(l.source, one.base, one.type, one.dx, one.dy)
+        : moveElements(
+            l.source,
+            n.items.map((i) => ({ ...i, selector: i.base })),
+          );
+    const wrote = write(r, "position", null, `nudge:${n.sig}:${l.nudge.run}`);
+    settlePreview(wrote);
+    const extra = r.ok ? r.skipped : undefined;
+    const skipped = [...n.skipped, ...(extra ?? []).map((x) => x.selector)];
+    if (wrote && skipped.length) toastSkipped(skipped);
   }, [write, settlePreview]);
 
-  // An arrow run belongs to the element it started on.
+  // An arrow run belongs to the elements it started on.
   // biome-ignore lint/correctness/useExhaustiveDependencies: flush when the selection changes
-  useEffect(() => flushNudge(), [selKey, flushNudge]);
+  useEffect(() => flushNudge(), [selSig, flushNudge]);
 
   // The editor closes when its node is deselected or gone, or for a tool that has nothing to do with it.
   useEffect(() => {
@@ -823,11 +1021,12 @@ export function EditLayer({
       tool === (editing.kind === "path" ? "pen" : "text");
     if (
       selKey !== editing.key ||
+      multi ||
       !related ||
       editorFor(n?.shapeData?.type) !== editing.kind
     )
       setEditing(null);
-  }, [editing, selKey, tool, sceneRoot]);
+  }, [editing, selKey, multi, tool, sceneRoot]);
 
   // A text just placed opens in the text editor once the rebuilt scene gives it a key.
   useEffect(() => {
@@ -1028,18 +1227,18 @@ export function EditLayer({
     /** A copy cursor while Alt is held over a draggable selection. */
     const altCursor = (alt: boolean) => {
       const l = live.current;
-      const quad =
+      const at = pointer;
+      const on =
         alt &&
-        pointer &&
+        !!at &&
         !l.drag &&
         l.tool === "select" &&
         !l.space &&
-        l.onEdit &&
-        writable(l.movability?.move) &&
-        l.selKey
-          ? l.player?.getNodeQuad(l.selKey)
-          : null;
-      const on = !!quad && !!pointer && inQuad(quad, pointer);
+        !!l.onEdit &&
+        l.movers.some((m) => {
+          const q = writable(m.move) && l.player?.getNodeQuad(m.key);
+          return !!q && inQuad(q, at);
+        });
       if (on === copyCursor) return;
       copyCursor = on;
       if (on) area.style.cursor = "copy";
@@ -1055,22 +1254,24 @@ export function EditLayer({
       syncCursor();
       kick();
     };
-    /** Snap boxes for a move: the moved node's siblings and the stage, collected once per drag. */
+    /** Snap boxes for a move: the moved nodes' union box against their siblings and the stage, collected once per drag. */
     const snapFor = (): Drag["snap"] => {
       const l = live.current;
       const p = l.player;
-      const key = l.selKey;
-      const quad = key && p?.getNodeQuad(key);
-      if (!p || !key || !quad || !l.sceneRoot) return null;
-      const target =
-        l.movability?.move.how === "wrapper" ? parentKey(key) : key;
-      const pk = parentKey(target);
+      const ms = l.movers.filter((m) => writable(m.move));
+      const moving = ms.map((m) => p?.getNodeQuad(m.key));
+      const root = l.sceneRoot;
+      if (!p || !ms.length || moving.some((q) => !q) || !root) return null;
+      const targets = new Set(
+        ms.map((m) => (m.move.how === "wrapper" ? parentKey(m.key) : m.key)),
+      );
       const quads: Pt[][] = [];
-      nodeAtKey(l.sceneRoot, pk)?.children.forEach((_, i) => {
-        const k = pk === "@" ? `@${i}` : `${pk}.${i}`;
-        const q = k !== target && p.getNodeQuad(k);
-        if (q) quads.push(q);
-      });
+      for (const pk of new Set([...targets].map(parentKey)))
+        nodeAtKey(root, pk)?.children.forEach((_, i) => {
+          const k = pk === "@" ? `@${i}` : `${pk}.${i}`;
+          const q = !targets.has(k) && p.getNodeQuad(k);
+          if (q) quads.push(q);
+        });
       const m = sceneMap(p, area);
       if (m) {
         let canvas: { width?: number; height?: number } | undefined;
@@ -1089,7 +1290,7 @@ export function EditLayer({
           ].map((c) => apply(m.toClient, c)),
         );
       }
-      const [box] = snapTargets([quad]);
+      const box = unionBox(moving as Pt[][]);
       return box ? { box, targets: snapTargets(quads) } : null;
     };
     /** Pull the last pen anchor's handle to (x, y); Alt splits it from the incoming one, Shift snaps 15°. */
@@ -1118,6 +1319,10 @@ export function EditLayer({
         });
       if (l.create)
         Object.assign(l.create, { shift: e.shiftKey, alt: e.altKey });
+      if (l.marquee) {
+        l.marquee.shift = e.shiftKey;
+        marqueeShown(l.marquee);
+      }
       if (l.pen) {
         l.pen.shift = e.shiftKey;
         if (l.pen.hover) penHandle(l.pen.hover.x, l.pen.hover.y, e.altKey);
@@ -1156,17 +1361,80 @@ export function EditLayer({
         return;
       }
       down = { x: e.clientX, y: e.clientY };
-      // A press inside the selected box (or on the selected line, whose box is flat) may become a move; under the slop it stays a click.
-      const quad = l.selKey ? l.player?.getNodeQuad(l.selKey) : null;
+      const mod = e.metaKey || e.ctrlKey;
+      const hit = hitAt(e);
+      const target = hit && clickTarget(hit.key, l.selKey, mod, l.selKeys);
+      // A press inside the selected box (the set's union box, or on a selected line, whose box is flat) may become a move; under the slop it stays a click.
+      const quads = l.selKeys.map((k) => l.player?.getNodeQuad(k));
+      const box =
+        quads.length > 1 && !quads.some((q) => !q)
+          ? unionBox(quads as Pt[][])
+          : null;
+      const inside =
+        (box
+          ? inQuad(boxQuad(box), down)
+          : !!quads[0] && inQuad(quads[0], down)) ||
+        (!!target && l.selKeys.includes(target));
+      if (mod || (!target && !inside)) {
+        // Empty canvas, or Cmd/Ctrl anywhere: a drag past the slop draws a marquee.
+        l.marquee = {
+          id: e.pointerId,
+          x0: e.clientX,
+          y0: e.clientY,
+          x: e.clientX,
+          y: e.clientY,
+          started: false,
+          deep: mod,
+          shift: e.shiftKey,
+          base: l.selected,
+          cands: [],
+          hits: [],
+          shown: [],
+        };
+        return;
+      }
       if (
         l.tool === "select" &&
         l.onEdit &&
         !l.editing &&
-        writable(l.movability?.move) &&
-        quad &&
-        (inQuad(quad, down) || hitAt(e)?.key === l.selKey)
+        l.movers.some((m) => writable(m.move)) &&
+        inside
       )
         l.drag = dragAt(e, "move", e);
+    };
+    /** Candidates at the current click depth (the primary's parent scope), or every leaf shape with Cmd/Ctrl. */
+    const marqueeCands = (deep: boolean): Marquee["cands"] => {
+      const l = live.current;
+      const p = l.player;
+      const root = l.sceneRoot;
+      if (!p || !root) return [];
+      const out: Marquee["cands"] = [];
+      const add = (k: string) => {
+        const q = p.getNodeQuad(k);
+        if (q) out.push({ key: k, quad: q });
+      };
+      const walk = (n: SceneNode, k: string) =>
+        n.children.forEach((c, i) => {
+          const ck = k === "@" ? `@${i}` : `${k}.${i}`;
+          if (c.children.length) walk(c, ck);
+          else add(ck);
+        });
+      if (deep) walk(root, "@");
+      else {
+        const scope = l.selKey ? parentOf(l.selKey) : "@";
+        nodeAtKey(root, scope)?.children.forEach((_, i) => {
+          add(scope === "@" ? `@${i}` : `${scope}.${i}`);
+        });
+      }
+      return out;
+    };
+    const endMarquee = () => {
+      const l = live.current;
+      const mq = l.marquee;
+      if (mq && area.hasPointerCapture(mq.id))
+        area.releasePointerCapture(mq.id);
+      l.marquee = null;
+      kick();
     };
     const onMove = (e: PointerEvent) => {
       if (pan && e.pointerId === pan.id) {
@@ -1195,6 +1463,27 @@ export function EditLayer({
           penHandle(e.clientX, e.clientY, e.altKey);
         return;
       }
+      const mq = l.marquee;
+      // A release that never reached the area leaves an unstarted marquee behind.
+      if (mq && !mq.started && e.buttons === 0) l.marquee = null;
+      else if (mq && e.pointerId === mq.id) {
+        Object.assign(mq, { x: e.clientX, y: e.clientY, shift: e.shiftKey });
+        if (!mq.started && Math.hypot(mq.x - mq.x0, mq.y - mq.y0) > DRAG_SLOP) {
+          mq.started = true;
+          mq.cands = marqueeCands(mq.deep);
+          if (!area.hasPointerCapture(mq.id)) area.setPointerCapture(mq.id);
+          setHover(null);
+          kick();
+        }
+        if (mq.started) {
+          const rect = rectQuad({ x: mq.x0, y: mq.y0 }, { x: mq.x, y: mq.y });
+          mq.hits = mq.cands
+            .filter((c) => quadsTouch(c.quad, rect))
+            .map((c) => c.key);
+          marqueeShown(mq);
+        }
+        return;
+      }
       const d = l.drag;
       if (d && e.pointerId === d.id) {
         Object.assign(d, {
@@ -1217,7 +1506,13 @@ export function EditLayer({
       }
       pointer = { x: e.clientX, y: e.clientY };
       altCursor(e.altKey);
-      if (l.tool === "select" && !l.space) setHover(hitAt(e)?.key ?? null);
+      if (l.tool === "select" && !l.space) {
+        const hit = hitAt(e);
+        setHover(
+          hit &&
+            clickTarget(hit.key, l.selKey, e.metaKey || e.ctrlKey, l.selKeys),
+        );
+      }
     };
     const onUp = (e: PointerEvent) => {
       if (pan && e.pointerId === pan.id) {
@@ -1229,6 +1524,19 @@ export function EditLayer({
       if (l.create?.id === e.pointerId || l.pen?.drag?.id === e.pointerId) {
         createUp(e);
         return;
+      }
+      const mq = l.marquee;
+      if (mq && e.pointerId === mq.id) {
+        endMarquee();
+        if (mq.started) {
+          down = null;
+          const root = l.sceneRoot;
+          const hits = root
+            ? mq.hits.flatMap((k) => selectionAt(root, k) ?? [])
+            : [];
+          l.onSelectMany(marqueeSelection(mq.base, hits, e.shiftKey));
+          return;
+        }
       }
       const d = l.drag;
       if (d && e.pointerId === d.id) {
@@ -1246,6 +1554,7 @@ export function EditLayer({
           setPreview(g?.preview ?? null);
           if (!g) return;
           const r = g.edit();
+          if (r.ok && r.skipped?.length) toastSkipped(r.skipped);
           const wrote = write(
             r,
             d.copy
@@ -1258,8 +1567,13 @@ export function EditLayer({
             g.ghost,
           );
           settlePreview(wrote);
-          if (wrote && r.ok && r.select)
-            l.onSelect({ selector: `#${r.select}`, id: r.select, key: null });
+          const copies = (r.ok && r.select) || [];
+          if (wrote && copies.length === 1)
+            l.onSelect({ selector: `#${copies[0]}`, id: copies[0], key: null });
+          else if (wrote && copies.length)
+            l.onSelectMany(
+              copies.map((id) => ({ selector: `#${id}`, id, key: null })),
+            );
           return;
         }
         endDrag();
@@ -1276,7 +1590,19 @@ export function EditLayer({
       )
         return;
       const hit = hitAt(e);
-      l.onSelect(hit && { selector: hit.selector, id: hit.id, key: hit.key });
+      const target =
+        hit &&
+        clickTarget(hit.key, l.selKey, e.metaKey || e.ctrlKey, l.selKeys);
+      const s =
+        hit && target === hit.key
+          ? { selector: hit.selector, id: hit.id, key: hit.key }
+          : target && l.sceneRoot
+            ? selectionAt(l.sceneRoot, target)
+            : null;
+      // Shift toggles the clicked node in the set; a Shift-click on empty canvas keeps it.
+      if (e.shiftKey) {
+        if (s) l.onSelectMany(toggleIn(l.selected, s));
+      } else l.onSelect(s);
     };
     const onCancel = (e: PointerEvent) => {
       const l = live.current;
@@ -1286,6 +1612,7 @@ export function EditLayer({
       }
       if (l.create?.id === e.pointerId) l.create = null;
       if (l.pen?.drag?.id === e.pointerId) l.pen.drag = null;
+      if (l.marquee?.id === e.pointerId) endMarquee();
       kick();
     };
 
@@ -1405,10 +1732,20 @@ export function EditLayer({
         boxOutline(box, c.kind === "ellipse").map((p) => apply(m.toClient, p)),
       );
     };
-    /** Double-click a path or text with the Select tool to edit its points or content in place. */
+    /** Select tool only: double-click selects one level deeper under the pointer; on a selected path or text it edits its points or content in place. */
     const onDblClick = (e: MouseEvent) => {
-      if (live.current.tool === "select" && !live.current.space && !onEditor(e))
-        openEditor(hitAt(e));
+      const l = live.current;
+      if (l.tool !== "select" || l.space || onEditor(e)) return;
+      const hit = hitAt(e);
+      if (!hit) return;
+      const deeper = deeperTarget(hit.key, l.selKey);
+      if (deeper) {
+        const s =
+          deeper === hit.key
+            ? { selector: hit.selector, id: hit.id, key: hit.key }
+            : l.sceneRoot && selectionAt(l.sceneRoot, deeper);
+        if (s) l.onSelect(s);
+      } else if (hit.key === l.selKey) openEditor(hit);
     };
     const onLeave = () => {
       pointer = null;
@@ -1468,8 +1805,11 @@ export function EditLayer({
         return applyView(zoomAt(v, cx, cy, 1 / (fit * v.scale), fit));
       if (code === "Digit2") {
         const l = live.current;
-        const q = l.selKey && l.player?.getNodeQuad(l.selKey);
-        const [b] = q ? snapTargets([q]) : [];
+        const b = unionBox(
+          l.selKeys
+            .map((k) => l.player?.getNodeQuad(k))
+            .filter((q) => !!q) as Pt[][],
+        );
         if (b)
           applyView(
             zoomToRect(
@@ -1495,13 +1835,12 @@ export function EditLayer({
       const into = code === "Equal" || code === "NumpadAdd";
       applyView(zoomAt(v, cx, cy, into ? 1.25 : 1 / 1.25, fit));
     };
-    /** Arrow keys: 1 scene unit (Shift 10), written in the parent space of whatever the move writes. */
+    /** Arrow keys: 1 scene unit (Shift 10), written in the parent space of whatever each move writes. */
     const nudge = (dx: number, dy: number) => {
       const l = live.current;
       const p = l.player;
-      const h = l.movability?.move;
-      if (!p || !l.selKey || !l.onEdit || !writable(h)) return;
-      const target = h?.how === "wrapper" ? parentKey(l.selKey) : l.selKey;
+      const ms = l.movers.filter((m) => writable(m.move));
+      if (!p || !ms.length || !l.onEdit) return;
       const r = area.getBoundingClientRect();
       const probes: [Pt, Pt, Pt] = [
         { x: r.left, y: r.top },
@@ -1515,20 +1854,57 @@ export function EditLayer({
           : null;
       };
       const toScene = map("@");
-      const toTarget = map(target);
       const fromScene = toScene && invert(toScene);
-      if (!fromScene || !toTarget) return;
-      const delta = applyLinear(compose(toTarget, fromScene), { x: dx, y: dy });
+      if (!fromScene) return;
+      const steps: {
+        base: string;
+        type: string;
+        key: string;
+        dx: number;
+        dy: number;
+      }[] = [];
+      for (const m of ms) {
+        const target = m.move.how === "wrapper" ? parentKey(m.key) : m.key;
+        const toTarget = map(target);
+        if (!toTarget) return;
+        const delta = applyLinear(compose(toTarget, fromScene), {
+          x: dx,
+          y: dy,
+        });
+        steps.push({
+          base: m.base,
+          type: m.type,
+          key: target,
+          dx: delta.x,
+          dy: delta.y,
+        });
+      }
       const now = performance.now();
       if (now - l.nudge.at > 1000) l.nudge.run++;
       l.nudge.at = now;
-      if (l.nudging && (l.nudging.base !== l.base || l.nudging.key !== target))
+      const sig = steps.map((s) => s.base).join(",");
+      const keys = steps.map((s) => s.key).join(",");
+      if (
+        l.nudging &&
+        (l.nudging.sig !== sig ||
+          l.nudging.items.map((i) => i.key).join(",") !== keys)
+      )
         flushNudge();
-      l.nudging ??= { base: l.base, type: l.type, key: target, dx: 0, dy: 0 };
-      const n = l.nudging;
-      n.dx += delta.x;
-      n.dy += delta.y;
-      setPreview({ key: target, m: [1, 0, 0, 1, n.dx, n.dy] });
+      l.nudging ??= {
+        sig,
+        items: steps.map((s) => ({ ...s, dx: 0, dy: 0 })),
+        skipped: l.movers.filter((m) => !writable(m.move)).map((m) => m.base),
+      };
+      l.nudging.items.forEach((it, i) => {
+        it.dx += steps[i].dx;
+        it.dy += steps[i].dy;
+      });
+      setPreview(
+        l.nudging.items.map((i) => ({
+          key: i.key,
+          m: [1, 0, 0, 1, i.dx, i.dy],
+        })),
+      );
     };
     const ARROWS: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0],
@@ -1554,6 +1930,12 @@ export function EditLayer({
         if (area.hasPointerCapture(cr.id)) area.releasePointerCapture(cr.id);
         live.current.create = null;
         kick();
+        return;
+      }
+      if (e.key === "Escape" && live.current.marquee) {
+        e.preventDefault();
+        endMarquee();
+        down = null;
         return;
       }
       if (e.key === "Escape" && live.current.drag) {
@@ -1598,7 +1980,21 @@ export function EditLayer({
       if (action && l.selection && l.onEdit && !l.pen && !l.editing) {
         // Also stops the browser's own Cmd+[ (back) and Cmd+G (find next).
         e.preventDefault();
-        if (l.selection.selector !== "root")
+        // Reorder is single-node only; a set deletes or groups as one edit.
+        if (multiOf(l)) {
+          if (action.kind === "delete" || action.kind === "group")
+            runSetAction(
+              {
+                source: l.source,
+                player: l.player,
+                onEdit: l.onEdit,
+                onSelect: l.onSelect,
+                onSelectMany: l.onSelectMany,
+              },
+              l.selected,
+              action.kind,
+            );
+        } else if (l.selection.selector !== "root")
           runLayerAction(
             {
               source: l.source,
@@ -1615,9 +2011,8 @@ export function EditLayer({
       if (
         arrow &&
         !l.editing &&
-        live.current.selKey &&
         live.current.onEdit &&
-        writable(live.current.movability?.move) &&
+        live.current.movers.some((m) => writable(m.move)) &&
         !e.altKey &&
         !e.metaKey &&
         !e.ctrlKey &&
@@ -1657,6 +2052,7 @@ export function EditLayer({
       syncCursor();
     };
     const onBlur = () => {
+      endMarquee();
       releaseSpace();
       live.current.arrows.clear();
       flushNudge();
@@ -1738,7 +2134,9 @@ export function EditLayer({
     };
   }, [wrapperRef, areaRef, flushNudge]);
 
-  const showHandles = tool === "select" && !!movability && !!selKey && !editing;
+  // NOTE: a set gets no resize/rotate handles; a group transform around the union box would add them.
+  const showHandles =
+    tool === "select" && !!movability && !!selKey && !editing && !multi;
   const Editor = editing && EDITORS?.[editing.kind];
   const area = areaRef.current;
   const scaleOff =
@@ -1749,7 +2147,9 @@ export function EditLayer({
     movability && !writable(movability.rotate)
       ? reasonOf(movability.rotate)
       : null;
-  const notice = noticeFor(base, movability?.move, dragging, sharedCount);
+  const notice = multi
+    ? null
+    : noticeFor(base, movability?.move, dragging, sharedCount);
 
   // Handle cursors are written per frame; a change in what's allowed forces the next layout.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-lay out when the gates change
@@ -1768,6 +2168,16 @@ export function EditLayer({
         <polygon
           ref={hoverPoly}
           className="fill-none stroke-sky-400/70"
+          strokeWidth={1}
+        />
+        <path
+          ref={outlinePath}
+          className="fill-none stroke-sky-400/80"
+          strokeWidth={1}
+        />
+        <polygon
+          ref={marqueePoly}
+          className="fill-sky-400/10 stroke-sky-400"
           strokeWidth={1}
         />
         <polygon
@@ -1919,6 +2329,25 @@ export function EditLayer({
     </>
   );
 }
+
+/** Keys the marquee overlay outlines: its hits, or with Shift the start set toggled by them. */
+function marqueeShown(mq: Marquee): void {
+  if (!mq.shift) {
+    mq.shown = mq.hits;
+    return;
+  }
+  const start = mq.base.map((s) => s.key).filter((k) => k !== null);
+  mq.shown = [
+    ...start.filter((k) => !mq.hits.includes(k)),
+    ...mq.hits.filter((k) => !start.includes(k)),
+  ];
+}
+
+/** One toast naming the nodes a set operation left out. */
+const toastSkipped = (names: string[]) =>
+  toast.warning(`Skipped ${names.join(", ")}`, {
+    description: "These can't be moved here; select one alone to see why.",
+  });
 
 const reasonOf = (h: Handling) =>
   h.how === "disabled" || h.how === "wrap" ? h.reason : "";

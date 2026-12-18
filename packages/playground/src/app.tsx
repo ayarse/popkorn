@@ -1,5 +1,5 @@
 import type { PopkornPlayer, SceneNode } from "@popkorn/player";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import AgentPanel from "@/components/agent/agent-panel";
 import { AppHeader } from "@/components/app-header";
@@ -11,6 +11,7 @@ import {
   selectionAt,
   selectionFor,
 } from "@/components/edit/scene-keys";
+import { sameNode, toggleIn } from "@/components/edit/select-logic";
 import { ImportModal } from "@/components/import-modal";
 import { PlayerPanel } from "@/components/player-panel";
 import { ShareModal } from "@/components/share-modal";
@@ -47,7 +48,13 @@ function App({
 }) {
   const scene = useScene();
   const lottieCompat = useLottieCompat(scene.playerSource);
-  const [selection, setSelection] = useState<Selection | null>(null);
+  // The whole selection; the last entry is the primary (last clicked), which single-node UI reads.
+  const [selected, setSelected] = useState<Selection[]>([]);
+  const selection = selected[selected.length - 1] ?? null;
+  const setSelection = useCallback(
+    (s: Selection | null) => setSelected(s ? [s] : []),
+    [],
+  );
   const selectedSelector = selection?.selector ?? null;
   const [sceneRoot, setSceneRoot] = useState<SceneNode | null>(null);
   useWebMcp(
@@ -73,7 +80,17 @@ function App({
 
   // A rebuild keeps the selected node if it still exists.
   useEffect(() => {
-    if (sceneRoot) setSelection((s) => s && reconcileSelection(sceneRoot, s));
+    if (!sceneRoot) return;
+    setSelected((list) => {
+      const next: Selection[] = [];
+      for (const s of list) {
+        const r = reconcileSelection(sceneRoot, s);
+        if (r && !next.some((x) => sameNode(x, r))) next.push(r);
+      }
+      return next.length === list.length && next.every((s, i) => s === list[i])
+        ? list
+        : next;
+    });
   }, [sceneRoot]);
 
   // Desktop: editor | player | copilot. Mobile: player on top / editor below,
@@ -118,8 +135,9 @@ function App({
   // Inspector/canvas seam: the edit result (keyed at the playhead with auto-key on) for the caller to commit.
   // Canvas and inspector writes; with auto-key on, the selected rule's changed values become keyframes at the playhead.
   // NOTE: only the selected rule is re-keyed; a drag that writes a wrapper group stays a static edit.
+  // NOTE: a multi-selection edit stays static; keying it means running autoKeyEdit per changed rule.
   const editSource = (next: string, coalesceKey?: string) => {
-    const sel = selection?.selector;
+    const sel = selected.length > 1 ? undefined : selection?.selector;
     const r =
       editing && autoKey && sel
         ? autoKeyEdit(scene.source, next, sel, {
@@ -154,10 +172,10 @@ function App({
     };
     player.addEventListener("popkorn:click", onClick);
     return () => player.removeEventListener("popkorn:click", onClick);
-  }, [player]);
+  }, [player, setSelection]);
   // Undo/redo for the buttons and shortcuts; the timeline restores the play position on the next ready.
   const stepHistory = (redo: boolean) => {
-    if (!(redo ? scene.canRedo : scene.canUndo)) return;
+    if (!scene.canStep(redo ? "redo" : "undo")) return;
     timelineRef.current?.hold();
     if (redo) scene.redo();
     else scene.undo();
@@ -303,11 +321,13 @@ function App({
               mode={mode}
               onModeChange={setMode}
               selection={selection}
+              selected={selected}
               onSelect={(s) => {
                 // A new text element opens the inspector to type its content.
                 if (s?.focus) setPanelTab("inspector");
                 setSelection(s);
               }}
+              onSelectMany={setSelected}
               onEdit={editSource}
               exportTarget={scene.exportTarget}
               onExportTargetChange={scene.setExportTarget}
@@ -354,7 +374,9 @@ function App({
               player={player}
               sceneRoot={sceneRoot}
               selection={selection}
+              selected={selected}
               onSelect={setSelection}
+              onSelectMany={setSelected}
             />
           )}
         </div>
@@ -367,18 +389,19 @@ function App({
             source={scene.source}
             onEditSource={scene.replaceSource}
             selectedKey={selection?.key ?? null}
-            onSelectSelector={(sel, key) =>
-              setSelection(
-                (sceneRoot &&
-                  (key
-                    ? selectionAt(sceneRoot, key)
-                    : selectionFor(sceneRoot, sel))) ?? {
-                  selector: sel,
-                  id: sel.replace(/^[#.]/, ""),
-                  key: null,
-                },
-              )
-            }
+            selectedKeys={selected.map((s) => s.key)}
+            onSelectSelector={(sel, key, toggle) => {
+              const s = (sceneRoot &&
+                (key
+                  ? selectionAt(sceneRoot, key)
+                  : selectionFor(sceneRoot, sel))) ?? {
+                selector: sel,
+                id: sel.replace(/^[#.]/, ""),
+                key: null,
+              };
+              if (toggle) setSelected(toggleIn(selected, s));
+              else setSelection(s);
+            }}
             onUndo={() => stepHistory(false)}
             onRedo={() => stepHistory(true)}
             canUndo={scene.canUndo}
