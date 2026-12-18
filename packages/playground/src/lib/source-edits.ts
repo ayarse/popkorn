@@ -1689,6 +1689,87 @@ export function reorderRule(
   return commitStructural(source, out, cur.errs);
 }
 
+/** Copy the rule and its children right after it, every id renamed fresh; `ids` maps old id → new. */
+export function duplicateRule(
+  source: string,
+  selector: string,
+): SourceEditResult & { ids?: Map<string, string> } {
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return fail(cur);
+  const t = structuralTarget(source, selector);
+  if (typeof t === "string") return fail(t);
+  if (!t.placed) return fail("it is inside a symbol definition (@define)");
+  const a = analyze(source, selector);
+  if (typeof a === "string") return fail(a);
+  const refusal = wrapRefusal(source, a);
+  if (refusal) return fail(refusal);
+  const { rule, siblings } = t.placed;
+  if (usesSiblingFns(source, siblings))
+    return fail(
+      "it or a sibling uses sibling-index()/sibling-count(), which a copy would change",
+    );
+  const rules = subtree(rule);
+  const code = codeOnly(source);
+  const start = blockStart(source, rule);
+  const end = rule.span.end;
+  const outside = code.slice(0, start) + code.slice(end);
+  for (const r of rules) {
+    const name = r.selector.name;
+    if (r.selector.type !== "id")
+      return fail(`its child ${ruleSelText(r)} is a class rule`);
+    if (
+      r.declarations.some(
+        (d) => d.property === "repeat" || d.property === "use",
+      )
+    )
+      return fail(`${ruleSelText(r)} repeats or instances a symbol`);
+    if (HEX_LIKE.test(name))
+      return fail(
+        `#${name} reads as a hex colour, so it can't be renamed safely`,
+      );
+    if (
+      new RegExp(`mask[\\w-]*\\s*:[^;}]*#${escapeRe(name)}(?![\\w-])`).test(
+        outside,
+      )
+    )
+      return fail(`#${name} is a mask source`);
+  }
+  // Fresh ids, kept clear of each other as well as of the file.
+  const ids = new Map<string, string>();
+  const taken = takenNames(source);
+  const given = new Set<string>();
+  for (const r of rules) {
+    const base = r.selector.name.replace(/-\d+$/, "");
+    let i = 1;
+    while (taken(`${base}-${i}`) || given.has(`${base}-${i}`)) i++;
+    given.add(`${base}-${i}`);
+    ids.set(r.selector.name, `${base}-${i}`);
+  }
+  const text = source.slice(start, end);
+  const textCode = code.slice(start, end);
+  const refs = [...ids.keys()].flatMap((old) =>
+    [...textCode.matchAll(tokenRe(old, "#"))].map((m) => ({
+      start: m.index,
+      end: m.index + old.length + 1,
+      text: `#${ids.get(old)}`,
+    })),
+  );
+  const copy = applySplices(text, refs);
+  const ownLine =
+    source.slice(lineStartOf(source, start), start).trim() === "" &&
+    /^[ \t]*(?:\r?\n|$)/.test(source.slice(end));
+  const { nl } = styleOf(source);
+  const sep = ownLine
+    ? `${nl}${findParent(t.loc.rules, rule) ? "" : nl}${indentAt(source, start)}`
+    : " ";
+  const out = applySplices(source, [{ start: end, end, text: sep + copy }]);
+  const r = commitStructural(source, out, cur.errs);
+  if (!r.ok) return r;
+  if (countNodeRules(out) !== countNodeRules(source) + rules.length)
+    return fail("the copy did not parse as elements; not applied");
+  return { ...r, ids };
+}
+
 /** Wrap the rule in a new `group-N` (identity translate, so it moves like any group). */
 export function groupRule(
   source: string,

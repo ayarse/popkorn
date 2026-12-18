@@ -118,17 +118,20 @@ export const handlePoint = (b: Box, h: Handle): Pt => ({
   y: b.y + ((h.hy + 1) / 2) * b.height,
 });
 
-/** Scale factors for dragging handle `h` to local `p`, about the opposite handle; never flips. */
+/** Scale factors for dragging handle `h` to local `p`, about the opposite handle (or the centre); never flips. */
 export function resizeFactors(
   b: Box,
   h: Handle,
   p: Pt,
   uniform: boolean,
+  fromCentre = false,
 ): { fx: number; fy: number; anchor: Pt } {
-  const anchor = handlePoint(b, {
-    hx: (-h.hx as Handle["hx"]) || 0,
-    hy: (-h.hy as Handle["hy"]) || 0,
-  });
+  const anchor = handlePoint(
+    b,
+    fromCentre
+      ? { hx: 0, hy: 0 }
+      : { hx: (-h.hx as Handle["hx"]) || 0, hy: (-h.hy as Handle["hy"]) || 0 },
+  );
   const at = handlePoint(b, h);
   const f = (axis: "x" | "y", size: number, on: number) =>
     on === 0
@@ -193,6 +196,7 @@ export function resizeDrag(
   handle: Handle,
   delta: Pt,
   uniform: boolean,
+  fromCentre = false,
 ): { fx: number; fy: number; anchor: Pt; ghost: Pt[] } {
   const at = handlePoint(m.box, handle);
   const d = applyLinear(m.toLocal, delta);
@@ -201,6 +205,7 @@ export function resizeDrag(
     handle,
     { x: at.x + d.x, y: at.y + d.y },
     uniform,
+    fromCentre,
   );
   const q = f.anchor;
   const ghost = corners(m.box).map((c) =>
@@ -239,4 +244,19 @@ export function rotateDrag(
     target,
     ghost: corners(m.box).map((c) => apply(toClient, apply(m.local, c))),
   };
+}
+
+/** A drag delta locked to its dominant axis (Shift-move); `axis` is the one kept. */
+export function axisLock(d: Pt): Pt & { axis: "x" | "y" } {
+  return Math.abs(d.x) >= Math.abs(d.y)
+    ? { x: d.x, y: 0, axis: "x" }
+    : { x: 0, y: d.y, axis: "y" };
+}
+
+const CURSORS = ["ew", "nwse", "ns", "nesw"];
+
+/** The standard resize cursor nearest a client direction (y down). */
+export function resizeCursor(dx: number, dy: number): string {
+  const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 180) % 180;
+  return `${CURSORS[Math.round(deg / 45) % 4]}-resize`;
 }

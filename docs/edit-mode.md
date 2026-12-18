@@ -37,10 +37,23 @@ Click empty canvas or press **Escape** to clear the selection.
 A selected element gets a box with handles:
 
 - **Move:** drag inside the box, or nudge with the arrow keys (1 unit, or 10
-  with Shift).
-- **Resize:** drag a corner or edge handle. Hold Shift to keep the aspect
-  ratio.
-- **Rotate:** drag the rotate handle. Hold Shift to snap to 15° steps.
+  with Shift). Hold Shift while dragging to move along one axis only. Hold Alt
+  as you start the drag to move a copy instead; the copy becomes the selection.
+- **Snapping:** while you move, the box's edges and centre snap to the edges
+  and centres of its sibling elements and the stage, and pink guides show what
+  it lined up with. Hold Cmd/Ctrl to move freely.
+- **Resize:** drag a corner handle or anywhere along an edge. Hold Shift to
+  keep the aspect ratio, and Alt to resize from the centre.
+- **Rotate:** drag the rotate handle, or drag just outside any corner. Hold
+  Shift to snap to 15° steps.
+
+The handles' grab areas reach a little past the box, so small shapes stay easy
+to grab. On a very small shape the handles move outside it, so you can still
+drag the shape itself.
+
+An Alt-drag copy gets fresh ids for the element and everything inside it.
+Popkorn refuses to copy a class rule, a `repeat`, a symbol instance, a mask
+source, or an element whose siblings use `sibling-index()`, and says why.
 
 Popkorn writes each change where the element is placed in the source: its
 geometry (`x`, `cx`, ...) or its `transform`. When an element's transform is
@@ -56,9 +69,12 @@ notice tells you how many elements an edit will change.
 ### Pan and zoom
 
 Scroll to pan. Pinch on a trackpad, or hold Cmd/Ctrl and scroll, to zoom around
-the pointer. Hold Space and drag, drag with the middle mouse button, or pick the
-**Hand** tool to pan by dragging. The dock's reset button fits the scene back to
-the view, and leaving Edit mode resets the view too.
+the pointer. Cmd/Ctrl and = or - zoom in or out around the centre of the view.
+Shift+0 shows the scene at its actual size (100%), Shift+1 fits the stage, and
+Shift+2 zooms to the selection. Zoom goes from 2% to 25,600%. Hold Space and
+drag, drag with the middle mouse button, or pick the **Hand** tool to pan by
+dragging. The zoom readout in the dock shows the zoom level; click it to fit
+the stage again. Leaving Edit mode resets the view too.
 
 ## Tools
 
@@ -68,11 +84,15 @@ works whenever you're not typing in a field.
 - **Select (V)** selects and transforms elements.
 - **Hand (H)** pans the view.
 - **Rectangle (R)** and **Ellipse (O)** share a slot in the dock. Drag to draw
-  (Shift for a square or circle), or click to place a 100-unit shape. New
+  (Shift for a square or circle, Alt to draw out from the centre), or click to
+  place a 100-unit shape. New
   shapes get a visible fill so they never land invisible.
 - **Pen (P)** draws a path. Click to place a corner point, drag to pull out a
   curve handle, click the first point to close the shape, and press Enter or
-  double-click to finish an open path. Escape discards it.
+  double-click to finish an open path. Escape discards it. A dragged handle is
+  mirrored on both sides of its point; hold Alt to move only the outgoing side.
+  Hold Shift to keep the new segment, or the handle, at 15° steps. Two points
+  close into a shape when a curve joins them.
 - **Text (T)** places a text element where you click and puts the cursor in
   the inspector's text field so you can type its content.
 
@@ -186,7 +206,13 @@ keep prompting.
 | Enter | Finish an open pen path |
 | Hold Space + drag | Pan |
 | Cmd/Ctrl + scroll, or pinch | Zoom |
-| Shift while dragging | Square or circle when drawing, keep aspect when resizing, 15° steps when rotating |
+| Cmd/Ctrl + = / Cmd/Ctrl + - | Zoom in / out |
+| Shift + 0 | Zoom to 100% |
+| Shift + 1 | Fit the stage |
+| Shift + 2 | Zoom to the selection |
+| Shift while dragging | Move along one axis, square or circle when drawing, keep aspect when resizing, 15° steps when rotating or drawing with the Pen |
+| Alt while dragging | Move a copy (hold it as the move starts), resize or draw from the centre, split a Pen handle |
+| Cmd/Ctrl while moving | Turn snapping off |
 | Cmd/Ctrl + Z | Undo |
 | Shift + Cmd/Ctrl + Z, or Ctrl + Y | Redo |
 

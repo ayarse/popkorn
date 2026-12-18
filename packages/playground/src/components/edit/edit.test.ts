@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { dragBox, penD, penRule, shapeRule, textRule } from "./create";
+import {
+  canClose,
+  dragBox,
+  penD,
+  penRule,
+  shapeRule,
+  snapAngle,
+  textRule,
+} from "./create";
 import {
   ancestorKeys,
   countBySelector,
@@ -17,7 +25,7 @@ import {
   stepNumber,
   varName,
 } from "./values";
-import { zoomAt } from "./view";
+import { clampScale, zoomAt, zoomToRect } from "./view";
 
 const n = (id: string, children: TreeNode[] = [], className?: string) => ({
   id,
@@ -102,7 +110,35 @@ describe("view", () => {
     expect(v.scale).toBe(2);
     expect(v.x + 100 * v.scale).toBe(110);
     expect(v.y + 100 * v.scale).toBe(120);
-    expect(zoomAt(v, 0, 0, 1000).scale).toBe(16);
+    expect(zoomAt(v, 0, 0, 1000).scale).toBe(256);
+    expect(zoomAt(v, 0, 0, 1e-6).scale).toBe(0.02);
+    // With fit 2 (scale 1 = 200%), the 25,600% cap is scale 128.
+    expect(zoomAt(v, 0, 0, 1000, 2).scale).toBe(128);
+    expect(clampScale(0.001, 0.5)).toBe(0.04);
+  });
+
+  test("zoomToRect centres the rect with padding, fitting the tighter axis", () => {
+    // Under v, a content rect 0..100 x 0..50 draws at 10..210 x 20..120.
+    const v = { x: 10, y: 20, scale: 2 };
+    const out = zoomToRect(
+      v,
+      { x: 0, y: 0, width: 600, height: 400 },
+      { x: 10, y: 20, width: 200, height: 100 },
+      50,
+    );
+    expect(out.scale).toBe(5);
+    // Content centre (50, 25) lands on the viewport centre (300, 200).
+    expect(out.x + 50 * out.scale).toBe(300);
+    expect(out.y + 25 * out.scale).toBe(200);
+    // A zero-size rect zooms to the cap instead of dividing by zero.
+    expect(
+      zoomToRect(
+        v,
+        { x: 0, y: 0, width: 600, height: 400 },
+        { x: 0, y: 0, width: 0, height: 0 },
+        40,
+      ).scale,
+    ).toBe(256);
   });
 });
 
@@ -125,11 +161,13 @@ import {
 import {
   affineFrom3,
   apply,
+  axisLock,
   corners,
   frameOf,
   fromMatrix,
   invert,
   measureQuad,
+  resizeCursor,
   resizeDrag,
   resizeFactors,
   rotateDrag,
@@ -234,6 +272,32 @@ describe("drag gestures", () => {
     [PATH, "p", "path"],
     [RECT, "r", "rect"],
   ] as const)
+    for (const uniform of [false, true])
+      test(`resize ${type} from the centre (Alt${uniform ? "+Shift" : ""}): lands on the ghost, centre stays`, () => {
+        const { n, m } = setup(src, id, type);
+        const r = resizeDrag(
+          m,
+          { hx: 1, hy: 1 },
+          { x: 37, y: -21 },
+          uniform,
+          true,
+        );
+        const res = resizeElement(src, `#${id}`, type, frameOf(n, m.box), r);
+        if (!res.ok) throw new Error(res.error);
+        const out = landed(res.source, id, type);
+        expectNear(out, r.ghost);
+        const before = landed(src, id, type);
+        const mid = (q: P[]) => ({
+          x: (q[0].x + q[2].x) / 2,
+          y: (q[0].y + q[2].y) / 2,
+        });
+        expectNear([mid(out)], [mid(before)]);
+      });
+
+  for (const [src, id, type] of [
+    [PATH, "p", "path"],
+    [RECT, "r", "rect"],
+  ] as const)
     for (const snap of [false, true])
       test(`rotate ${type}${snap ? " (Shift)" : ""}: lands on the ghost`, () => {
         const { n, m, toParent } = setup(src, id, type);
@@ -274,6 +338,33 @@ test("resizeFactors: edge handles scale one axis about the centre; Shift and cla
   });
 });
 
+test("resizeFactors from the centre: the opposite side mirrors", () => {
+  const b = { x: 0, y: 0, width: 100, height: 50 };
+  expect(
+    resizeFactors(b, { hx: 1, hy: 0 }, { x: 150, y: 0 }, false, true),
+  ).toEqual({ fx: 2, fy: 1, anchor: { x: 50, y: 25 } });
+  expect(
+    resizeFactors(b, { hx: -1, hy: 1 }, { x: -50, y: 50 }, true, true),
+  ).toMatchObject({ fx: 2, fy: 2 });
+});
+
+test("axisLock keeps the dominant axis", () => {
+  expect(axisLock({ x: 30, y: -10 })).toEqual({ x: 30, y: 0, axis: "x" });
+  expect(axisLock({ x: 3, y: -10 })).toEqual({ x: 0, y: -10, axis: "y" });
+});
+
+test("resizeCursor picks the nearest standard cursor for a direction", () => {
+  expect(resizeCursor(1, 0)).toBe("ew-resize");
+  expect(resizeCursor(-1, 0.1)).toBe("ew-resize");
+  expect(resizeCursor(0, -1)).toBe("ns-resize");
+  expect(resizeCursor(1, 1)).toBe("nwse-resize");
+  expect(resizeCursor(1, -1)).toBe("nesw-resize");
+  // A box rotated 30°: its right edge handle points 30° below the x axis.
+  expect(resizeCursor(Math.cos(Math.PI / 6), Math.sin(Math.PI / 6))).toBe(
+    "nwse-resize",
+  );
+});
+
 test("affineFrom3 maps the triangle and inverts", () => {
   const s: [P, P, P] = [
     { x: 0, y: 0 },
@@ -302,6 +393,18 @@ describe("creation", () => {
     expect(dragBox({ x: 0, y: 0 }, { x: 40, y: -10 }, true)).toEqual({
       x: 0,
       y: -40,
+      width: 40,
+      height: 40,
+    });
+    expect(dragBox({ x: 50, y: 50 }, { x: 60, y: 30 }, false, true)).toEqual({
+      x: 40,
+      y: 30,
+      width: 20,
+      height: 40,
+    });
+    expect(dragBox({ x: 50, y: 50 }, { x: 60, y: 30 }, true, true)).toEqual({
+      x: 30,
+      y: 30,
       width: 40,
       height: 40,
     });
@@ -336,6 +439,42 @@ describe("creation", () => {
         true,
       ),
     ).toBe("M0 0 L10 0 L0 10 L0 0 Z");
+  });
+
+  test("pen: Alt-split handles, two-point close needs a curve, Shift snaps to 15°", () => {
+    const split = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0, out: { x: 15, y: 5 }, in: { x: 10, y: -5 } },
+      { x: 20, y: 0 },
+    ];
+    expect(penD(split, false)).toBe("M0 0 C0 0 10 -5 10 0 C15 5 20 0 20 0");
+    expect(
+      canClose([
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+      ]),
+    ).toBe(false);
+    const lens = [
+      { x: 0, y: 0, out: { x: 5, y: -5 } },
+      { x: 10, y: 0 },
+    ];
+    expect(canClose(lens)).toBe(true);
+    expect(penD(lens, true)).toBe("M0 0 C5 -5 10 0 10 0 C10 0 -5 5 0 0 Z");
+    const s = snapAngle({ x: 0, y: 0 }, { x: 10, y: 1 });
+    expect(s.x).toBeCloseTo(Math.hypot(10, 1), 6);
+    expect(s.y).toBeCloseTo(0, 6);
+    const d = snapAngle({ x: 0, y: 0 }, { x: 10, y: 11 });
+    expect(d.x).toBeCloseTo(d.y, 6);
+    expect(
+      penRule(
+        "p",
+        [
+          { x: 0, y: 0, out: { x: 4, y: 0 }, in: { x: 0, y: 4 } },
+          { x: 10, y: 0 },
+        ],
+        false,
+      ),
+    ).toContain("d: 'M-5 0 C-1 0 5 0 5 0'");
   });
 
   test("penRule centres d on the anchors and places it with a translate", () => {

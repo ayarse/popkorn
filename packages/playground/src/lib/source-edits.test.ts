@@ -3,6 +3,7 @@ import {
   addRule,
   deleteRule,
   describeRule,
+  duplicateRule,
   getDeclarations,
   groupRule,
   renameRule,
@@ -778,4 +779,72 @@ test("groupRule wraps in a fresh group-N", () => {
     "#group-2 {\n  transform: translate(0px, 0px);\n\n  > #a { type: rect; }\n}",
   );
   expect(bad(groupRule(".c { type: rect; }", ".c"))).toContain("class rule");
+});
+
+test("duplicateRule copies the subtree after the original with fresh ids", () => {
+  const src =
+    "#a { type: rect; }\n\n#g {\n  type: group;\n  > #c { type: rect; mask: #m; }\n  > #m { type: rect; }\n  &:hover { > #c { fill: red; } }\n}\n";
+  const r = duplicateRule(src, "#g");
+  expect(ok(r)).toBe(
+    `${src.trimEnd()}\n\n#g-1 {\n  type: group;\n  > #c-1 { type: rect; mask: #m-1; }\n  > #m-1 { type: rect; }\n  &:hover { > #c-1 { fill: red; } }\n}\n`,
+  );
+  expect(r.ok && r.ids?.get("c")).toBe("c-1");
+  const nested = "#g {\n  type: group;\n  > #rect-1 { type: rect; }\n}\n";
+  expect(ok(duplicateRule(nested, "#rect-1"))).toBe(
+    "#g {\n  type: group;\n  > #rect-1 { type: rect; }\n  > #rect-2 { type: rect; }\n}\n",
+  );
+  expect(ok(duplicateRule("#a { type: rect; } #b { type: rect; }", "#a"))).toBe(
+    "#a { type: rect; } #a-1 { type: rect; } #b { type: rect; }",
+  );
+});
+
+test("duplicateRule refuses classes, repeats, symbols, sibling functions and mask sources", () => {
+  expect(bad(duplicateRule(".c { type: rect; }", ".c"))).toContain("class");
+  expect(bad(duplicateRule("#a { type: rect; repeat: 3; }", "#a"))).toContain(
+    "repeat",
+  );
+  expect(
+    bad(
+      duplicateRule(
+        "#a { type: rect; x: calc(sibling-index() * 10px); }\n#b { type: rect; }",
+        "#b",
+      ),
+    ),
+  ).toContain("sibling-index");
+  expect(
+    bad(
+      duplicateRule("#m { type: rect; mask: #w; }\n#w { type: rect; }", "#w"),
+    ),
+  ).toContain("mask source");
+  expect(
+    bad(
+      duplicateRule("@define s { > #c { type: rect; } }\n#i { use: s; }", "#c"),
+    ),
+  ).toContain("symbol definition");
+});
+
+test("duplicateRule then moveElement moves only the copy (geometry and wrapper)", () => {
+  const geo =
+    "#a {\n  type: rect;\n  x: 10px;\n  y: 20px;\n  width: 5px;\n  height: 5px;\n}\n";
+  const d1 = duplicateRule(geo, "#a");
+  if (!d1.ok) throw new Error(d1.error);
+  const id = d1.ids?.get("a");
+  const out = ok(moveElement(d1.source, `#${id}`, "rect", 7, -3));
+  expect(out.startsWith(geo.trimEnd())).toBe(true);
+  expect(out).toContain(`#${id} {\n  type: rect;\n  x: 17px;\n  y: 17px;`);
+
+  const wrapped = [
+    "@keyframes spin { to { transform: rotate(360deg); } }",
+    "#w {\n  transform: translate(50px, 60px);\n\n  > #s { type: rect; width: 4px; height: 4px; animation: spin 1s; }\n}",
+    "",
+  ].join("\n");
+  const d2 = duplicateRule(wrapped, "#w");
+  if (!d2.ok) throw new Error(d2.error);
+  const child = d2.ids?.get("s");
+  expect(child).toBe("s-1");
+  const moved = ok(moveElement(d2.source, `#${child}`, "rect", 5, 5));
+  expect(moved.startsWith(wrapped.trimEnd())).toBe(true);
+  expect(moved).toContain(
+    "#w-1 {\n  transform: translate(55px, 65px);\n\n  > #s-1 {",
+  );
 });

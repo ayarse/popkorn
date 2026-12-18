@@ -1,6 +1,7 @@
 import {
   computeLocalMatrix,
   type PopkornPlayer,
+  parse,
   type SceneNode,
 } from "@popkorn/player";
 import {
@@ -24,11 +25,13 @@ import {
 import { commitEdit, type OnEdit } from "@/components/edit/commit";
 import {
   boxOutline,
+  canClose,
   dragBox,
   type PenPoint,
   penD,
   penRule,
   shapeRule,
+  snapAngle,
   textRule,
 } from "@/components/edit/create";
 import { type LayerAction, runLayerAction } from "@/components/edit/layer-ops";
@@ -37,6 +40,7 @@ import {
   affineFrom3,
   apply,
   applyLinear,
+  axisLock,
   compose,
   frameOf,
   fromMatrix,
@@ -44,6 +48,7 @@ import {
   invert,
   type Measure,
   measureQuad,
+  resizeCursor,
   resizeDrag,
   rotateDrag,
 } from "@/components/edit/manipulate";
@@ -55,16 +60,24 @@ import {
   type Selection,
 } from "@/components/edit/scene-keys";
 import {
+  type Box as SnapBox,
+  type SnapGuide,
+  snapMove,
+  snapTargets,
+} from "@/components/edit/snap";
+import {
   FIT_VIEW,
   type View,
   viewTransform,
   zoomAt,
+  zoomToRect,
 } from "@/components/edit/view";
 import { type DockTool, isTyping, ToolDock } from "@/components/ui/tool-dock";
 import {
   addRule,
   describeMovability,
   describeRule,
+  duplicateRule,
   type Handling,
   moveElement,
   type Pt,
@@ -124,28 +137,45 @@ interface Pen {
   last: { t: number; x: number; y: number } | null;
   /** Pointer position (client) for the rubber band. */
   hover: Pt | null;
+  /** Shift held: segments and handles snap to 15° steps. */
+  shift: boolean;
 }
 
 /** Pointer travel (client px) below which a press is a click, not a drag. */
 const DRAG_SLOP = 3;
+/** Client px a handle's hit area reaches outside the box edge. */
+const REACH = 8;
+/** Client px of each corner's rotate zone, beyond the resize reach. */
+const ROTATE_ZONE = 18;
+/** Boxes narrower than this (client px) keep their handles outside. */
+const SMALL_BOX = 16;
+/** Client px within which a move snaps to sibling and stage edges. */
+const SNAP_TOLERANCE = 5;
+/** Padding (client px) around the selection for zoom to selection. */
+const ZOOM_PAD = 40;
+const CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+] as const;
 
 const SIDES = ["top", "middle", "bottom"];
 const ENDS = ["left", "centre", "right"];
-const HANDLES: (Handle & { label: string; cursor: string })[] = (
+const HANDLES: (Handle & { label: string })[] = (
   [
-    [-1, -1, "nwse"],
-    [0, -1, "ns"],
-    [1, -1, "nesw"],
-    [1, 0, "ew"],
-    [1, 1, "nwse"],
-    [0, 1, "ns"],
-    [-1, 1, "nesw"],
-    [-1, 0, "ew"],
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [-1, 1],
+    [-1, 0],
   ] as const
-).map(([hx, hy, c]) => ({
+).map(([hx, hy]) => ({
   hx,
   hy,
-  cursor: `${c}-resize`,
   label:
     hx && hy
       ? `Resize from the ${SIDES[hy + 1]}-${ENDS[hx + 1]} corner`
@@ -162,8 +192,58 @@ interface Drag {
   x: number;
   y: number;
   shift: boolean;
+  /** Alt held now: resize from the centre. */
+  alt: boolean;
+  /** Cmd/Ctrl held now: snapping suspended. */
+  mod: boolean;
+  /** Alt was held at the press: the move drags a copy. */
+  copy: boolean;
+  /** The dragged box and its snap targets (client), collected once when a move starts. */
+  snap: { box: SnapBox; targets: SnapBox[] } | null;
   started: boolean;
   handle?: Handle;
+}
+
+const dragAt = (
+  e: { pointerId: number; clientX: number; clientY: number },
+  kind: DragKind,
+  mods: {
+    shiftKey: boolean;
+    altKey: boolean;
+    metaKey: boolean;
+    ctrlKey: boolean;
+  },
+  handle?: Handle,
+): Drag => ({
+  kind,
+  id: e.pointerId,
+  x0: e.clientX,
+  y0: e.clientY,
+  x: e.clientX,
+  y: e.clientY,
+  shift: mods.shiftKey,
+  alt: mods.altKey,
+  mod: mods.metaKey || mods.ctrlKey,
+  copy: kind === "move" && mods.altKey,
+  snap: null,
+  started: false,
+  handle,
+});
+
+// NOTE: only moves snap; resize snapping would run the dragged handle through snapMove in the same way.
+/** The client move a drag makes: Shift locks the dominant axis, then snapping adjusts it (Cmd/Ctrl suspends). */
+function moveDelta(d: Drag): { dx: number; dy: number; guides: SnapGuide[] } {
+  let dx = d.x - d.x0;
+  let dy = d.y - d.y0;
+  const lock = d.shift ? axisLock({ x: dx, y: dy }) : null;
+  if (lock) ({ x: dx, y: dy } = lock);
+  if (!d.snap || d.mod) return { dx, dy, guides: [] };
+  const s = snapMove(d.snap.box, dx, dy, d.snap.targets, SNAP_TOLERANCE);
+  return {
+    dx: lock?.axis === "y" ? 0 : s.dx,
+    dy: lock?.axis === "x" ? 0 : s.dy,
+    guides: lock ? s.guides.filter((g) => g.axis === lock.axis) : s.guides,
+  };
 }
 
 const parentKey = (key: string) => {
@@ -219,8 +299,10 @@ export function EditLayer({
   const ghostPoly = useRef<SVGPolygonElement>(null);
   const penPathRef = useRef<SVGPathElement>(null);
   const penStartRef = useRef<SVGCircleElement>(null);
+  const guidePath = useRef<SVGPathElement>(null);
   const handlesRef = useRef<HTMLFieldSetElement>(null);
   const handleEls = useRef<(HTMLButtonElement | null)[]>([]);
+  const zoneEls = useRef<(HTMLDivElement | null)[]>([]);
   const readoutRef = useRef<HTMLSpanElement>(null);
   const view = useRef<View>(FIT_VIEW);
   const raf = useRef(0);
@@ -269,6 +351,7 @@ export function EditLayer({
       x: number;
       y: number;
       shift: boolean;
+      alt: boolean;
     } | null,
     pen: null as Pen | null,
     selection,
@@ -300,9 +383,15 @@ export function EditLayer({
     return m && { ...m, node: n };
   }, []);
 
-  /** The ghost outline (client px) and the edit a drag would write on release. */
+  /** The ghost outline (client px), snap guides, and the edit a drag would write on release (`select`: the copy to select). */
   const gesture = useCallback(
-    (d: Drag): { ghost: Pt[]; edit: () => SourceEditResult } | null => {
+    (
+      d: Drag,
+    ): {
+      ghost: Pt[];
+      guides?: SnapGuide[];
+      edit: () => SourceEditResult & { select?: string };
+    } | null => {
       const l = live.current;
       const p = l.player;
       const key = l.selKey;
@@ -313,11 +402,10 @@ export function EditLayer({
         if (!quad) return null;
         const h = l.movability?.move;
         const target = h?.how === "wrapper" ? parentKey(key) : key;
+        const { dx, dy, guides } = moveDelta(d);
         return {
-          ghost: quad.map((c) => ({
-            x: c.x + d.x - d.x0,
-            y: c.y + d.y - d.y0,
-          })),
+          ghost: quad.map((c) => ({ x: c.x + dx, y: c.y + dy })),
+          guides,
           edit: () => {
             const tn = l.sceneRoot && nodeAtKey(l.sceneRoot, target);
             if (
@@ -329,10 +417,28 @@ export function EditLayer({
                 error: `${h.selector} is not the parent here`,
               };
             const a = p.pointToNodeParent(target, d.x0, d.y0);
-            const b = p.pointToNodeParent(target, d.x, d.y);
+            const b = p.pointToNodeParent(target, d.x0 + dx, d.y0 + dy);
             if (!a || !b)
               return { ok: false, error: "element is not on screen" };
-            return moveElement(src, sel, ty, b.x - a.x, b.y - a.y);
+            if (!d.copy) return moveElement(src, sel, ty, b.x - a.x, b.y - a.y);
+            // The copy sits beside the original, so it shares the parent space the delta is in.
+            const dup = duplicateRule(
+              src,
+              h?.how === "wrapper" ? h.selector : sel,
+            );
+            const id = dup.ok && dup.ids?.get(sel.slice(1));
+            if (!dup.ok || !id)
+              return dup.ok
+                ? { ok: false, error: `${sel} can't be copied` }
+                : dup;
+            const moved = moveElement(
+              dup.source,
+              `#${id}`,
+              ty,
+              b.x - a.x,
+              b.y - a.y,
+            );
+            return moved.ok ? { ...moved, select: id } : moved;
           },
         };
       }
@@ -345,6 +451,7 @@ export function EditLayer({
           d.handle,
           { x: d.x - d.x0, y: d.y - d.y0 },
           d.shift || ty === "circle",
+          d.alt,
         );
         return {
           ghost: r.ghost,
@@ -381,13 +488,19 @@ export function EditLayer({
       const pts = pen.points.map((p) => ({
         ...toC(p),
         out: p.out && toC(p.out),
+        in: p.in && toC(p.in),
       }));
       const f = (p: Pt) => `${p.x - r.left} ${p.y - r.top}`;
-      const band = !pen.drag && pen.hover ? ` L${f(pen.hover)}` : "";
+      const last = pen.points[pen.points.length - 1];
+      const hover =
+        pen.hover && pen.shift
+          ? toC(snapAngle(last, apply(m.toScene, pen.hover)))
+          : pen.hover;
+      const band = !pen.drag && hover ? ` L${f(hover)}` : "";
       path.setAttribute("d", penD(pts, false, f) + band);
       dot.setAttribute("cx", String(pts[0].x - r.left));
       dot.setAttribute("cy", String(pts[0].y - r.top));
-      dot.setAttribute("r", pts.length > 2 ? "5" : "3");
+      dot.setAttribute("r", canClose(pen.points) ? "5" : "3");
     },
     [areaRef],
   );
@@ -403,14 +516,22 @@ export function EditLayer({
     const selQ = sk ? p?.getNodeQuad(sk) : null;
     const hovQ = hk && hk !== sk ? p?.getNodeQuad(hk) : null;
     const cr = l.create;
+    const g = l.drag?.started ? gesture(l.drag) : null;
     const ghost = l.drag?.started
-      ? gesture(l.drag)?.ghost
+      ? g?.ghost
       : cr && Math.hypot(cr.x - cr.x0, cr.y - cr.y0) > DRAG_SLOP
         ? boxOutline(
-            dragBox({ x: cr.x0, y: cr.y0 }, cr, cr.shift),
+            dragBox({ x: cr.x0, y: cr.y0 }, cr, cr.shift, cr.alt),
             cr.kind === "ellipse",
           )
         : l.pending;
+    const guides = (g?.guides ?? [])
+      .map((s) =>
+        s.axis === "x"
+          ? `M${s.at - r.left} ${s.from - r.top}V${s.to - r.top}`
+          : `M${s.from - r.left} ${s.at - r.top}H${s.to - r.left}`,
+      )
+      .join("");
     const fmt = (q: Pt[] | null | undefined) =>
       q ? q.map((c) => `${c.x - r.left},${c.y - r.top}`).join(" ") : "";
     const sel = fmt(selQ);
@@ -422,6 +543,8 @@ export function EditLayer({
     set(selPoly.current, sel);
     set(hoverPoly.current, fmt(hovQ));
     set(ghostPoly.current, fmt(ghost));
+    const gp = guidePath.current;
+    if (gp && gp.getAttribute("d") !== guides) gp.setAttribute("d", guides);
 
     const box = handlesRef.current;
     if (!box) return;
@@ -430,32 +553,68 @@ export function EditLayer({
     if (box.style.display !== display) box.style.display = display;
     if (!quad || box.dataset.at === sel) return;
     box.dataset.at = sel;
-    const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-    const spots = [
-      quad[0],
-      mid(quad[0], quad[1]),
-      quad[1],
-      mid(quad[1], quad[2]),
-      quad[2],
-      mid(quad[2], quad[3]),
-      quad[3],
-      mid(quad[3], quad[0]),
-    ];
-    // Rotate handle: off the top edge, along the outward normal.
-    const c = mid(quad[0], quad[2]);
-    const top = spots[1];
-    const len = Math.hypot(top.x - c.x, top.y - c.y);
-    const n =
-      len > 1e-6
-        ? { x: (top.x - c.x) / len, y: (top.y - c.y) / len }
-        : { x: 0, y: -1 };
-    spots.push({ x: top.x + n.x * 24, y: top.y + n.y * 24 });
-    spots.forEach((s, i) => {
+    // Handles are laid out in the box's own frame: u along the top edge, v down the left edge (client px).
+    const [q0, q1, , q3] = quad;
+    const w = Math.hypot(q1.x - q0.x, q1.y - q0.y);
+    const h = Math.hypot(q3.x - q0.x, q3.y - q0.y);
+    let u = w > 1e-6 ? { x: (q1.x - q0.x) / w, y: (q1.y - q0.y) / w } : null;
+    let v = h > 1e-6 ? { x: (q3.x - q0.x) / h, y: (q3.y - q0.y) / h } : null;
+    if (!u && !v) {
+      u = { x: 1, y: 0 };
+      v = { x: 0, y: 1 };
+    } else if (!v) v = { x: -u!.y, y: u!.x };
+    else if (!u) u = { x: v.y, y: -v.x };
+    const U = u!;
+    const V = v!;
+    const short = Math.min(w, h);
+    const small = short < SMALL_BOX;
+    const inside = small ? 0 : Math.min(REACH, short / 4);
+    const out = small ? 6 : 0;
+    // Hit span along one axis: an edge reaches REACH out and `inside` in; the middle strip runs between the corners.
+    const span = (c: number, len: number): [number, number] =>
+      c === 0
+        ? [inside, Math.max(inside, len - inside)]
+        : c > 0
+          ? [len - inside, len + REACH]
+          : [-REACH, inside];
+    const dotAt = (c: number, len: number) =>
+      c === 0 ? len / 2 : c > 0 ? len + out : -out;
+    const mat = `matrix(${U.x},${U.y},${V.x},${V.y},${q0.x - r.left},${q0.y - r.top})`;
+    const place = (el: HTMLElement, [x0, x1]: number[], [y0, y1]: number[]) => {
+      el.style.transform = `${mat} translate(${x0}px,${y0}px)`;
+      el.style.width = `${x1 - x0}px`;
+      el.style.height = `${y1 - y0}px`;
+    };
+    HANDLES.forEach((hd, i) => {
       const el = handleEls.current[i];
       if (!el) return;
-      el.style.left = `${s.x - r.left}px`;
-      el.style.top = `${s.y - r.top}px`;
+      const sx = span(hd.hx, w);
+      const sy = span(hd.hy, h);
+      place(el, sx, sy);
+      const dot = el.firstElementChild as HTMLElement | null;
+      if (dot) {
+        dot.style.left = `${dotAt(hd.hx, w) - sx[0]}px`;
+        dot.style.top = `${dotAt(hd.hy, h) - sy[0]}px`;
+      }
+      if (el.getAttribute("aria-disabled") !== "true")
+        el.style.cursor = resizeCursor(
+          hd.hx * U.x + hd.hy * V.x,
+          hd.hx * U.y + hd.hy * V.y,
+        );
     });
+    CORNERS.forEach(([cx, cy], i) => {
+      const el = zoneEls.current[i];
+      const zone = (c: number, len: number) =>
+        c > 0 ? [len, len + REACH + ROTATE_ZONE] : [-REACH - ROTATE_ZONE, 0];
+      if (el) place(el, zone(cx, w), zone(cy, h));
+    });
+    // Rotate knob: off the top edge, along the outward normal.
+    const knob = handleEls.current[HANDLES.length];
+    if (knob) {
+      const top = { x: q0.x + (U.x * w) / 2, y: q0.y + (U.y * w) / 2 };
+      knob.style.left = `${top.x - V.x * 24 - r.left}px`;
+      knob.style.top = `${top.y - V.y * 24 - r.top}px`;
+    }
   }, [gesture, drawPen]);
 
   // Runs while something is selected, hovered or dragged; one last draw clears the outlines.
@@ -541,9 +700,18 @@ export function EditLayer({
     [kick, place],
   );
 
+  /** True zoom (client px per scene unit) at view scale 1, so the readout and bounds are in real percent. */
+  const fitZoom = useCallback(() => {
+    const m = sceneMap(live.current.player, areaRef.current);
+    const z =
+      m && Math.hypot(m.toClient[0], m.toClient[2]) / view.current.scale;
+    return z && Number.isFinite(z) ? z : 1;
+  }, [areaRef]);
+
   const applyView = useCallback(
     (next: View) => {
       const zoomed = next.scale !== view.current.scale;
+      const fit = fitZoom();
       view.current = next;
       const w = wrapperRef.current;
       if (w) {
@@ -559,11 +727,20 @@ export function EditLayer({
         );
       }
       if (readoutRef.current)
-        readoutRef.current.textContent = `${Math.round(next.scale * 100)}%`;
+        readoutRef.current.textContent = `${Math.round(next.scale * fit * 100)}%`;
       kick();
     },
-    [wrapperRef, kick],
+    [wrapperRef, kick, fitZoom],
   );
+
+  // The readout tracks the scene's real size, which is known once the player is ready.
+  useEffect(() => {
+    if (!player) return;
+    const sync = () => applyView(view.current);
+    sync();
+    player.addEventListener("popkorn:ready", sync);
+    return () => player.removeEventListener("popkorn:ready", sync);
+  }, [player, applyView]);
 
   // Cursor follows the tool (and Space-to-pan).
   const syncCursor = useCallback(
@@ -601,22 +778,13 @@ export function EditLayer({
     if (
       e.button !== 0 ||
       !area ||
+      live.current.space ||
       e.currentTarget.getAttribute("aria-disabled") === "true"
     )
       return;
     e.preventDefault();
     area.setPointerCapture(e.pointerId);
-    live.current.drag = {
-      kind,
-      id: e.pointerId,
-      x0: e.clientX,
-      y0: e.clientY,
-      x: e.clientX,
-      y: e.clientY,
-      shift: e.shiftKey,
-      started: false,
-      handle,
-    };
+    live.current.drag = dragAt(e, kind, e, handle);
   };
 
   useEffect(() => {
@@ -643,6 +811,11 @@ export function EditLayer({
         t === svgRef.current
       );
     };
+    // Handle hit areas cover the outline, so pan and zoom must still start there.
+    const onHandles = (e: Event) => {
+      const t = e.composedPath()[0];
+      return t instanceof Node && !!handlesRef.current?.contains(t);
+    };
     const hitAt = (e: PointerEvent) =>
       onSurface(e)
         ? (live.current.player?.hitTestAt(e.clientX, e.clientY) ?? null)
@@ -652,14 +825,107 @@ export function EditLayer({
       live.current.hoverKey = key;
       kick();
     };
+    // Last hover point, for the Alt copy cursor.
+    let pointer: Pt | null = null;
+    let copyCursor = false;
+    /** A copy cursor while Alt is held over a draggable selection. */
+    const altCursor = (alt: boolean) => {
+      const l = live.current;
+      const quad =
+        alt &&
+        pointer &&
+        !l.drag &&
+        l.tool === "select" &&
+        !l.space &&
+        l.onEdit &&
+        writable(l.movability?.move) &&
+        l.selKey
+          ? l.player?.getNodeQuad(l.selKey)
+          : null;
+      const on = !!quad && !!pointer && inQuad(quad, pointer);
+      if (on === copyCursor) return;
+      copyCursor = on;
+      if (on) area.style.cursor = "copy";
+      else syncCursor();
+    };
     const endDrag = () => {
       const l = live.current;
       if (l.drag && area.hasPointerCapture(l.drag.id))
         area.releasePointerCapture(l.drag.id);
       l.drag = null;
+      copyCursor = false;
       setDragging(null);
       syncCursor();
       kick();
+    };
+    /** Snap boxes for a move: the moved node's siblings and the stage, collected once per drag. */
+    const snapFor = (): Drag["snap"] => {
+      const l = live.current;
+      const p = l.player;
+      const key = l.selKey;
+      const quad = key && p?.getNodeQuad(key);
+      if (!p || !key || !quad || !l.sceneRoot) return null;
+      const target =
+        l.movability?.move.how === "wrapper" ? parentKey(key) : key;
+      const pk = parentKey(target);
+      const quads: Pt[][] = [];
+      nodeAtKey(l.sceneRoot, pk)?.children.forEach((_, i) => {
+        const k = pk === "@" ? `@${i}` : `${pk}.${i}`;
+        const q = k !== target && p.getNodeQuad(k);
+        if (q) quads.push(q);
+      });
+      const m = sceneMap(p, area);
+      if (m) {
+        let canvas: { width?: number; height?: number } | undefined;
+        try {
+          canvas = parse(l.source).canvas;
+        } catch {}
+        // The player's default stage when :root sets no size.
+        const w = canvas?.width ?? 400;
+        const h = canvas?.height ?? 300;
+        quads.push(
+          [
+            { x: 0, y: 0 },
+            { x: w, y: 0 },
+            { x: w, y: h },
+            { x: 0, y: h },
+          ].map((c) => apply(m.toClient, c)),
+        );
+      }
+      const [box] = snapTargets([quad]);
+      return box ? { box, targets: snapTargets(quads) } : null;
+    };
+    /** Pull the last pen anchor's handle to (x, y); Alt splits it from the incoming one, Shift snaps 15°. */
+    const penHandle = (x: number, y: number, alt: boolean) => {
+      const pen = live.current.pen;
+      const pd = pen?.drag;
+      const m = pd && sceneMap(live.current.player, area);
+      if (!pen || !pd || !m || Math.hypot(x - pd.x0, y - pd.y0) <= DRAG_SLOP)
+        return;
+      const pt = pen.points[pen.points.length - 1];
+      if (alt && !pt.in)
+        pt.in = pt.out
+          ? { x: 2 * pt.x - pt.out.x, y: 2 * pt.y - pt.out.y }
+          : { x: pt.x, y: pt.y };
+      const to = apply(m.toScene, { x, y });
+      pt.out = pen.shift ? snapAngle(pt, to) : to;
+    };
+    /** Modifier changes apply mid-gesture, even without pointer movement. */
+    const syncMods = (e: KeyboardEvent) => {
+      const l = live.current;
+      if (l.drag)
+        Object.assign(l.drag, {
+          shift: e.shiftKey,
+          alt: e.altKey,
+          mod: e.metaKey || e.ctrlKey,
+        });
+      if (l.create)
+        Object.assign(l.create, { shift: e.shiftKey, alt: e.altKey });
+      if (l.pen) {
+        l.pen.shift = e.shiftKey;
+        if (l.pen.hover) penHandle(l.pen.hover.x, l.pen.hover.y, e.altKey);
+      }
+      altCursor(e.altKey);
     };
 
     let pan: {
@@ -672,7 +938,8 @@ export function EditLayer({
     let down: { x: number; y: number } | null = null;
 
     const onDown = (e: PointerEvent) => {
-      if (!onSurface(e) && !onEmpty(e)) return;
+      const onHandle = onHandles(e);
+      if (!onSurface(e) && !onEmpty(e) && !onHandle) return;
       const l = live.current;
       if (
         e.button === 1 ||
@@ -686,7 +953,7 @@ export function EditLayer({
         syncCursor(true);
         return;
       }
-      if (e.button !== 0) return;
+      if (e.button !== 0 || onHandle) return;
       if (CREATES.has(l.tool)) {
         if (l.onEdit) createDown(e);
         return;
@@ -701,16 +968,7 @@ export function EditLayer({
         quad &&
         inQuad(quad, down)
       )
-        l.drag = {
-          kind: "move",
-          id: e.pointerId,
-          x0: e.clientX,
-          y0: e.clientY,
-          x: e.clientX,
-          y: e.clientY,
-          shift: e.shiftKey,
-          started: false,
-        };
+        l.drag = dragAt(e, "move", e);
     };
     const onMove = (e: PointerEvent) => {
       if (pan && e.pointerId === pan.id) {
@@ -724,37 +982,43 @@ export function EditLayer({
       const l = live.current;
       const c = l.create;
       if (c && e.pointerId === c.id) {
-        Object.assign(c, { x: e.clientX, y: e.clientY, shift: e.shiftKey });
+        Object.assign(c, {
+          x: e.clientX,
+          y: e.clientY,
+          shift: e.shiftKey,
+          alt: e.altKey,
+        });
         return;
       }
       if (l.pen) {
-        const pd = l.pen.drag;
         l.pen.hover = { x: e.clientX, y: e.clientY };
-        const m = pd && sceneMap(l.player, area);
-        if (
-          pd &&
-          m &&
-          e.pointerId === pd.id &&
-          Math.hypot(e.clientX - pd.x0, e.clientY - pd.y0) > DRAG_SLOP
-        )
-          l.pen.points[l.pen.points.length - 1].out = apply(m.toScene, {
-            x: e.clientX,
-            y: e.clientY,
-          });
+        l.pen.shift = e.shiftKey;
+        if (e.pointerId === l.pen.drag?.id)
+          penHandle(e.clientX, e.clientY, e.altKey);
         return;
       }
       const d = l.drag;
       if (d && e.pointerId === d.id) {
-        Object.assign(d, { x: e.clientX, y: e.clientY, shift: e.shiftKey });
+        Object.assign(d, {
+          x: e.clientX,
+          y: e.clientY,
+          shift: e.shiftKey,
+          alt: e.altKey,
+          mod: e.metaKey || e.ctrlKey,
+        });
         if (!d.started && Math.hypot(d.x - d.x0, d.y - d.y0) > DRAG_SLOP) {
           d.started = true;
+          if (d.kind === "move") d.snap = snapFor();
           if (!area.hasPointerCapture(d.id)) area.setPointerCapture(d.id);
           setHover(null);
           setDragging(d.kind);
+          if (d.copy) area.style.cursor = "copy";
           kick();
         }
         return;
       }
+      pointer = { x: e.clientX, y: e.clientY };
+      altCursor(e.altKey);
       if (l.tool === "select" && !l.space) setHover(hitAt(e)?.key ?? null);
     };
     const onUp = (e: PointerEvent) => {
@@ -771,20 +1035,31 @@ export function EditLayer({
       const d = l.drag;
       if (d && e.pointerId === d.id) {
         if (d.started) {
-          Object.assign(d, { x: e.clientX, y: e.clientY, shift: e.shiftKey });
+          Object.assign(d, {
+            x: e.clientX,
+            y: e.clientY,
+            shift: e.shiftKey,
+            alt: e.altKey,
+            mod: e.metaKey || e.ctrlKey,
+          });
           const g = gesture(d);
           endDrag();
           down = null;
-          if (g)
-            write(
-              g.edit(),
-              d.kind === "move"
+          if (!g) return;
+          const r = g.edit();
+          const wrote = write(
+            r,
+            d.copy
+              ? "the copy"
+              : d.kind === "move"
                 ? "position"
                 : d.kind === "resize"
                   ? "size"
                   : "rotation",
-              g.ghost,
-            );
+            g.ghost,
+          );
+          if (wrote && r.ok && r.select)
+            l.onSelect({ selector: `#${r.select}`, id: r.select, key: null });
           return;
         }
         endDrag();
@@ -825,19 +1100,26 @@ export function EditLayer({
           x: e.clientX,
           y: e.clientY,
           shift: e.shiftKey,
+          alt: e.altKey,
         };
         kick();
         return;
       }
       const m = sceneMap(l.player, area);
       if (!m) return;
-      const at = apply(m.toScene, { x: e.clientX, y: e.clientY });
+      let at = apply(m.toScene, { x: e.clientX, y: e.clientY });
       if (l.tool === "text") {
         const id = uniqueId(l.source, "text");
         place(textRule(id, at), id, null, "content");
         return;
       }
-      l.pen ??= { points: [], drag: null, last: null, hover: null };
+      l.pen ??= {
+        points: [],
+        drag: null,
+        last: null,
+        hover: null,
+        shift: false,
+      };
       const pen = l.pen;
       const now = performance.now();
       const prev = pen.last;
@@ -853,9 +1135,13 @@ export function EditLayer({
       }
       const first = pen.points[0] && apply(m.toClient, pen.points[0]);
       if (first && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 8) {
-        if (pen.points.length > 2) finishPen(true);
+        if (canClose(pen.points)) finishPen(true);
+        else if (pen.points.length > 1) finishPen(false);
         return;
       }
+      const prevPt = pen.points[pen.points.length - 1];
+      if (prevPt && e.shiftKey) at = snapAngle(prevPt, at);
+      pen.shift = e.shiftKey;
       pen.points.push(at);
       pen.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY };
       area.setPointerCapture(e.pointerId);
@@ -881,6 +1167,7 @@ export function EditLayer({
         apply(m.toScene, { x: c.x0, y: c.y0 }),
         moved ? apply(m.toScene, { x: e.clientX, y: e.clientY }) : null,
         e.shiftKey,
+        e.altKey,
       );
       if (box.width < 1 || box.height < 1) return;
       const id = uniqueId(l.source, c.kind);
@@ -890,31 +1177,90 @@ export function EditLayer({
         boxOutline(box, c.kind === "ellipse").map((p) => apply(m.toClient, p)),
       );
     };
-    const onLeave = () => setHover(null);
+    const onLeave = () => {
+      pointer = null;
+      altCursor(false);
+      setHover(null);
+    };
+    // Wheel and pinch input accumulates and applies once per frame.
+    const wheel = { zoom: 1, cx: 0, cy: 0, dx: 0, dy: 0, raf: 0 };
+    const flushWheel = () => {
+      wheel.raf = 0;
+      const v = view.current;
+      let next = { ...v, x: v.x + wheel.dx, y: v.y + wheel.dy };
+      if (wheel.zoom !== 1) {
+        // The wrapper's untransformed origin doesn't move with the view.
+        const r = wrapper.getBoundingClientRect();
+        next = zoomAt(
+          next,
+          wheel.cx - (r.left - v.x),
+          wheel.cy - (r.top - v.y),
+          wheel.zoom,
+          fitZoom(),
+        );
+      }
+      wheel.zoom = 1;
+      wheel.dx = 0;
+      wheel.dy = 0;
+      applyView(next);
+    };
     const onWheel = (e: WheelEvent) => {
-      if (!onSurface(e) && !onEmpty(e)) return;
+      if (!onSurface(e) && !onEmpty(e) && !onHandles(e)) return;
       e.preventDefault();
       const unit = e.deltaMode === 1 ? 16 : 1;
-      const v = view.current;
       if (e.ctrlKey || e.metaKey) {
         // Trackpad pinch arrives as a ctrl+wheel.
         const dy = Math.max(-50, Math.min(50, e.deltaY * unit));
-        const r = wrapper.getBoundingClientRect();
-        applyView(
-          zoomAt(
-            v,
-            e.clientX - (r.left - v.x),
-            e.clientY - (r.top - v.y),
-            Math.exp(-dy * 0.01),
-          ),
-        );
+        wheel.zoom *= Math.exp(-dy * 0.01);
+        wheel.cx = e.clientX;
+        wheel.cy = e.clientY;
       } else {
-        applyView({
-          ...v,
-          x: v.x - e.deltaX * unit,
-          y: v.y - e.deltaY * unit,
-        });
+        wheel.dx -= e.deltaX * unit;
+        wheel.dy -= e.deltaY * unit;
       }
+      wheel.raf ||= requestAnimationFrame(flushWheel);
+    };
+    /** Shift+0 actual size, Shift+1 fit, Shift+2 the selection, Cmd/Ctrl +/- step about the viewport centre. */
+    const zoomKey = (code: string) => {
+      const v = view.current;
+      const a = area.getBoundingClientRect();
+      const w = wrapper.getBoundingClientRect();
+      const ox = w.left - v.x;
+      const oy = w.top - v.y;
+      const cx = a.left + a.width / 2 - ox;
+      const cy = a.top + a.height / 2 - oy;
+      const fit = fitZoom();
+      if (code === "Digit1") return applyView(FIT_VIEW);
+      if (code === "Digit0")
+        return applyView(zoomAt(v, cx, cy, 1 / (fit * v.scale), fit));
+      if (code === "Digit2") {
+        const l = live.current;
+        const q = l.selKey && l.player?.getNodeQuad(l.selKey);
+        const [b] = q ? snapTargets([q]) : [];
+        if (b)
+          applyView(
+            zoomToRect(
+              v,
+              {
+                x: a.left - ox,
+                y: a.top - oy,
+                width: a.width,
+                height: a.height,
+              },
+              {
+                x: b.minX - ox,
+                y: b.minY - oy,
+                width: b.maxX - b.minX,
+                height: b.maxY - b.minY,
+              },
+              ZOOM_PAD,
+              fit,
+            ),
+          );
+        return;
+      }
+      const into = code === "Equal" || code === "NumpadAdd";
+      applyView(zoomAt(v, cx, cy, into ? 1.25 : 1 / 1.25, fit));
     };
     /** Arrow keys: 1 scene unit (Shift 10), written in the parent space of whatever the move writes. */
     const nudge = (dx: number, dy: number) => {
@@ -957,6 +1303,7 @@ export function EditLayer({
       ArrowDown: [0, 1],
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      syncMods(e);
       const pen = live.current.pen;
       if (pen && (e.key === "Enter" || e.key === "Escape") && !isTyping(e)) {
         e.preventDefault();
@@ -988,6 +1335,16 @@ export function EditLayer({
       const focus = document.activeElement;
       const l = live.current;
       const mod = e.metaKey || e.ctrlKey;
+      if (
+        !e.altKey &&
+        ((e.shiftKey && !mod && /^Digit[012]$/.test(e.code)) ||
+          (mod && /^(?:Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code)))
+      ) {
+        // Also stops the browser's own page zoom on Cmd/Ctrl +/-.
+        e.preventDefault();
+        zoomKey(e.code);
+        return;
+      }
       let action: LayerAction | null = null;
       if (
         !mod &&
@@ -1050,6 +1407,7 @@ export function EditLayer({
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      syncMods(e);
       if (e.code === "Space") releaseSpace();
     };
     const releaseSpace = () => {
@@ -1068,6 +1426,7 @@ export function EditLayer({
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", releaseSpace);
     return () => {
+      cancelAnimationFrame(wheel.raf);
       area.removeEventListener("pointerdown", onDown);
       area.removeEventListener("pointermove", onMove);
       area.removeEventListener("pointerup", onUp);
@@ -1082,6 +1441,7 @@ export function EditLayer({
     areaRef,
     wrapperRef,
     applyView,
+    fitZoom,
     kick,
     syncCursor,
     gesture,
@@ -1117,6 +1477,13 @@ export function EditLayer({
       : null;
   const notice = noticeFor(base, movability?.move, dragging, sharedCount);
 
+  // Handle cursors are written per frame; a change in what's allowed forces the next layout.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-lay out when the gates change
+  useEffect(() => {
+    if (handlesRef.current) delete handlesRef.current.dataset.at;
+    kick();
+  }, [scaleOff, rotateOff, kick]);
+
   return (
     <>
       <svg
@@ -1150,6 +1517,11 @@ export function EditLayer({
           className="fill-background stroke-sky-300"
           strokeWidth={1.5}
         />
+        <path
+          ref={guidePath}
+          className="fill-none stroke-pink-500"
+          strokeWidth={1}
+        />
       </svg>
       {showHandles && (
         <fieldset
@@ -1157,6 +1529,20 @@ export function EditLayer({
           aria-label={`Transform ${base}`}
           className="pointer-events-none absolute inset-0 z-20 m-0 min-w-0 border-0 p-0"
         >
+          {/* Corner rotate zones sit under the resize handles; the knob is their accessible twin. */}
+          {CORNERS.map(([cx, cy], i) => (
+            <div
+              key={`${cx}${cy}`}
+              ref={(el) => {
+                zoneEls.current[i] = el;
+              }}
+              aria-hidden="true"
+              aria-disabled={rotateOff ? true : undefined}
+              onPointerDown={(e) => beginHandle(e, "rotate")}
+              style={{ cursor: rotateOff ? "not-allowed" : "grab" }}
+              className="pointer-events-auto absolute top-0 left-0 origin-top-left"
+            />
+          ))}
           {HANDLES.map((h, i) => (
             <button
               key={h.label}
@@ -1169,12 +1555,14 @@ export function EditLayer({
               title={
                 scaleOff
                   ? `Can't resize: ${scaleOff}`
-                  : "Drag to resize (Shift keeps the aspect ratio)"
+                  : "Drag to resize (Shift keeps the aspect ratio, Alt resizes from the centre)"
               }
               onPointerDown={(e) => beginHandle(e, "resize", h)}
-              style={{ cursor: scaleOff ? "not-allowed" : h.cursor }}
-              className="pointer-events-auto absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-sky-400 bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:border-muted-foreground/60 aria-disabled:bg-muted"
-            />
+              style={scaleOff ? { cursor: "not-allowed" } : undefined}
+              className="group pointer-events-auto absolute top-0 left-0 origin-top-left focus-visible:outline-none"
+            >
+              <span className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-sky-400 bg-background group-focus-visible:ring-2 group-focus-visible:ring-ring group-aria-disabled:border-muted-foreground/60 group-aria-disabled:bg-muted" />
+            </button>
           ))}
           <button
             ref={(el) => {

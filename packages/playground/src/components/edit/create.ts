@@ -13,8 +13,13 @@ const r2 = (n: number) => {
 };
 const px = (n: number) => `${r2(n)}px`;
 
-/** The box a drag from `a` to `b` spans (Shift: a square on the larger side); a click (`b` null) centres a default box on `a`. */
-export function dragBox(a: Pt, b: Pt | null, square: boolean): Box {
+/** The box a drag from `a` to `b` spans (Shift: a square on the larger side; `fromCentre`: `a` is its centre); a click (`b` null) centres a default box on `a`. */
+export function dragBox(
+  a: Pt,
+  b: Pt | null,
+  square: boolean,
+  fromCentre = false,
+): Box {
   if (!b)
     return {
       x: a.x - CLICK_SIZE / 2,
@@ -29,6 +34,13 @@ export function dragBox(a: Pt, b: Pt | null, square: boolean): Box {
     dx = Math.sign(dx || 1) * s;
     dy = Math.sign(dy || 1) * s;
   }
+  if (fromCentre)
+    return {
+      x: a.x - Math.abs(dx),
+      y: a.y - Math.abs(dy),
+      width: 2 * Math.abs(dx),
+      height: 2 * Math.abs(dy),
+    };
   return {
     x: Math.min(a.x, a.x + dx),
     y: Math.min(a.y, a.y + dy),
@@ -77,13 +89,26 @@ export function textRule(id: string, at: Pt): string {
   ]);
 }
 
-/** A pen anchor; `out` is the dragged handle, `in` its mirror. */
+/** A pen anchor; `out` is the dragged handle, `in` its mirror unless set apart (Alt). */
 export interface PenPoint extends Pt {
   out?: Pt;
+  in?: Pt;
 }
 
 const mirror = (p: PenPoint): Pt | undefined =>
-  p.out && { x: 2 * p.x - p.out.x, y: 2 * p.y - p.out.y };
+  p.in ?? (p.out && { x: 2 * p.x - p.out.x, y: 2 * p.y - p.out.y });
+
+/** `to` turned about `from` onto the nearest `step`° direction, distance kept (Shift). */
+export function snapAngle(from: Pt, to: Pt, step = 15): Pt {
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
+  const r = (step * Math.PI) / 180;
+  const a = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / r) * r;
+  return { x: from.x + len * Math.cos(a), y: from.y + len * Math.sin(a) };
+}
+
+/** A closed path needs an area: three anchors, or two with a curve between them. */
+export const canClose = (points: PenPoint[]): boolean =>
+  points.length > 2 || (points.length === 2 && points.some((p) => p.out));
 
 /** SVG `d` through the anchors: `L` between corner points, `C` where either end has a handle. */
 export function penD(
@@ -99,7 +124,7 @@ export function penD(
   };
   let d = `M${f(points[0])}`;
   for (let i = 1; i < points.length; i++) d += seg(points[i - 1], points[i]);
-  if (closed && points.length > 2)
+  if (closed && canClose(points))
     d += `${seg(points[points.length - 1], points[0])} Z`;
   return d;
 }
@@ -120,6 +145,7 @@ export function penRule(
   const local = points.map((p) => ({
     ...shift(p),
     out: p.out && shift(p.out),
+    in: p.in && shift(p.in),
   }));
   const paint: [string, string][] = closed
     ? [["fill", NEW_PAINT]]
