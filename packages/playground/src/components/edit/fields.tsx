@@ -41,31 +41,48 @@ export const boxClass =
 const inputClass =
   "h-full min-w-0 flex-1 bg-transparent font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/50";
 
-/** Coalesces a gesture's commits to one per animation frame; `flush` sends the trailing value now. */
+/** Frame-aligned throttle: a new key commits next frame, then at most once per `ms`; `flush` sends the pending value now. */
+export function throttleCommit(
+  commit: Commit,
+  ms = 50,
+  raf: (cb: () => void) => number = (cb) => requestAnimationFrame(cb),
+  caf: (id: number) => void = (id) => cancelAnimationFrame(id),
+  now: () => number = () => performance.now(),
+) {
+  let id = 0;
+  let last = -Infinity;
+  let value: string | null = null;
+  let key: string | undefined;
+  const send = () => {
+    id = 0;
+    last = now();
+    commit(value, key);
+  };
+  const tick = () => {
+    if (now() - last >= ms) send();
+    else id = raf(tick);
+  };
+  const flush = () => {
+    if (!id) return;
+    caf(id);
+    send();
+  };
+  const schedule = (v: string | null, k: string) => {
+    if (k !== key) last = -Infinity;
+    value = v;
+    key = k;
+    id ||= raf(tick);
+  };
+  return { schedule, flush };
+}
+
+/** Throttles a gesture's live commits (see `throttleCommit`); flushes the trailing value on unmount. */
 export function useFrameCommit(commit: Commit) {
   const commitRef = useRef(commit);
   commitRef.current = commit;
-  const s = useRef({
-    raf: 0,
-    value: null as string | null,
-    key: undefined as string | undefined,
-  });
-  const flush = () => {
-    const st = s.current;
-    if (!st.raf) return;
-    cancelAnimationFrame(st.raf);
-    st.raf = 0;
-    commitRef.current(st.value, st.key);
-  };
-  const schedule = (value: string | null, key: string) => {
-    const st = s.current;
-    st.value = value;
-    st.key = key;
-    st.raf ||= requestAnimationFrame(() => {
-      st.raf = 0;
-      commitRef.current(st.value, st.key);
-    });
-  };
+  const s = useRef<ReturnType<typeof throttleCommit>>(null);
+  s.current ??= throttleCommit((v, k) => commitRef.current(v, k));
+  const { schedule, flush } = s.current;
   // biome-ignore lint/correctness/useExhaustiveDependencies: flush the trailing value on unmount only
   useEffect(() => flush, []);
   return { schedule, flush };
