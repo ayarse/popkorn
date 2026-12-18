@@ -222,3 +222,19 @@ test("setPreviewTransform moves getNodeQuad and hits, clears via null, clearPrev
     e.done();
   }
 });
+
+test("pointToNodeLocal maps client px into the node's own space, through ancestor transforms", () => {
+  const e = editorPlayer(EDIT_SCENE);
+  try {
+    // #box local (30, 5) → scene (120, 20) under scale(4) → client (240, 40).
+    const p = e.player.pointToNodeLocal("box", 240, 40)!;
+    expect(p.x).toBeCloseTo(30, 6);
+    expect(p.y).toBeCloseTo(5, 6);
+    const q = e.player.pointToNodeLocal("line", 40, 300)!;
+    expect(q.x).toBeCloseTo(20, 6);
+    expect(q.y).toBeCloseTo(150, 6);
+    expect(e.player.pointToNodeLocal("nope", 0, 0)).toBeNull();
+  } finally {
+    e.done();
+  }
+});

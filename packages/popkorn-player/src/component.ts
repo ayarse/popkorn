@@ -10,6 +10,7 @@ import {
   viewportMatrix,
 } from "./runtime/viewport.js";
 import { buildSceneGraph } from "./scene/builder.js";
+import { invertMatrix, transformPoint } from "./scene/matrix.js";
 import {
   findNodeById,
   nodeKey,
@@ -18,6 +19,7 @@ import {
   resolveNodeRef,
   sceneToNodeParent,
 } from "./scene/quad.js";
+import { computeWorldMatrixFromRoot } from "./scene/transform.js";
 import { forEachNode } from "./scene/walk.js";
 
 // Inert stub base class when there's no DOM (RN, bun tests) so the barrel import stays headless-safe.
@@ -492,6 +494,23 @@ export class PopkornPlayer extends HTMLElementBase {
       clientY,
     );
     return p && sceneToNodeParent(node, p);
+  }
+
+  /** A client point in the node's own local space, where its geometry (`d`, `x`, …) is expressed. */
+  pointToNodeLocal(
+    ref: string,
+    clientX: number,
+    clientY: number,
+  ): { x: number; y: number } | null {
+    const node = this.resolveRef(ref);
+    if (!node) return null;
+    const p = this.renderLoop!.getInputTracker().clientToScene(
+      clientX,
+      clientY,
+    );
+    if (!p) return null;
+    const m = invertMatrix(computeWorldMatrixFromRoot(node));
+    return transformPoint(m, p.x, p.y);
   }
 
   /** Key of the first node with `id` in document order. */

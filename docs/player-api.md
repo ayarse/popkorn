@@ -76,6 +76,7 @@ point the `src` attribute at a file to fetch.
 | `getTimelineTracks()`        | A serializable snapshot of every animated node's timing and keyframes, for building an external timeline UI. |
 | `getNodeQuad(ref)`           | The node's four corners (top-left, top-right, bottom-right, bottom-left of its own box) in viewport client px, at the current frame, or `null`. `ref` is a node key or an id. |
 | `pointToNodeParent(ref, clientX, clientY)` | A client point converted into the node's parent space, where its `translate` is expressed, or `null`. |
+| `pointToNodeLocal(ref, clientX, clientY)` | A client point converted into the node's own local space, where its geometry (a path's `d`, a rect's `x`) is expressed, or `null`. |
 | `getNodeKey(id)`             | The node key of the first node with that id, or `null`. |
 | `hitTestAt(clientX, clientY, options?)` | The topmost shape under a client point as `{ id, key, selector, path }`, or `null`. `options.tolerance` (client px) also picks strokes and outlines. |
 | `setPreviewTransform(ref, matrix)` | Draw the node moved by a 2D affine `[a, b, c, d, e, f]` in its parent space, without touching the scene; `null` clears it. Returns `false` for an unknown ref or a malformed matrix. |
