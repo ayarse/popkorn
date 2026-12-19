@@ -94,6 +94,16 @@ export class PopkornPlayer extends HTMLElementBase {
         max-width: 100%;
       }
       canvas, svg {
+        /* Host page text CSS must not restyle scene text; offscreen buffers never see it. */
+        font-feature-settings: normal;
+        font-variation-settings: normal;
+        font-kerning: auto;
+        font-optical-sizing: auto;
+        font-variant: normal;
+        letter-spacing: normal;
+        word-spacing: normal;
+        text-rendering: auto;
+        -webkit-font-smoothing: auto;
         display: block;
         position: absolute;
         top: 0;
