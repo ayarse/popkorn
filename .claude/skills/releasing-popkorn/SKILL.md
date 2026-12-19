@@ -6,14 +6,23 @@ description: Use when publishing @popkorn/* packages to npm — the changesets r
 # Releasing
 
 npm publishing is **changesets** + `.github/workflows/release.yml`: run `bun
-changeset`, merge to main, then merge the bot's "Version Packages" PR — that
-merge publishes. Don't `bun run release` by hand.
+changeset`, merge to main, then merge the bot's "Version Packages" PR. That
+merge **stages** each new version on npm (`npm stage publish`); nothing is
+public until a maintainer approves the stages with 2FA on npmjs.com (package
+page, Staged Packages) or `npm stage approve <id> --otp`. Don't `bun run
+release` by hand.
 
-`scripts/publish.ts` is a bun-specific shim. changesets shells out to `npm
-publish` for any non-pnpm repo, and npm applies neither `publishConfig`
+Staging replaces `changeset publish` because the CI credentials (trusted
+publisher or the stage-only `NPM_TOKEN`) are not allowed to publish directly.
+The script pushes a `name@version` git tag right after staging a package, and
+skips any package whose tag is already on origin, so re-runs on main don't
+stage twice. To stage a version again after rejecting it, delete that remote
+tag first.
+
+`scripts/publish.ts` is a bun-specific shim. npm applies neither `publishConfig`
 field-overrides nor `workspace:*` resolution. So the script splices each
 package's dist-pointing `publishConfig` onto its manifest AND rewrites
-`workspace:*` deps → real versions before publishing, then `git checkout`s the
+`workspace:*` deps → real versions before staging, then `git checkout`s the
 src-pointing dev manifests back (dev keeps main/types/exports on `./src` so the
 workspace runs build-free; only the published tarball points at `./dist`).
 **Don't drop the `workspace:*` rewrite — without it the published tarballs are

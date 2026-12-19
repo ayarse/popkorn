@@ -1,17 +1,15 @@
 #!/usr/bin/env bun
-// Make the workspace manifests publish-ready, run `changeset publish`, then
-// restore the dev manifests. Two rewrites the publisher won't do for us:
+// Make the workspace manifests publish-ready, `npm stage publish` each package
+// whose version has no tag yet, then restore the dev manifests. Two rewrites
+// npm won't do for us:
 //
 //   1. publishConfig field-overrides (main/types/exports -> ./dist). Dev keeps
 //      main/types/exports on ./src so the repo runs build-free; pnpm/yarn apply
 //      `publishConfig` at publish time, but npm and bun don't, so we splice it
 //      onto the manifest ourselves.
 //
-//   2. workspace:* deps -> real versions. `changeset publish` shells out to
-//      `npm publish` for any non-pnpm repo (bun included), and npm ships
-//      `workspace:*` verbatim -> the tarball can't be installed. bun would
-//      resolve it, but changesets never calls bun — the known changesets-on-bun
-//      gap — so we resolve it here.
+//   2. workspace:* deps -> real versions. npm ships `workspace:*` verbatim ->
+//      the tarball can't be installed, so we resolve it here.
 //
 // Both edits are reverted with `git checkout` afterward, so the working tree
 // keeps its src-pointing dev manifests.
@@ -64,7 +62,19 @@ try {
     await $`mkdir -p ${out}`;
     for (const path of PKGS) await $`bun pm pack --destination ${out}`.cwd(path.replace("/package.json", ""));
   } else {
-    await $`bunx changeset publish`;
+    // Staged, not published: each version waits in npm's queue for a maintainer's 2FA approval.
+    for (const path of PKGS) {
+      const { name, version } = await Bun.file(path).json();
+      const tag = `${name}@${version}`;
+      // The pushed tag marks a version as staged, so later runs on main skip it.
+      // NOTE: a rejected stage keeps its tag; delete the remote tag to stage that version again.
+      if ((await $`git ls-remote --tags origin refs/tags/${tag}`.text()).trim()) continue;
+      await $`npm stage publish --access public`.cwd(path.replace("/package.json", ""));
+      await $`git tag ${tag}`;
+      await $`git push origin refs/tags/${tag}`;
+      // changesets/action reads this line to write the GitHub release.
+      console.log(`New tag: ${tag}`);
+    }
   }
 } finally {
   await $`git checkout -- ${PKGS}`;
