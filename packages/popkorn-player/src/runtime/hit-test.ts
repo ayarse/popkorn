@@ -152,18 +152,24 @@ function isPointInShape(node: SceneNode, point: Point): boolean {
   }
 }
 
-// Fill region, or within the painted stroke's half-width plus `tol` (local units) of the outline.
+// Painted fill region, or within the painted stroke's half-width plus `tol` (local units) of the outline.
 // NOTE: ignores trim, dash, caps/joins and non-uniform scale (tol uses the √det mean); stroke the outline commands to be exact.
 function isPointInShapeOrNear(
   node: SceneNode,
   point: Point,
   tol: number,
 ): boolean {
-  if (isPointInShape(node, point)) return true;
-  if (node.shapeData.type === "group" || !Number.isFinite(tol)) return false;
+  const sd = node.shapeData;
+  // An unpainted interior isn't pickable, so what shows through a stroke-only shape is.
+  const solid =
+    node.fill !== null ||
+    node.fillGradient !== null ||
+    sd.type === "text" ||
+    sd.type === "image";
+  if (solid && isPointInShape(node, point)) return true;
+  if (sd.type === "group" || !Number.isFinite(tol)) return false;
   const stroked = node.stroke !== null || node.strokeGradient !== null;
   const reach = (stroked ? node.strokeWidth / 2 : 0) + tol;
-  const sd = node.shapeData;
   const commands =
     sd.type === "text" || sd.type === "image"
       ? shapeOutline(

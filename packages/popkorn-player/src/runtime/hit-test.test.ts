@@ -428,6 +428,8 @@ const STROKE_SCENE = `
 
 test("tolerance picks a stroke-only shape's outline and a thin open line", () => {
   const root = buildSceneGraph(parse(STROKE_SCENE));
+  // The ring's unpainted middle picks nothing.
+  expect(hitTestShape(root, { x: 50, y: 50 }, 3)).toBeNull();
   // Ring: outline at r=30, half stroke 2, tolerance 3 -> reach 5.
   expect(hitTestShape(root, { x: 84, y: 50 }, 3)?.node.id).toBe("ring");
   expect(hitTestShape(root, { x: 86, y: 50 }, 3)).toBeNull();

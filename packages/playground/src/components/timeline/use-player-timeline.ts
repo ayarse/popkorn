@@ -36,6 +36,8 @@ function computeDisplayEnd(
   machineStates: MachineState[],
 ): number {
   let d = Number.isFinite(duration) ? duration : 0;
+  // A bounded scene loops at its duration; only machine scenes run past it.
+  if (d > 0 && machineStates.length === 0) return d;
   for (const t of tracks)
     for (const a of t.animations) {
       const { entry } = animAnchor(a, machineStates);
