@@ -390,179 +390,527 @@ export const examples: Example[] = [
 }
 ` },
   { key: "03-hierarchy.css", label: "Hierarchy", source: `/* Author: AI Generated */
-/* Hierarchy — a solar system in three-quarter view, built from nested frames.
-   #plane squashes every orbit into an ellipse; each planet climbs back out:
-   orbit (rotate) → carrier (translate) → upright (un-rotate) → depth (scale with
-   distance) → round (un-squash). Whatever hangs between those levels inherits
-   exactly the motions above it: the Moon orbits in the tilted plane, Earth's
-   surface spins, and each night side stays turned away from the Sun. */
+/* Hierarchy: nested groups, each adding one motion that every child inherits.
+   #plane squashes the orbits into a three-quarter view, and each planet climbs
+   back out of it: orbit (turn) → carrier (radius) → upright (undo the turn) →
+   depth (grow on the near side) → round (undo the squash). Surfaces, shadows,
+   rings and the Moon hang at whichever level should move them, and
+   \`time-offset\` on an orbit shifts the phase of its whole subtree. */
 
 :root {
-  width: 800px;
-  height: 600px;
-  background: #04050d;
+  width: 1200px;
+  height: 720px;
+  background: #0b0a1c;
+  duration: 24s;
 }
 
+/* Periods: 4, 6, 8, 12 and 24s all divide the 24s loop */
 @keyframes orbit {
   0%   { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
 }
 
-/* Near side of the orbit (25%) grows and brightens, far side (75%) recedes */
+/* Near side of the orbit (25%) is closer to the camera, far side (75%) is farther */
 @keyframes depth {
-  0%   { transform: scale(1);   opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
-  25%  { transform: scale(1.2); opacity: 1;    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
-  50%  { transform: scale(1);   opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
-  75%  { transform: scale(0.8); opacity: 0.65; animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
-  100% { transform: scale(1);   opacity: 0.85; }
+  0%   { transform: scale(1);    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  25%  { transform: scale(1.25); animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  50%  { transform: scale(1);    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  75%  { transform: scale(0.8);  animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  100% { transform: scale(1); }
+}
+
+/* Switches on for the back half of a turn, when the orbiter is behind */
+@keyframes behind {
+  0%   { opacity: 0; animation-timing-function: step-end; }
+  50%  { opacity: 1; animation-timing-function: step-end; }
+  100% { opacity: 1; }
+}
+
+/* A surface slides one tile width per cycle behind a fixed round clip */
+@keyframes scroll-96 {
+  0%   { transform: translateX(0px); }
+  100% { transform: translateX(-96px); }
+}
+
+@keyframes scroll-144 {
+  0%   { transform: translateX(0px); }
+  100% { transform: translateX(-144px); }
+}
+
+@keyframes storm {
+  0%   { transform: translateX(-80px); }
+  100% { transform: translateX(80px); }
+}
+
+@keyframes wobble {
+  0%   { transform: rotate(-21deg); animation-timing-function: ease-in-out; }
+  50%  { transform: rotate(-13deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(-21deg); }
 }
 
 @keyframes breathe {
-  0%   { transform: scale(1);    opacity: 0.8; }
-  50%  { transform: scale(1.08); opacity: 1; }
+  0%   { transform: scale(1);    opacity: 0.8; animation-timing-function: ease-in-out; }
+  50%  { transform: scale(1.07); opacity: 1;   animation-timing-function: ease-in-out; }
   100% { transform: scale(1);    opacity: 0.8; }
 }
 
+/* Same beats as depth: far side sinks into the dark */
+@keyframes haze {
+  0%   { opacity: 0.15; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  25%  { opacity: 0;    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  50%  { opacity: 0.15; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  75%  { opacity: 0.4;  animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  100% { opacity: 0.15; }
+}
+
+@keyframes ring-fade {
+  0%   { opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  25%  { opacity: 1;    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  50%  { opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  75%  { opacity: 0.6;  animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  100% { opacity: 0.85; }
+}
+
 @keyframes twinkle {
-  0%   { opacity: 0.2; }
-  50%  { opacity: 1; }
+  0%   { opacity: 0.2; animation-timing-function: ease-in-out; }
+  50%  { opacity: 1;   animation-timing-function: ease-in-out; }
   100% { opacity: 0.2; }
 }
 
-/* One star stamped 70 times, scattered by prime-stride sibling math */
-#stars {
+@keyframes drift {
+  0%   { offset-distance: 0%; }
+  100% { offset-distance: 100%; }
+}
+
+/* Parked off-stage, then one crossing */
+@keyframes comet {
+  0%   { offset-distance: 0%; }
+  50%  { offset-distance: 0%; animation-timing-function: cubic-bezier(0.3, 0, 0.75, 1); }
+  84%  { offset-distance: 100%; }
+  100% { offset-distance: 100%; }
+}
+
+#sky {
+  type: rect;
+  x: 0;
+  y: 0;
+  width: 1200px;
+  height: 720px;
+  fill: radial-gradient(circle 760px at 550px 372px, #2b1736 0%, #181232 38%, #0b0a1c 100%);
+}
+
+/* Two faint nebulae frame the system: cool where the Sun's warmth runs out */
+#nebulaA {
+  type: circle;
+  cx: 1080px;
+  cy: 90px;
+  r: 360px;
+  fill: radial-gradient(circle 360px at 1080px 90px, #4b2d7a40 0%, #3a2a6e18 50%, #3a2a6e00 100%);
+}
+
+#nebulaB {
+  type: circle;
+  cx: 90px;
+  cy: 700px;
+  r: 320px;
+  fill: radial-gradient(circle 320px at 90px 700px, #1d5f7a38 0%, #1d4f7a14 50%, #1d4f7a00 100%);
+}
+
+/* Far stars: many, small, slow; each family in its own group so sibling-index() counts it alone */
+#farStars {
   type: group;
 
-  > #star {
+  > #farStar {
     type: circle;
-    repeat: 70;
-    cx: calc(mod(sibling-index() * 211, 797) * 1px);
-    cy: calc(mod(sibling-index() * 127, 599) * 1px);
-    r: calc(0.5px + mod(sibling-index(), 4) * 0.3px);
-    fill: #dfe6ff;
-    animation: twinkle 3.4s ease-in-out infinite;
-    animation-delay: calc(mod(sibling-index() * 7, 13) * -0.26s);
+    repeat: 96;
+    cx: calc(mod(sibling-index() * 397, 1193) * 1px);
+    cy: calc(mod(sibling-index() * sibling-index() * 53 + sibling-index() * 17, 719) * 1px);
+    r: calc(0.5px + mod(sibling-index(), 3) * 0.3px);
+    fill: #cfc9f5;
+    animation: twinkle 6s infinite;
+    animation-delay: calc(mod(sibling-index() * 7, 24) * -0.25s);
   }
 }
 
+/* Near stars: few, with a soft glow, on a different period so the layers never pulse together */
+#nearStars {
+  type: group;
+
+  > #nearStar {
+    type: circle;
+    repeat: 14;
+    cx: calc(mod(sibling-index() * 467 + 61, 1187) * 1px);
+    cy: calc(mod(sibling-index() * sibling-index() * 97 + 37, 709) * 1px);
+    r: calc(5px + mod(sibling-index() * 5, 4) * 1.5px);
+    fill: radial-gradient(#ffffff 0%, #f4f0ff 10%, #b9b0ff40 26%, #b9b0ff00 100%);
+    animation: twinkle 4s infinite;
+    animation-delay: calc(mod(sibling-index() * 5, 16) * -0.25s);
+  }
+}
+
+/* A comet: the tail inherits the path's tangent from its parent */
+#comet {
+  type: group;
+  offset-path: path('M 1320 -60 C 1000 110 560 70 -160 210');
+  offset-rotate: auto;
+  animation: comet 24s linear infinite;
+
+  > #cometTail {
+    type: path;
+    d: 'M 0 -6 C -70 -7 -170 -3 -260 0 C -170 3 -70 7 0 6 Z';
+    fill: linear-gradient(from 0px 0px to -260px 0px, #d9f1ffd0 0%, #9fc8ff40 40%, #9fc8ff00 100%);
+  }
+
+  > #cometGlow {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 16px;
+    fill: radial-gradient(#d9f1ff80 0%, #9fc8ff00 100%);
+  }
+
+  > #cometHead {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 3.5px;
+    fill: #f4fbff;
+  }
+}
+
+/* One light source: every shadow below points away from the Sun */
 #system {
   type: group;
-  transform: translate(400px, 290px);
+  transform: translate(550px, 372px) rotate(-9deg);
 
-  /* The Sun sits outside #plane, so it stays round */
+  > #halo {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 300px;
+    fill: radial-gradient(circle 300px at 0px 0px, #ff9a5a3a 0%, #ff7a4a14 40%, #ff7a4a00 100%);
+    animation: breathe 6s infinite;
+  }
+
+  /* Glow in layers on co-prime-ish periods (6s, 8s, 4s), so it never pulses as one */
   > #corona {
     type: circle;
     cx: 0;
     cy: 0;
-    r: 170px;
-    fill: radial-gradient(circle 170px at 0px 0px, #ffb04a60 0%, #ff8a2a24 35%, #ff7a1a00 100%);
-    transform-origin: center;
-    animation: breathe 5s ease-in-out infinite;
+    r: 118px;
+    fill: radial-gradient(circle 118px at 0px 0px, #ffd08a70 50%, #ff9a5a28 70%, #ff9a5a00 100%);
+    animation: breathe 8s infinite;
   }
 
-  > #rays {
-    type: star;
-    cx: 0;
-    cy: 0;
-    sides: 16;
-    outer-radius: 96px;
-    inner-radius: 30px;
-    fill: radial-gradient(circle 96px at 0px 0px, #ffe2a048 0%, #ffe2a000 100%);
-    animation: orbit 60s linear infinite;
-  }
-
+  /* The Sun sits outside #plane, so it stays round */
   > #sun {
-    type: circle;
-    cx: 0;
-    cy: 0;
-    r: 28px;
-    fill: radial-gradient(#fffdf0 0%, #ffe38a 45%, #ff9d2e 85%, #e8621a 100%);
+    type: group;
+    clip-path: circle(72 at 0 0);
+
+    > #sunDisk {
+      type: circle;
+      cx: 0;
+      cy: 0;
+      r: 72px;
+      fill: radial-gradient(circle 72px at 0px 0px, #fffaf0 0%, #ffe3a0 42%, #ffad5c 78%, #f0683e 100%);
+    }
+
+    /* Two copies of one tile, side by side, so the slide never shows an edge */
+    > #sunSurface {
+      type: group;
+      animation: scroll-144 24s linear infinite;
+
+      > #sunTile {
+        type: group;
+        repeat: 2;
+        transform: translateX(calc(sibling-index() * 144px - 144px));
+
+        > #glare1 { type: circle; cx: -34px; cy: -22px; r: 22px; fill: radial-gradient(#fff6dc48 0%, #fff6dc00 100%); }
+        > #glare2 { type: circle; cx: 30px;  cy: 18px;  r: 28px; fill: radial-gradient(#fff6dc40 0%, #fff6dc00 100%); }
+        > #spot1  { type: circle; cx: 8px;   cy: -30px; r: 3.5px; fill: #c4542e70; }
+        > #spot2  { type: circle; cx: 17px;  cy: -27px; r: 2px;   fill: #c4542e60; }
+      }
+    }
+
+    /* Limb darkening on top: the surface fades at the edge, so the disk reads as a sphere */
+    > #sunLimb {
+      type: circle;
+      cx: 0;
+      cy: 0;
+      r: 72px;
+      fill: radial-gradient(circle 72px at 0px 0px, #f0683e00 60%, #e2562e90 100%);
+    }
   }
 
-  /* The tilted orbital plane: every child is seen at 60° */
+  /* The tilted orbital plane: every child is seen at roughly 66° */
   > #plane {
     type: group;
-    transform: scale(1, 0.5);
+    transform: scale(1, 0.4);
 
-    > #ringEarth  { type: circle; cx: 0; cy: 0; r: 115px; fill: none; stroke: #2a3358; stroke-width: 1px; }
-    > #ringMars   { type: circle; cx: 0; cy: 0; r: 195px; fill: none; stroke: #2a3358; stroke-width: 1px; }
-    > #ringSaturn { type: circle; cx: 0; cy: 0; r: 290px; fill: none; stroke: #2a3358; stroke-width: 1px; }
+    /* Back of each orbit fades out, front brightens */
+    > #ringEmber { type: circle; cx: 0; cy: 0; r: 180px; stroke: linear-gradient(from 0px -180px to 0px 180px, #c3b4ff12, #c3b4ff5c); stroke-width: 1.5px; }
+    > #ringTide  { type: circle; cx: 0; cy: 0; r: 330px; stroke: linear-gradient(from 0px -330px to 0px 330px, #c3b4ff12, #c3b4ff5c); stroke-width: 1.5px; }
+    > #ringGiant { type: circle; cx: 0; cy: 0; r: 580px; stroke: linear-gradient(from 0px -580px to 0px 580px, #c3b4ff12, #c3b4ff5c); stroke-width: 1.5px; }
 
-    > #earthOrbit {
+    > #emberOrbit {
       type: group;
-      time-offset: -9s;                       /* starting phase, inherited by the subtree */
-      animation: orbit 14s linear infinite;
+      time-offset: -5s;                       /* starting phase, inherited by the subtree */
+      animation: orbit 8s linear infinite;
+      mask: #emberBehind alpha-invert;        /* hidden where the Sun covers it */
 
-      > #earthCarrier {
+      /* Lives inside the orbit, so it shares the orbit's phase; un-turned and un-squashed it is the Sun's disk */
+      > #emberCut {
         type: group;
-        transform: translate(115px, 0);
+        animation: orbit 8s linear infinite reverse;
 
-        > #earthUpright {
+        > #emberBehind {
+          type: ellipse;
+          cx: 0;
+          cy: 0;
+          rx: 72px;
+          ry: 180px;
+          fill: #fff;
+          animation: behind 8s infinite;
+        }
+      }
+
+      > #emberCarrier {
+        type: group;
+        transform: translate(180px, 0);
+
+        > #emberUpright {
           type: group;
-          animation: orbit 14s linear infinite reverse;
+          animation: orbit 8s linear infinite reverse;
 
-          > #earthDepth {
+          > #emberDepth {
             type: group;
-            animation: depth 14s linear infinite;
+            animation: depth 8s linear infinite;
 
-            > #earthRound {
+            > #emberRound {
               type: group;
-              transform: scale(1, 2);
+              transform: scale(1, 2.5);
 
-              /* Spins inside the round frame: turns without tumbling */
-              > #earthSurface {
+              > #emberBody {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 13px;
+                fill: radial-gradient(circle 13px at 0px 0px, #ffb894 0%, #ec7352 70%, #b8453c 100%);
+              }
+
+              > #crater1 { type: circle; cx: -4px; cy: -4px; r: 3px;   fill: #c9564488; }
+              > #crater2 { type: circle; cx: 5px;  cy: 4px;  r: 2px;   fill: #c9564488; }
+              > #crater3 { type: circle; cx: -2px; cy: 7px;  r: 1.5px; fill: #c9564488; }
+
+              /* Re-applies the orbit's turn, so the night side always faces away */
+              > #emberNight {
                 type: group;
-                clip-path: circle(17 at 0 0);
-                animation: orbit 5s linear infinite;
+                animation: orbit 8s linear infinite;
+
+                > #emberShade {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 13px;
+                  fill: radial-gradient(circle 20.8px at -10.4px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                }
+
+                /* Sun-side rim light, turned with the night side */
+                > #emberRim {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 12.4px;
+                  stroke: linear-gradient(from -13px 0px to 13px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                  stroke-width: 1.2px;
+                }
+              }
+
+              /* Outside the night group, so it dims the whole disk on the far side */
+              > #emberHaze {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 13px;
+                fill: #0b0a1c;
+                animation: haze 8s linear infinite;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    > #tideOrbit {
+      type: group;
+      time-offset: -2s;
+      animation: orbit 12s linear infinite;
+
+      > #tideCarrier {
+        type: group;
+        transform: translate(330px, 0);
+
+        > #tideUpright {
+          type: group;
+          animation: orbit 12s linear infinite reverse;
+
+          > #tideDepth {
+            type: group;
+            animation: depth 12s linear infinite;
+
+            > #tideRound {
+              type: group;
+              transform: scale(1, 2.5);
+
+              > #tideAir {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 30px;
+                fill: radial-gradient(circle 30px at 0px 0px, #6ee7d860 74%, #6ee7d800 100%);
+              }
+
+              /* The clip stays put while land and cloud slide under it: the planet turns without tumbling */
+              > #tideSurface {
+                type: group;
+                clip-path: circle(24 at 0 0);
 
                 > #ocean {
                   type: circle;
                   cx: 0;
                   cy: 0;
-                  r: 17px;
-                  fill: radial-gradient(#4fa8ec 0%, #1a4f9c 100%);
+                  r: 24px;
+                  fill: radial-gradient(circle 24px at 0px 0px, #3fc6b4 0%, #1a8c94 60%, #0f566e 100%);
                 }
 
-                > #land1 { type: ellipse; cx: -6px; cy: -4px; rx: 7px;   ry: 4.5px; fill: #4a9d5b; }
-                > #land2 { type: ellipse; cx: 7px;  cy: 6px;  rx: 4.5px; ry: 6px;   fill: #5aa865; }
-                > #land3 { type: ellipse; cx: 8px;  cy: -9px; rx: 4px;   ry: 2.5px; fill: #8a9d5a; }
+                > #land {
+                  type: group;
+                  animation: scroll-96 6s linear infinite;
+
+                  > #landTile {
+                    type: group;
+                    repeat: 2;
+                    transform: translateX(calc(sibling-index() * 96px - 96px));
+
+                    > #continentA { type: path; d: 'M -40 -14 C -34 -22 -20 -20 -16 -12 C -12 -4 -20 2 -26 8 C -32 12 -42 4 -40 -14 Z'; fill: #4f9f7e; }
+                    > #continentB { type: path; d: 'M 6 -4 C 14 -12 30 -10 34 0 C 38 10 26 20 16 16 C 8 12 0 4 6 -4 Z'; fill: #6fb58a; }
+                    > #isle      { type: ellipse; cx: -2px; cy: -16px; rx: 5px; ry: 2.5px; fill: #4f9f7e; }
+                  }
+                }
+
+                /* Clouds on their own, faster period: two layers, one clip */
+                > #clouds {
+                  type: group;
+                  animation: scroll-96 4s linear infinite;
+
+                  > #cloudTile {
+                    type: group;
+                    repeat: 2;
+                    transform: translateX(calc(sibling-index() * 96px - 96px));
+
+                    > #cloud1 { type: ellipse; cx: -24px; cy: -8px; rx: 16px; ry: 2.5px; fill: #f6f1e8b0; }
+                    > #cloud2 { type: ellipse; cx: 18px;  cy: 9px;  rx: 20px; ry: 3px;   fill: #f6f1e8a0; }
+                    > #cloud3 { type: ellipse; cx: 0px;   cy: 19px; rx: 12px; ry: 2px;   fill: #f6f1e890; }
+                  }
+                }
               }
 
-              /* Re-applies the orbit's turn, so the shadow always faces away */
-              > #earthNight {
+              > #tideNight {
                 type: group;
-                animation: orbit 14s linear infinite;
+                animation: orbit 12s linear infinite;
 
-                > #earthShade {
+                > #tideShade {
                   type: circle;
                   cx: 0;
                   cy: 0;
-                  r: 17px;
-                  fill: radial-gradient(circle 27.2px at -13.6px 0px, #04050d00 58%, #04050deb 74%);
+                  r: 24px;
+                  fill: radial-gradient(circle 38.4px at -19.2px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
                 }
+
+                > #tideRim {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 23.4px;
+                  stroke: linear-gradient(from -24px 0px to 24px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                  stroke-width: 1.2px;
+                }
+              }
+
+              > #tideHaze {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 24px;
+                fill: #0b0a1c;
+                animation: haze 12s linear infinite;
               }
             }
 
-            /* Above the round frame, so the Moon's orbit is tilted too */
+            /* Above the round frame, so the Moon's orbit is tilted with the plane */
             > #moonOrbit {
               type: group;
-              animation: orbit 3.5s linear infinite;
+              animation: orbit 4s linear infinite;
+              mask: #moonBehind alpha-invert;
+
+              /* Tide's disk as seen from this squashed frame, on for the back half */
+              > #moonCut {
+                type: group;
+                animation: orbit 4s linear infinite reverse;
+
+                > #moonBehind {
+                  type: ellipse;
+                  cx: 0;
+                  cy: 0;
+                  rx: 25px;
+                  ry: 62.5px;
+                  fill: #fff;
+                  animation: behind 4s infinite;
+                }
+              }
 
               > #moonCarrier {
                 type: group;
-                transform: translate(46px, 0);
+                transform: translate(54px, 0);
 
                 > #moonUpright {
                   type: group;
-                  animation: orbit 3.5s linear infinite reverse;
+                  animation: orbit 4s linear infinite reverse;
 
-                  > #moon {
-                    type: circle;
-                    cx: 0;
-                    cy: 0;
-                    r: 5px;
-                    transform: scale(1, 2);
-                    fill: radial-gradient(#f0f2f6 0%, #a3a8b2 100%);
+                  > #moonRound {
+                    type: group;
+                    transform: scale(1, 2.5);
+
+                    > #moon {
+                      type: circle;
+                      cx: 0;
+                      cy: 0;
+                      r: 6px;
+                      fill: radial-gradient(circle 6px at 0px 0px, #f4f1ff 0%, #b7b1cc 100%);
+                    }
+
+                    /* Tide's 12s turn, inherited phase and all: the same Sun lights both */
+                    > #moonNight {
+                      type: group;
+                      animation: orbit 12s linear infinite;
+
+                      > #moonShade {
+                        type: circle;
+                        cx: 0;
+                        cy: 0;
+                        r: 6px;
+                        fill: radial-gradient(circle 9.6px at -4.8px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                      }
+
+                      > #moonRim {
+                        type: circle;
+                        cx: 0;
+                        cy: 0;
+                        r: 5.4px;
+                        stroke: linear-gradient(from -6px 0px to 6px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                        stroke-width: 1.2px;
+                      }
+                    }
                   }
                 }
               }
@@ -572,122 +920,204 @@ export const examples: Example[] = [
       }
     }
 
-    > #marsOrbit {
+    /* Inner belt: one full turn per loop, so any per-rock spread is seamless */
+    > #beltInner {
       type: group;
-      time-offset: -4s;
-      animation: orbit 22s linear infinite;
 
-      > #marsCarrier {
-        type: group;
-        transform: translate(195px, 0);
-
-        > #marsUpright {
-          type: group;
-          animation: orbit 22s linear infinite reverse;
-
-          > #marsDepth {
-            type: group;
-            animation: depth 22s linear infinite;
-
-            > #marsRound {
-              type: group;
-              transform: scale(1, 2);
-
-              > #marsBody {
-                type: circle;
-                cx: 0;
-                cy: 0;
-                r: 12px;
-                fill: radial-gradient(#f2a07a 0%, #b8472a 100%);
-              }
-
-              > #marsCap { type: ellipse; cx: 0; cy: -9.5px; rx: 4.5px; ry: 2.2px; fill: #fff1e8; }
-
-              > #marsNight {
-                type: group;
-                animation: orbit 22s linear infinite;
-
-                > #marsShade {
-                  type: circle;
-                  cx: 0;
-                  cy: 0;
-                  r: 12px;
-                  fill: radial-gradient(circle 19.2px at -9.6px 0px, #04050d00 58%, #04050deb 74%);
-                }
-              }
-            }
-          }
-        }
+      > #pebble {
+        type: circle;
+        repeat: 60;
+        cx: 0;
+        cy: 0;
+        r: calc(0.8px + mod(sibling-index() * 7, 9) * 0.2px);
+        fill: #a99ac4;
+        opacity: calc(0.3 + mod(sibling-index() * 5, 7) * 0.08);
+        offset-path: path('M 410 0 A 410 410 0 1 1 -410 0 A 410 410 0 1 1 410 0');
+        offset-rotate: 0deg;
+        /* Jitter off the track, then un-squash so each rock stays round */
+        transform: translate(calc(mod(sibling-index() * 19, 23) * 2px - 22px), calc(mod(sibling-index() * 11, 23) * 2.6px - 29px)) scale(1, 2.5);
+        animation: drift 24s linear infinite;
+        animation-delay: calc(sibling-index() * -0.4s);
       }
     }
 
-    /* Saturn: paint order does the depth — back half of the ring, body, front half */
-    > #saturnOrbit {
+    /* Outer belt, half the speed: 48s in a 24s loop, and rock i+50 matches rock i, so the half turn is seamless */
+    > #beltOuter {
       type: group;
-      time-offset: -27s;
-      animation: orbit 40s linear infinite;
 
-      > #saturnCarrier {
+      > #rock {
+        type: circle;
+        repeat: 100;
+        cx: 0;
+        cy: 0;
+        r: calc(1px + mod(sibling-index() * 7, 10) * 0.25px);
+        fill: #d6bfc8;
+        opacity: calc(0.35 + mod(sibling-index() * 3, 5) * 0.13);
+        offset-path: path('M 460 0 A 460 460 0 1 1 -460 0 A 460 460 0 1 1 460 0');
+        offset-rotate: 0deg;
+        transform: translate(calc(mod(sibling-index() * 17, 25) * 2.4px - 29px), calc(mod(sibling-index() * 13, 25) * 3px - 36px)) scale(1, 2.5);
+        animation: drift 48s linear infinite;
+        animation-delay: calc(sibling-index() * -0.48s);
+      }
+    }
+
+    > #giantOrbit {
+      type: group;
+      time-offset: -14s;
+      animation: orbit 24s linear infinite;
+
+      > #giantCarrier {
         type: group;
-        transform: translate(290px, 0);
+        transform: translate(580px, 0);
 
-        > #saturnUpright {
+        > #giantUpright {
           type: group;
-          animation: orbit 40s linear infinite reverse;
+          animation: orbit 24s linear infinite reverse;
 
-          > #saturnDepth {
+          > #giantDepth {
             type: group;
-            animation: depth 40s linear infinite;
+            animation: depth 24s linear infinite;
 
-            > #saturnRound {
+            /* Paint order does the depth: back of the ring, body, shadow, front of the ring */
+            > #giantRound {
               type: group;
-              transform: scale(1, 2);
+              transform: scale(1, 2.5);
 
-              > #saturnBack {
+              /* Same wobble on both ring halves: one clock keeps them together */
+              > #giantBack {
                 type: group;
-                transform: rotate(-16deg);
+                animation: wobble 12s infinite;
 
                 > #ringBack {
                   type: path;
-                  d: 'M -48 0 A 48 15 0 0 1 48 0 M -36 0 A 36 11 0 0 1 36 0';
-                  fill: none;
-                  stroke: #a8916a;
-                  stroke-width: 6px;
+                  d: 'M -104 0 A 104 28 0 0 1 104 0 L 92 0 A 92 24.5 0 0 0 -92 0 Z M -86 0 A 86 23 0 0 1 86 0 L 70 0 A 70 18.5 0 0 0 -70 0 Z';
+                  fill: linear-gradient(from -104px 0px to 104px 0px, #b9a6d8b0 0%, #e9d6bcc0 50%, #b9a6d8b0 100%);
+                  animation: ring-fade 24s linear infinite;
                 }
 
-                /* Bands sit in the tilted frame, so they follow the ring */
-                > #saturnBody {
-                  type: circle;
-                  cx: 0;
-                  cy: 0;
-                  r: 20px;
-                  fill: linear-gradient(from 0px -20px to 0px 20px, #f3dca6 0%, #d8b373 25%, #f0d7a0 45%, #c9a05e 62%, #e6c68a 80%, #b88e50 100%);
+                /* Bands sit in the wobbling frame, so they follow the ring */
+                > #giantBody {
+                  type: group;
+                  clip-path: circle(50 at 0 0);
+
+                  > #giantBands {
+                    type: circle;
+                    cx: 0;
+                    cy: 0;
+                    r: 50px;
+                    fill: linear-gradient(from 0px -50px to 0px 50px, #f6e5c8 0%, #ecc9a0 16%, #f3dcbc 30%, #cfa08c 46%, #ecd0ac 60%, #bd8f8e 78%, #8a6a8e 100%);
+                  }
+
+                  > #giantStorm {
+                    type: ellipse;
+                    cx: 0;
+                    cy: 14px;
+                    rx: 9px;
+                    ry: 5px;
+                    fill: #c66f62d0;
+                    animation: storm 12s linear infinite;
+                  }
                 }
               }
 
-              > #saturnNight {
+              > #giantNight {
                 type: group;
-                animation: orbit 40s linear infinite;
+                animation: orbit 24s linear infinite;
 
-                > #saturnShade {
+                > #giantShade {
                   type: circle;
                   cx: 0;
                   cy: 0;
-                  r: 20px;
-                  fill: radial-gradient(circle 32px at -16px 0px, #04050d00 58%, #04050deb 74%);
+                  r: 50px;
+                  fill: radial-gradient(circle 80px at -40px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                }
+
+                > #giantRim {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 49.4px;
+                  stroke: linear-gradient(from -50px 0px to 50px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                  stroke-width: 1.2px;
                 }
               }
 
-              > #saturnFront {
+              > #giantHaze {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 50px;
+                fill: #0b0a1c;
+                animation: haze 24s linear infinite;
+              }
+
+              > #giantFront {
                 type: group;
-                transform: rotate(-16deg);
+                animation: wobble 12s infinite;
 
                 > #ringFront {
                   type: path;
-                  d: 'M -48 0 A 48 15 0 0 0 48 0 M -36 0 A 36 11 0 0 0 36 0';
-                  fill: none;
-                  stroke: #ecd6a4;
-                  stroke-width: 6px;
+                  d: 'M -104 0 A 104 28 0 0 0 104 0 L 92 0 A 92 24.5 0 0 1 -92 0 Z M -86 0 A 86 23 0 0 0 86 0 L 70 0 A 70 18.5 0 0 1 -70 0 Z';
+                  fill: linear-gradient(from -104px 0px to 104px 0px, #c9b6e8 0%, #f6e6cc 50%, #c9b6e8 100%);
+                  animation: ring-fade 24s linear infinite;
+                }
+              }
+            }
+
+            /* A second moon, same pattern one planet out: hidden behind the body for half its turn */
+            > #pipOrbit {
+              type: group;
+              animation: orbit 6s linear infinite;
+              mask: #pipBehind alpha-invert;
+
+              > #pipCut {
+                type: group;
+                animation: orbit 6s linear infinite reverse;
+
+                > #pipBehind {
+                  type: ellipse;
+                  cx: 0;
+                  cy: 0;
+                  rx: 51px;
+                  ry: 127.5px;
+                  fill: #fff;
+                  animation: behind 6s infinite;
+                }
+              }
+
+              > #pipCarrier {
+                type: group;
+                transform: translate(150px, 0);
+
+                > #pipUpright {
+                  type: group;
+                  animation: orbit 6s linear infinite reverse;
+
+                  > #pipRound {
+                    type: group;
+                    transform: scale(1, 2.5);
+
+                    > #pip {
+                      type: circle;
+                      cx: 0;
+                      cy: 0;
+                      r: 5px;
+                      fill: radial-gradient(circle 5px at 0px 0px, #e8f6ff 0%, #9ab8d0 100%);
+                    }
+
+                    > #pipNight {
+                      type: group;
+                      animation: orbit 24s linear infinite;
+
+                      > #pipShade {
+                        type: circle;
+                        cx: 0;
+                        cy: 0;
+                        r: 5px;
+                        fill: radial-gradient(circle 8px at -4px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -695,266 +1125,835 @@ export const examples: Example[] = [
         }
       }
     }
+  }
+
+  /* Glare over everything near the Sun, planets passing in front included */
+  > #bloom {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 150px;
+    fill: radial-gradient(circle 150px at 0px 0px, #ffe2a058 0%, #ffb87018 45%, #ffb87000 100%);
+    animation: breathe 4s infinite;
   }
 }
 ` },
   { key: "04-symbols-and-motion-path.css", label: "Symbols and motion path", source: `/* Author: AI Generated */
-/* Symbols and motion path — one \`--circuit\` route shared by track, cars and posts:
-   animated \`offset-distance\` drives the cars, a static one spaces the posts. */
+/* Symbols and motion paths: koi circle a pond on one \`--current\` route.
+   \`@define\` draws a koi once and each \`use:\` recolours, resizes and retimes it;
+   the same route paints the current, carries every swimmer and drifting petal on
+   \`offset-path\`, and spaces the lily pads with a static \`offset-distance\` stamped
+   by \`repeat\`. A second route, \`--pond\`, lays the rim stones the same way. */
 
 :root {
   width: 800px;
   height: 600px;
-  background: #0b0e14;
+  duration: 24s;
 
-  /* Structural props fold :root vars at build time: dedup, not a live binding */
-  --circuit: "M 380 490 C 310 483 250 470 190 470 C 120 470 90 400 120 340 C 150 280 260 300 300 250 C 340 200 340 130 400 110 C 470 88 560 120 620 160 C 700 215 720 330 660 410 C 610 478 480 500 380 490 Z";
+  /* Structural props fold :root vars at build time: one literal, reused everywhere */
+  --pond: "M 120 88 C 230 28 420 56 560 50 C 704 44 772 140 762 262 C 752 382 782 474 690 534 C 590 598 420 556 290 568 C 160 580 48 522 40 400 C 32 288 16 148 120 88 Z";
+  --current: "M 400 152 C 528 136 660 156 664 274 C 668 388 594 460 474 454 C 392 449 350 410 282 430 C 204 454 140 416 140 322 C 140 226 262 170 400 152 Z";
+  --flight: "M 140 200 C 200 110 330 100 420 150 C 510 200 600 200 650 150 C 700 100 640 60 590 90 C 520 130 560 260 470 300 C 380 340 250 330 190 300 C 130 270 110 240 140 200 Z";
 }
 
-/* The same path, filled instead of stroked */
-#infield {
+/* ---------- water: one light, top left ---------- */
+
+/* Deepest off-centre to the lower right, shallow toward the rim */
+#water {
   type: path;
-  d: var(--circuit);
-  fill: #0f1420;
+  d: var(--pond);
+  fill: radial-gradient(circle 440px at 520px 360px, #072a38 0%, #0c4450 38%, #19696a 70%, #2e8a7e 88%, #46a592 100%);
 }
 
-/* Kerb: fatter strokes under the asphalt; the dashed red over white makes the stripes */
-#kerb-white {
+#floor {
+  clip-path: path(var(--pond));
+
+  /* Pebbles spread by co-prime strides of sibling-index() */
+  > #pebble {
+    type: ellipse;
+    repeat: 40;
+    cx: calc(50px + mod(sibling-index() * 263px, 700px));
+    cy: calc(60px + mod(sibling-index() * 151px, 500px));
+    rx: calc(4px + mod(sibling-index() * 5px, 8px));
+    ry: calc(3px + mod(sibling-index() * 3px, 5px));
+    rotate: calc(sibling-index() * 67deg);
+    fill: rgba(214, 236, 222, 0.07);
+  }
+}
+
+/* The route itself: a faint channel plus streaks drifting at the petals' pace */
+@keyframes flow {
+  from { stroke-dashoffset: 0px; }
+  to   { stroke-dashoffset: -288px; }
+}
+
+#channel {
   type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #d8dee9;
-  stroke-width: 72px;
+  d: var(--current);
+  stroke: rgba(170, 235, 215, 0.05);
+  stroke-width: 120px;
   stroke-linejoin: round;
 }
 
-#kerb-red {
+#streaks {
   type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #b23a3a;
-  stroke-width: 72px;
-  stroke-linejoin: round;
-  stroke-dasharray: 22px 22px;
+  d: var(--current);
+  stroke: rgba(214, 245, 232, 0.24);
+  stroke-width: 1.4px;
+  stroke-linecap: round;
+  stroke-dasharray: 12px 36px;
+  animation: flow 4s linear infinite;
 }
 
-/* Track width 56px sets every other measurement in the scene */
-#asphalt {
-  type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #262b36;
-  stroke-width: 56px;
-  stroke-linejoin: round;
+/* ---------- koi ---------- */
+
+/* Strokes of the tail: each quarter lap kicks fast and glides out slow */
+@keyframes swim {
+  0%   { offset-distance: 0%;   animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  25%  { offset-distance: 25%;  animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  50%  { offset-distance: 50%;  animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  75%  { offset-distance: 75%;  animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  100% { offset-distance: 100%; }
 }
 
-/* Racing line: hairline and dashed */
-#racing-line {
-  type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #3d4557;
-  stroke-width: 2px;
-  stroke-dasharray: 16px 22px;
+/* The rear swings one way while the head yaws the other; same command list in both poses */
+@keyframes flex {
+  0%   { d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z"; }
+  50%  { d: "M 32 -1.5 C 32 -9.5 22 -13.5 10 -13 C -6 -13 -22 -4.5 -34 4 L -34 10 C -22 11.5 -6 13 10 13 C 22 12.5 32 6.5 32 -1.5 Z"; }
+  100% { d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z"; }
 }
 
-/* Checkerboard from one repeated dashed row with alternating dash phase; the group
-   sits at distance 0 on the circuit, squared to the asphalt by \`offset-rotate\`. */
-#start-line {
-  offset-path: path(var(--circuit));
-  offset-distance: 0%;
-  offset-rotate: auto;
+@keyframes spine {
+  0%   { d: "M 24 1 C 8 0 -12 -2.5 -31 -7"; }
+  50%  { d: "M 24 -1 C 8 0 -12 2.5 -31 7"; }
+  100% { d: "M 24 1 C 8 0 -12 -2.5 -31 -7"; }
+}
 
-  > #row {
+/* The tail root rides the body's rear point on the body's exact clock, never delayed */
+@keyframes tail-ride {
+  0%   { transform: translate(-30px, -6px); }
+  50%  { transform: translate(-30px, 6px); }
+  100% { transform: translate(-30px, -6px); }
+}
+
+/* Only the swing lags: it turns about the root, so the join holds at every angle */
+@keyframes wag {
+  0%   { transform: rotate(26deg); }
+  50%  { transform: rotate(-26deg); }
+  100% { transform: rotate(26deg); }
+}
+
+@keyframes paddle {
+  0%   { transform: rotate(0deg); }
+  50%  { transform: rotate(-30deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* Drawn nose-first along +x around its own origin; the root is the body so \`fill\` overrides per use */
+@define koi {
+  type: path;
+  d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z";
+  fill: #f2ece2;
+  animation: flex 1.2s ease-in-out infinite;
+
+  > #tail {
+    animation: tail-ride 1.2s ease-in-out infinite;
+
+    > #fan {
+      type: path;
+      animation: wag 1.2s ease-in-out infinite;
+      animation-delay: -1.02s;
+      d: "M 6 -2.5 C -6 -6 -17 -17 -32 -17 C -26 -8 -24 -3 -26 0 C -24 3 -26 8 -32 17 C -17 17 -6 6 6 2.5 Z";
+      fill: linear-gradient(from 0px 0px to -30px 0px, rgba(255, 238, 222, 0.8), rgba(255, 238, 222, 0.22));
+
+      > #fan-rays {
+        type: path;
+        d: "M 0 -2 L -28 -14 M 0 -1 L -24 -7 M 0 0 L -25 0 M 0 1 L -24 7 M 0 2 L -28 14";
+        stroke: rgba(255, 255, 255, 0.4);
+        stroke-width: 0.6px;
+      }
+    }
+  }
+
+  > #fin-l {
+    transform: translate(14px, -10px);
+
+    > #fin-l-shape {
+      type: path;
+      d: "M 0 0 C -2 -6 -9 -11 -15 -9 C -13 -4 -7 -1 0 0 Z";
+      fill: linear-gradient(from 0px 0px to -15px -9px, rgba(255, 240, 226, 0.85), rgba(255, 240, 226, 0.28));
+      animation: paddle 1.2s ease-in-out infinite;
+
+      > #fin-l-rays { type: path; d: "M 0 0 L -13 -8 M 0 0 L -14 -5 M 0 0 L -10 -2"; stroke: rgba(255, 255, 255, 0.4); stroke-width: 0.5px; }
+    }
+  }
+
+  /* Mirrored by scale(1, -1), so the same paddle folds it back too */
+  > #fin-r {
+    transform: translate(14px, 10px) scale(1, -1);
+
+    > #fin-r-shape {
+      type: path;
+      d: "M 0 0 C -2 -6 -9 -11 -15 -9 C -13 -4 -7 -1 0 0 Z";
+      fill: linear-gradient(from 0px 0px to -15px -9px, rgba(255, 240, 226, 0.85), rgba(255, 240, 226, 0.28));
+      animation: paddle 1.2s ease-in-out infinite;
+      animation-delay: -0.6s;
+
+      > #fin-r-rays { type: path; d: "M 0 0 L -13 -8 M 0 0 L -14 -5 M 0 0 L -10 -2"; stroke: rgba(255, 255, 255, 0.4); stroke-width: 0.5px; }
+    }
+  }
+
+  /* Round-body shading over the per-use colour and patches: dark flanks, lit back */
+  > #shade {
     type: path;
-    d: "M -21 0 L 21 0";
-    stroke: #dbe4f0;
-    stroke-width: 14px;
-    stroke-dasharray: 14px 14px;
-    repeat: 4;
-    transform: translate(0, calc(sibling-index() * 14 - 35));
-    stroke-dashoffset: calc(mod(sibling-index(), 2) * 14px);
+    z-index: 2;
+    d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z";
+    fill: linear-gradient(from 0px -13px to 0px 13px, rgba(6, 22, 28, 0.34), rgba(6, 22, 28, 0) 34%, rgba(255, 255, 255, 0.1) 50%, rgba(6, 22, 28, 0) 66%, rgba(6, 22, 28, 0.34));
+    animation: flex 1.2s ease-in-out infinite;
+  }
+
+  > #dorsal {
+    type: path;
+    z-index: 3;
+    d: "M 24 1 C 8 0 -12 -2.5 -31 -7";
+    stroke: rgba(30, 14, 6, 0.1);
+    stroke-width: 3px;
+    stroke-linecap: round;
+    animation: spine 1.2s ease-in-out infinite;
+  }
+
+  > #sheen { type: ellipse; z-index: 4; cx: 15px; cy: -2px; rx: 9px; ry: 2px; fill: rgba(255, 255, 255, 0.32); }
+  > #eye-l { type: circle; z-index: 5; cx: 25px; cy: -6px; r: 1.5px; fill: #10191c; }
+  > #eye-r { type: circle; z-index: 5; cx: 25px; cy: 6px; r: 1.5px; fill: #10191c; }
+}
+
+/* Silhouette for the floor shadow: body and tail on the same beats */
+@define koi-shade {
+  type: path;
+  d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z";
+  fill: #021a20;
+  transform: scale(0.9);
+  animation: flex 1.2s ease-in-out infinite;
+
+  > #tail {
+    animation: tail-ride 1.2s ease-in-out infinite;
+
+    > #fan { type: path; animation: wag 1.2s ease-in-out infinite; animation-delay: -1.02s; d: "M 6 -2.5 C -6 -6 -17 -17 -32 -17 C -26 -8 -24 -3 -26 0 C -24 3 -26 8 -32 17 C -17 17 -6 6 6 2.5 Z"; fill: #021a20; }
   }
 }
 
-@keyframes blink {
-  0%, 100% { opacity: 0.3; }
-  50%      { opacity: 1;   }
-}
-
-/* Marshal post: offset-path used purely for placement; local -y points outside
-   the loop under \`offset-rotate: auto\`, so y: -50 stands it clear of the kerb. */
-@define marshal {
-  type: rect;
-  x: -1.5px;
-  y: -50px;
-  width: 3px;
-  height: 14px;
-  rx: 1px;
-  fill: #3d4557;
-  offset-path: path(var(--circuit));
+/* The route lives here; per use: lap time, phase, and lane (local +y is the inside of the loop) */
+@define swimmer {
+  offset-path: path(var(--current));
   offset-rotate: auto;
-  animation: blink 1.6s ease-in-out infinite;
+  animation: swim 24s linear infinite;
+}
 
-  > #lamp {
+/* Shadows: the same swimmers shifted away from the light; each matches its koi's timing below */
+#shadows {
+  transform: translate(11px, 15px);
+  opacity: 0.38;
+  filter: blur(2.5px);
+
+  > #shadow-1 { use: swimmer; transform: translate(0px, -48px) scale(1.4); > #shade-1 { use: koi-shade; time-scale: 0.8; } }
+  > #shadow-2 { use: swimmer; transform: translate(0px, -48px) scale(1.05); animation-delay: -12s; > #shade-2 { use: koi-shade; } }
+  > #shadow-3 { use: swimmer; transform: translate(0px, 0px) scale(0.95); animation-duration: 12s; animation-delay: -4s; > #shade-3 { use: koi-shade; time-scale: 1.5; } }
+  > #shadow-4 { use: swimmer; transform: translate(0px, 0px) scale(0.8); animation-duration: 12s; animation-delay: -10s; > #shade-4 { use: koi-shade; time-scale: 1.5; } }
+  > #shadow-5 { use: swimmer; transform: translate(0px, 40px) scale(0.6); animation-duration: 6s; animation-delay: -1s; > #shade-5 { use: koi-shade; time-scale: 2.5; } }
+}
+
+#school {
+  /* Outer lane, the slowest: the elder kohaku and an ogon half a lap behind */
+  > #koi-1 {
+    use: swimmer;
+    transform: translate(0px, -48px) scale(1.4);
+
+    > #elder {
+      use: koi;
+      fill: #f3ede3;
+      time-scale: 0.8;
+
+      /* Patches are clipped to the straight body and softened, so they read as skin */
+      > #elder-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #elder-soft {
+          filter: blur(0.6px);
+
+          > #hi-head { type: path; d: "M 27 -3 C 26 -9 20 -12 14 -11 C 12 -4 12 4 14 11 C 20 12 26 8 27 3 Z"; fill: #dc3f2a; }
+          > #hi-back { type: path; d: "M 8 -16 C -2 -14 -9 -10 -15 -15 L -15 6 C -9 3 -2 9 4 16 C 7 6 10 -6 8 -16 Z"; fill: #dc3f2a; }
+        }
+      }
+    }
+  }
+
+  > #koi-2 {
+    use: swimmer;
+    transform: translate(0px, -48px) scale(1.05);
+    animation-delay: -12s;
+
+    > #ogon {
+      use: koi;
+      fill: #e9a232;
+
+      > #ogon-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #ogon-glow { type: ellipse; cx: 8px; cy: 0px; rx: 22px; ry: 6px; fill: #f9d47a; filter: blur(2px); }
+      }
+    }
+  }
+
+  /* Middle lane: twice as fast; time-scale quickens the whole stroke */
+  > #koi-3 {
+    use: swimmer;
+    transform: translate(0px, 0px) scale(0.95);
+    animation-duration: 12s;
+    animation-delay: -4s;
+
+    > #showa {
+      use: koi;
+      fill: #1d2427;
+      time-scale: 1.5;
+
+      > #showa-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #showa-soft {
+          filter: blur(0.6px);
+
+          > #beni { type: path; d: "M 34 -2 C 31 -10 20 -15 10 -13 C 6 -4 8 6 13 14 C 23 14 32 8 34 -2 Z"; fill: #e5532c; }
+          > #shiro { type: path; d: "M 4 15 C -4 10 -10 6 -16 6 C -10 2 -2 5 6 10 Z"; fill: #f2ece2; }
+        }
+      }
+    }
+  }
+
+  > #koi-4 {
+    use: swimmer;
+    transform: translate(0px, 0px) scale(0.8);
+    animation-duration: 12s;
+    animation-delay: -10s;
+
+    > #utsuri {
+      use: koi;
+      fill: #f2ece2;
+      time-scale: 1.5;
+
+      > #utsuri-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #utsuri-soft {
+          filter: blur(0.6px);
+
+          > #sumi-1 { type: path; d: "M 18 -15 C 8 -12 2 -6 -2 2 C 6 0 12 -6 20 -8 Z"; fill: #1d2427; }
+          > #sumi-2 { type: path; d: "M -4 15 C -10 8 -18 4 -26 6 L -26 14 Z"; fill: #1d2427; }
+          > #sumi-3 { type: path; d: "M 30 4 C 26 8 22 10 18 14 L 30 14 Z"; fill: #1d2427; }
+        }
+      }
+    }
+  }
+
+  /* Inner lane: the small quick one, four laps per loop */
+  > #koi-5 {
+    use: swimmer;
+    transform: translate(0px, 40px) scale(0.6);
+    animation-duration: 6s;
+    animation-delay: -1s;
+
+    > #benigoi {
+      use: koi;
+      fill: #ec5d2c;
+      time-scale: 2.5;
+
+      > #benigoi-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #benigoi-nose { type: ellipse; cx: 31px; cy: 0px; rx: 6px; ry: 9px; fill: #f6dccb; filter: blur(1px); }
+      }
+    }
+  }
+}
+
+/* ---------- light on the water ---------- */
+
+/* Caustic pools: soft radial blobs that slowly change shape, over the water and the koi */
+@keyframes pool-1 {
+  0%   { d: "M 180 230 C 180 170 250 150 290 170 C 340 190 350 250 320 290 C 290 330 220 320 200 290 C 185 270 180 250 180 230 Z"; }
+  50%  { d: "M 194 214 C 206 160 276 158 314 186 C 352 214 340 272 300 300 C 258 326 198 308 192 278 C 188 258 188 236 194 214 Z"; }
+  100% { d: "M 180 230 C 180 170 250 150 290 170 C 340 190 350 250 320 290 C 290 330 220 320 200 290 C 185 270 180 250 180 230 Z"; }
+}
+
+@keyframes pool-2 {
+  0%   { d: "M 480 380 C 485 330 550 310 600 330 C 650 350 660 410 620 440 C 580 470 520 460 500 435 C 485 415 478 400 480 380 Z"; }
+  50%  { d: "M 494 368 C 510 322 580 320 618 348 C 656 376 644 426 602 450 C 560 472 502 452 492 420 C 486 404 488 384 494 368 Z"; }
+  100% { d: "M 480 380 C 485 330 550 310 600 330 C 650 350 660 410 620 440 C 580 470 520 460 500 435 C 485 415 478 400 480 380 Z"; }
+}
+
+@keyframes pool-3 {
+  0%   { d: "M 470 120 C 490 90 560 86 600 104 C 640 122 640 160 610 176 C 576 194 520 186 494 168 C 474 154 462 136 470 120 Z"; }
+  50%  { d: "M 480 112 C 504 86 574 92 612 114 C 646 134 632 170 598 182 C 562 194 510 180 488 160 C 472 146 470 126 480 112 Z"; }
+  100% { d: "M 470 120 C 490 90 560 86 600 104 C 640 122 640 160 610 176 C 576 194 520 186 494 168 C 474 154 462 136 470 120 Z"; }
+}
+
+#caustics {
+  > #pool-a {
+    type: path;
+    d: "M 180 230 C 180 170 250 150 290 170 C 340 190 350 250 320 290 C 290 330 220 320 200 290 C 185 270 180 250 180 230 Z";
+    fill: radial-gradient(rgba(190, 255, 232, 0.16), rgba(190, 255, 232, 0) 70%);
+    animation: pool-1 12s ease-in-out infinite;
+  }
+
+  > #pool-b {
+    type: path;
+    d: "M 480 380 C 485 330 550 310 600 330 C 650 350 660 410 620 440 C 580 470 520 460 500 435 C 485 415 478 400 480 380 Z";
+    fill: radial-gradient(rgba(170, 240, 225, 0.1), rgba(170, 240, 225, 0) 70%);
+    animation: pool-2 8s ease-in-out infinite;
+    animation-delay: -3s;
+  }
+
+  > #pool-c {
+    type: path;
+    d: "M 470 120 C 490 90 560 86 600 104 C 640 122 640 160 610 176 C 576 194 520 186 494 168 C 474 154 462 136 470 120 Z";
+    fill: radial-gradient(rgba(200, 255, 236, 0.14), rgba(200, 255, 236, 0) 70%);
+    animation: pool-3 24s ease-in-out infinite;
+  }
+}
+
+/* The basin: the lit rim shades the water under it, the far bank catches light */
+#basin {
+  clip-path: path(var(--pond));
+
+  /* Eight faint nested strokes stack into a soft falloff without a blur */
+  > #under-rim-1 { type: path; d: var(--pond); transform: translate(6px, 8px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 8px; }
+  > #under-rim-2 { type: path; d: var(--pond); transform: translate(7.5px, 10px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 16px; }
+  > #under-rim-3 { type: path; d: var(--pond); transform: translate(9px, 12px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 24px; }
+  > #under-rim-4 { type: path; d: var(--pond); transform: translate(10.5px, 14px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 32px; }
+  > #under-rim-5 { type: path; d: var(--pond); transform: translate(12px, 16px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 40px; }
+  > #under-rim-6 { type: path; d: var(--pond); transform: translate(13.5px, 18px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 48px; }
+  > #under-rim-7 { type: path; d: var(--pond); transform: translate(15px, 20px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 56px; }
+  > #under-rim-8 { type: path; d: var(--pond); transform: translate(16.5px, 22px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 64px; }
+  > #far-bank-1 { type: path; d: var(--pond); transform: translate(-10px, -13px); stroke: rgba(150, 230, 205, 0.1); stroke-width: 20px; }
+  > #far-bank-2 { type: path; d: var(--pond); transform: translate(-7px, -9px); stroke: rgba(205, 255, 235, 0.16); stroke-width: 5px; }
+}
+
+/* ---------- surface ---------- */
+
+@keyframes ripple {
+  0%   { scale: 0.1; opacity: 0;    animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  8%   { scale: 0.35; opacity: 0.55; animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
+  55%  { scale: 1;   opacity: 0;    }
+  100% { scale: 1;   opacity: 0;    }
+}
+
+/* Rings come in pairs: round(down, …) gives two copies the same spot, the delay staggers them */
+#ripples {
+  > #ring {
     type: circle;
-    cx: 0px;
-    cy: -52px;
-    r: 4px;
-    fill: #fbbf24;
-    filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.7));
+    repeat: 6;
+    cx: calc(210px + mod(round(down, (sibling-index() - 1) / 2) * 197px, 400px));
+    cy: calc(250px + mod(round(down, (sibling-index() - 1) / 2) * 113px, 220px));
+    r: 34px;
+    transform-origin: center;
+    stroke: rgba(226, 248, 238, 0.55);
+    stroke-width: 1.2px;
+    animation: ripple 8s linear infinite;
+    animation-delay: calc(round(down, (sibling-index() - 1) / 2) * -2.7s + mod(sibling-index() - 1, 2) * 0.45s - 1s);
   }
 }
 
-/* Spread evenly by arc length; own group because sibling-count() counts all siblings */
-#marshals {
-  > #post {
-    use: marshal;
-    repeat: 14;
-    offset-distance: calc((sibling-index() - 1) / sibling-count() * 100%);
-    animation-delay: calc(sibling-index() * -0.11s);
-  }
-}
-
-/* offset-distance is by arc length, so speed holds steady through the bends */
-@keyframes lap {
-  from { offset-distance: 0%;   }
+/* Petals riding the current: the same route as the koi, slower and spinning */
+@keyframes drift {
+  from { offset-distance: 0%; }
   to   { offset-distance: 100%; }
 }
 
-/* Car drawn nose-first along +x; the symbol node is the shell so \`fill\` overrides
-   per use-site (use-site children append, they can't override the parts). */
-@define car {
+@keyframes spin {
+  from { rotate: 0deg; }
+  to   { rotate: 360deg; }
+}
+
+@define petal {
   type: path;
-  d: "M 25 0 L 22 -2.5 L 10 -3.5 L 6 -10 L -8 -11 L -19 -10 L -22 -5 L -22 5 L -19 10 L -8 11 L 6 10 L 10 3.5 L 22 2.5 Z";
-  fill: #f43f5e;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
-  offset-path: path(var(--circuit));
+  d: "M -7 0 C -4 -4 4 -4 7 0 C 4 4 -4 4 -7 0 Z";
+  fill: linear-gradient(from -7px 0px to 7px 0px, #e9839a, #ffe1e8);
+  offset-path: path(var(--current));
   offset-rotate: auto;
-  animation: lap 9s linear infinite;
+  animation: drift 24s linear infinite, spin 12s linear infinite;
+}
 
-  > #front-wing {
-    type: rect;
-    x: 20px;
-    y: -10px;
-    width: 4px;
-    height: 20px;
-    rx: 1px;
-    fill: #2b3446;
+#drifters {
+  filter: drop-shadow(6px 8px 2px rgba(3, 24, 30, 0.35));
+
+  > #drift-1 { use: petal; translate: 0px -78px; scale: 1.6; animation-delay: -3s, -1s; }
+  > #drift-2 { use: petal; translate: 0px 64px; scale: 1.3; animation-delay: -11s, -7s; }
+  > #drift-3 { use: petal; translate: 0px 18px; scale: 1.15; animation-delay: -19s, -4s; }
+}
+
+/* ---------- lily pads and the lotus ---------- */
+
+@keyframes bob {
+  0%   { transform: rotate(-3deg) scale(0); }
+  50%  { transform: rotate(3deg) scale(0.035); }
+  100% { transform: rotate(-3deg) scale(0); }
+}
+
+/* A notched disc around its own centre; bob adds onto each pad's own angle and size */
+@define pad {
+  type: path;
+  d: "M 0 0 L 20.5 -8 A 22 22 0 1 0 20.5 8 Z";
+  fill: radial-gradient(circle 24px at 0px 0px, #a6cf78, #79a955 70%, #5f8f44);
+  stroke: #3f6a33;
+  stroke-width: 1.4px;
+  stroke-linejoin: round;
+  animation: bob 6s ease-in-out infinite;
+  animation-composition: add;
+
+  > #veins {
+    type: path;
+    d: "M 0 0 C -6 -4 -12 -8 -18 -11 M 0 0 C -8 0 -14 2 -21 3 M 0 0 C -4 6 -7 12 -10 18 M 0 0 C -2 -7 -3 -13 -5 -20 M 0 0 C 4 -6 8 -12 11 -17 M 0 0 C 4 6 8 12 12 17";
+    stroke: rgba(48, 88, 40, 0.45);
+    stroke-width: 1px;
+    stroke-linecap: round;
   }
 
-  > #rear-wing {
-    type: rect;
-    x: -25px;
-    y: -9px;
-    width: 4px;
-    height: 18px;
-    rx: 1px;
-    fill: #2b3446;
+  > #gloss { type: ellipse; cx: -7px; cy: -7px; rx: 7px; ry: 4px; rotate: -40deg; fill: rgba(255, 255, 240, 0.14); }
+}
+
+/* Pads float higher than the koi swim, so their shadow lands farther away */
+#pads {
+  filter: drop-shadow(9px 13px 3px rgba(3, 24, 30, 0.42));
+
+  /* Spaced by a static offset-distance on the shared route; sin() scatters them across the lanes */
+  > #pads-a {
+    > #pad {
+      use: pad;
+      repeat: 4;
+      offset-path: path(var(--current));
+      offset-rotate: auto;
+      offset-distance: calc((sibling-index() - 0.8) / sibling-count() * 100%);
+      translate: 0px calc(sin(sibling-index() * 2.4) * 72px);
+      rotate: calc(sibling-index() * 137deg);
+      scale: calc(0.8 + mod(sibling-index(), 3) * 0.17);
+      animation-delay: calc(sibling-index() * -1.4s);
+    }
   }
 
-  > #tyre-fl {
-    type: rect;
-    x: 5px;
-    y: -13px;
-    width: 9px;
-    height: 5px;
-    rx: 2px;
-    fill: #0d1017;
+  /* A second family in a fresh green, interleaved a third of a step along */
+  > #pads-b {
+    > #pad-b {
+      use: pad;
+      repeat: 3;
+      offset-path: path(var(--current));
+      offset-rotate: auto;
+      offset-distance: calc((sibling-index() - 0.32) / 4 * 100%);
+      translate: 0px calc(sin(sibling-index() * 1.7 + 1) * 70px);
+      rotate: calc(sibling-index() * 101deg + 30deg);
+      scale: calc(0.65 + mod(sibling-index(), 2) * 0.2);
+      fill: radial-gradient(circle 24px at 0px 0px, #c3dc86, #92bd62 70%, #719d4a);
+      animation-delay: calc(sibling-index() * -2.1s - 0.5s);
+    }
   }
 
-  > #tyre-fr {
-    type: rect;
-    x: 5px;
-    y: 8px;
-    width: 9px;
-    height: 5px;
-    rx: 2px;
-    fill: #0d1017;
-  }
+  /* The lotus island, right of centre: the same pad symbol, larger and recoloured */
+  > #isle {
+    transform: translate(512px, 268px);
 
-  > #tyre-rl {
-    type: rect;
-    x: -16px;
-    y: -14px;
-    width: 10px;
-    height: 6px;
-    rx: 2px;
-    fill: #0d1017;
-  }
+    > #isle-1 { use: pad; translate: -26px 12px; rotate: 200deg; scale: 1.75; fill: radial-gradient(circle 24px at 0px 0px, #93c06a, #659650 70%, #4e7f3d); }
+    > #isle-2 { use: pad; translate: 36px -16px; rotate: 40deg; scale: 1.3; animation-delay: -2s; }
+    > #isle-3 { use: pad; translate: 26px 42px; rotate: 290deg; scale: 0.95; fill: radial-gradient(circle 24px at 0px 0px, #c3dc86, #92bd62 70%, #719d4a); animation-delay: -4s; }
 
-  > #tyre-rr {
-    type: rect;
-    x: -16px;
-    y: 8px;
-    width: 10px;
-    height: 6px;
-    rx: 2px;
-    fill: #0d1017;
-  }
+    /* A closed bud on its own stalk, nodding */
+    > #bud {
+      transform: translate(52px, -44px) rotate(-30deg);
 
-  > #cockpit {
-    type: ellipse;
-    cx: -2px;
-    cy: 0px;
-    rx: 5px;
-    ry: 3px;
-    fill: #0b0e14;
-    opacity: 0.9;
+      > #bud-nod {
+        animation: nod 6s ease-in-out infinite;
+        animation-delay: -1.5s;
+
+        > #bud-left { type: path; d: "M 0 0 C -8 -6 -9 -18 -2 -27 C 0 -16 2 -6 0 0 Z"; fill: linear-gradient(from 0px 0px to 0px -27px, #d9587a, #ffc2d0); }
+        > #bud-right { type: path; d: "M 0 0 C 8 -6 9 -18 2 -27 C 0 -16 -2 -6 0 0 Z"; fill: linear-gradient(from 0px 0px to 0px -27px, #c94a6c, #f7aebf); }
+        > #bud-front { type: path; d: "M 0 0 C -5 -6 -5 -17 0 -26 C 5 -17 5 -6 0 0 Z"; fill: linear-gradient(from 0px 0px to 0px -26px, #e8708f, #ffe0e7); }
+      }
+    }
+
+    > #lotus {
+      transform: translate(-22px, 8px);
+      animation: breathe 6s ease-in-out infinite;
+
+      > #glow {
+        type: circle;
+        r: 40px;
+        fill: radial-gradient(rgba(255, 214, 160, 0.4), rgba(255, 214, 160, 0) 70%);
+      }
+
+      /* Three petal rings, each one repeated rule turned by sibling-index() */
+      > #ring-out {
+        > #petal-out {
+          type: path;
+          repeat: 8;
+          d: "M 0 0 C -9 -7 -9 -20 0 -29 C 9 -20 9 -7 0 0 Z";
+          rotate: calc(sibling-index() * 45deg);
+          fill: linear-gradient(from 0px 0px to 0px -29px, #d84c72, #f59db2 55%, #ffe6ec);
+          stroke: rgba(150, 30, 70, 0.25);
+          stroke-width: 0.8px;
+        }
+      }
+
+      > #ring-mid {
+        animation: unfurl 6s ease-in-out infinite;
+        animation-delay: -1s;
+
+        > #petal-mid {
+          type: path;
+          repeat: 8;
+          d: "M 0 0 C -7 -6 -7 -16 0 -22 C 7 -16 7 -6 0 0 Z";
+          rotate: calc(sibling-index() * 45deg + 22.5deg);
+          fill: linear-gradient(from 0px 0px to 0px -22px, #e8708f, #ffc4d2 60%, #fff3f6);
+          stroke: rgba(150, 30, 70, 0.2);
+          stroke-width: 0.7px;
+        }
+      }
+
+      > #ring-in {
+        animation: unfurl 6s ease-in-out infinite;
+        animation-delay: -2s;
+
+        > #petal-in {
+          type: path;
+          repeat: 5;
+          d: "M 0 0 C -5 -4 -5 -10 0 -14 C 5 -10 5 -4 0 0 Z";
+          rotate: calc(sibling-index() * 72deg + 10deg);
+          fill: linear-gradient(from 0px 0px to 0px -14px, #f39ab0, #fff6f8);
+        }
+      }
+
+      > #pod { type: circle; r: 6px; fill: radial-gradient(circle 6px at 0px 0px from -2px -2px, #fff0a0, #f2c23c 60%, #c98a1c); }
+
+      > #stamen {
+        type: circle;
+        repeat: 10;
+        cx: calc(cos(sibling-index() * 0.6283) * 8px);
+        cy: calc(sin(sibling-index() * 0.6283) * 8px);
+        r: 1.3px;
+        fill: #ffd34d;
+      }
+    }
   }
 }
 
-/* Negative delay is the grid slot; slightly different durations make the pack shuffle */
-#car1 {
-  use: car;
-  fill: #f43f5e;
-  animation-duration: 8.4s;
-  animation-delay: -0.4s;
+@keyframes breathe {
+  0%   { scale: 1; }
+  50%  { scale: 1.04; }
+  100% { scale: 1; }
 }
 
-#car2 {
-  use: car;
-  fill: #38bdf8;
-  animation-duration: 8.9s;
-  animation-delay: -1.9s;
+@keyframes unfurl {
+  0%   { rotate: -4deg; }
+  50%  { rotate: 4deg; }
+  100% { rotate: -4deg; }
 }
 
-#car3 {
-  use: car;
-  fill: #a3e635;
-  animation-duration: 9.4s;
-  animation-delay: -3.6s;
+@keyframes nod {
+  0%   { rotate: -5deg; }
+  50%  { rotate: 6deg; }
+  100% { rotate: -5deg; }
 }
 
-#car4 {
-  use: car;
-  fill: #a78bfa;
-  animation-duration: 9.1s;
-  animation-delay: -5.2s;
+/* ---------- rim ---------- */
+
+#mortar {
+  type: path;
+  d: var(--pond);
+  stroke: #7b705d;
+  stroke-width: 26px;
+  stroke-linejoin: round;
+  filter: drop-shadow(4px 6px 4px rgba(10, 20, 20, 0.3));
 }
 
-#title {
-  type: text;
-  content: "SYMBOL CIRCUIT";
-  x: 450px;
-  y: 344px;
-  font-size: 26px;
-  font-family: sans-serif;
-  font-weight: bold;
-  letter-spacing: 5px;
-  text-anchor: middle;
-  fill: #232b3a;
+/* Stones are spaced along --pond by offset-distance; offset-rotate: 0deg keeps every lit edge at top left */
+@define stone {
+  type: path;
+  d: "M -11 -2 C -11 -9 -4 -12 2 -11 C 9 -10 12 -4 11 2 C 10 9 4 12 -2 11 C -8 10 -11 5 -11 -2 Z";
+  fill: linear-gradient(from -8px -10px to 8px 10px, #fbf4e2, #e3d7bb 45%, #b9ab8c);
+  offset-path: path(var(--pond));
+  offset-rotate: 0deg;
 }
 
-#subtitle {
-  type: text;
-  content: "one @define · one route · many riders";
-  x: 450px;
-  y: 372px;
-  font-size: 14px;
-  font-family: sans-serif;
-  text-anchor: middle;
-  fill: #1c2330;
+/* Contact shadow onto the water and the mortar gives the rim thickness */
+#stones {
+  filter: drop-shadow(2px 3px 1.5px rgba(8, 20, 20, 0.45));
+
+  /* Warm stones; opacity over the dark mortar varies each one's tone */
+  > #stones-warm {
+    > #warm {
+      use: stone;
+      repeat: 36;
+      offset-distance: calc((sibling-index() - 1) / sibling-count() * 100%);
+      scale: calc(1.05 + mod(sibling-index() * 7, 5) * 0.06) calc(0.95 + mod(sibling-index() * 3, 4) * 0.07);
+      opacity: calc(0.82 + mod(sibling-index() * 5, 4) * 0.06);
+    }
+  }
+
+  /* Cool stones in the gaps, a different outline */
+  > #stones-cool {
+    > #cool {
+      use: stone;
+      repeat: 36;
+      d: "M -10 0 C -10 -7 -5 -10 1 -10 C 7 -10 10 -5 10 1 C 10 7 5 10 -1 10 C -7 10 -10 6 -10 0 Z";
+      fill: linear-gradient(from -8px -10px to 8px 10px, #f1f0e6, #d0cfc2 45%, #9d9c8e);
+      offset-distance: calc((sibling-index() - 0.5) / sibling-count() * 100%);
+      scale: calc(0.85 + mod(sibling-index() * 3, 5) * 0.06) calc(0.9 + mod(sibling-index() * 5, 3) * 0.06);
+      opacity: calc(0.85 + mod(sibling-index() * 7, 3) * 0.07);
+    }
+  }
+}
+
+/* ---------- glints ---------- */
+
+@keyframes glint {
+  0%   { scale: 0; rotate: 0deg; }
+  6%   { scale: 1; rotate: 45deg; }
+  14%  { scale: 0; rotate: 90deg; }
+  100% { scale: 0; rotate: 90deg; }
+}
+
+#glints {
+  > #glint {
+    type: star;
+    repeat: 7;
+    sides: 4;
+    outer-radius: 6px;
+    inner-radius: 1.1px;
+    translate: calc(150px + mod(sibling-index() * 233px, 480px)) calc(140px + mod(sibling-index() * 137px, 330px));
+    fill: #fffbe8;
+    animation: glint 4s ease-out infinite;
+    animation-delay: calc(sibling-index() * -0.57s);
+  }
+}
+
+/* ---------- dragonfly: its own route, with darts and hovers ---------- */
+
+@keyframes dart {
+  0%   { offset-distance: 0%;  animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  12%  { offset-distance: 26%; animation-timing-function: ease-in-out; }
+  30%  { offset-distance: 29%; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  40%  { offset-distance: 55%; animation-timing-function: ease-in-out; }
+  62%  { offset-distance: 58%; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  74%  { offset-distance: 86%; animation-timing-function: ease-in-out; }
+  90%  { offset-distance: 88%; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { offset-distance: 100%; }
+}
+
+@keyframes flutter {
+  0%   { scale: 1 1; }
+  50%  { scale: 1 0.45; }
+  100% { scale: 1 1; }
+}
+
+@define flyer {
+  offset-path: path(var(--flight));
+  offset-rotate: auto;
+  animation: dart 12s infinite;
+}
+
+/* Far below the dragonfly, so its shadow is offset far and soft */
+#fly-shadow {
+  transform: translate(42px, 56px);
+  opacity: 0.3;
+  filter: blur(1.5px);
+
+  > #fly-shade {
+    use: flyer;
+
+    > #shade-body { type: path; d: "M 19 0 C 18 -3 8 -4 6 -2 C -4 -1.4 -30 -1 -32 0 C -30 1 -4 1.4 6 2 C 8 4 18 3 19 0 Z"; fill: #021a20; }
+    > #shade-wings { type: path; d: "M 10 -1 C 14 -10 10 -24 4 -25 C 0 -20 4 -8 8 -1 Z M 10 1 C 14 10 10 24 4 25 C 0 20 4 8 8 1 Z M 4 -1 C 4 -10 -2 -22 -8 -22 C -10 -16 -2 -6 2 -1 Z M 4 1 C 4 10 -2 22 -8 22 C -10 16 -2 6 2 1 Z"; fill: #021a20; }
+  }
+}
+
+#dragonfly {
+  use: flyer;
+
+  > #hindwings {
+    animation: flutter 0.08s linear infinite;
+    animation-delay: -0.04s;
+
+    > #hindwing { type: path; d: "M 4 -1 C 4 -10 -2 -22 -8 -22 C -10 -16 -2 -6 2 -1 Z M 4 1 C 4 10 -2 22 -8 22 C -10 16 -2 6 2 1 Z"; fill: rgba(214, 240, 255, 0.4); stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.6px; }
+  }
+
+  > #forewings {
+    animation: flutter 0.08s linear infinite;
+
+    > #forewing { type: path; d: "M 10 -1 C 14 -10 10 -24 4 -25 C 0 -20 4 -8 8 -1 Z M 10 1 C 14 10 10 24 4 25 C 0 20 4 8 8 1 Z"; fill: rgba(214, 240, 255, 0.4); stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.6px; }
+  }
+
+  > #abdomen { type: path; d: "M 6 -1.6 C -4 -1.6 -28 -1 -32 0 C -28 1 -4 1.6 6 1.6 Z"; fill: linear-gradient(from 6px 0px to -32px 0px, #1d6fa8, #3fb8cf 60%, #1b4f7a); }
+  > #thorax { type: ellipse; cx: 10px; cy: 0px; rx: 5.5px; ry: 3.2px; fill: #1f8a8f; }
+  > #eye-l { type: circle; cx: 16px; cy: -2px; r: 2.4px; fill: #2c6e5a; }
+  > #eye-r { type: circle; cx: 16px; cy: 2px; r: 2.4px; fill: #2c6e5a; }
+}
+
+/* ---------- reeds ---------- */
+
+@keyframes sway {
+  0%   { rotate: -2.5deg; }
+  50%  { rotate: 2.5deg; }
+  100% { rotate: -2.5deg; }
+}
+
+/* The tip trails the stem: the same beat, delayed, as a bend in the blade */
+@keyframes bend {
+  0%   { d: "M -3 0 C -4 -34 -5 -66 -2 -98 C -2 -64 4 -32 3 0 Z"; }
+  50%  { d: "M -3 0 C -4 -34 3 -66 14 -96 C 9 -64 4 -32 3 0 Z"; }
+  100% { d: "M -3 0 C -4 -34 -5 -66 -2 -98 C -2 -64 4 -32 3 0 Z"; }
+}
+
+/* A blade rooted at its origin; sway adds onto each blade's fanned-out angle */
+@define reed {
+  type: path;
+  d: "M -3 0 C -4 -34 -1 -66 7 -98 C 4 -64 4 -32 3 0 Z";
+  fill: linear-gradient(from 0px 0px to 0px -98px, #24452a, #5d8f47 60%, #a8c97a);
+  animation: sway 4s ease-in-out infinite, bend 4s ease-in-out infinite;
+  animation-composition: add, replace;
+}
+
+@define cattail {
+  type: path;
+  d: "M -1 0 L -1 -120 L 1 -120 L 1 0 Z";
+  fill: #47703c;
+  animation: sway 4s ease-in-out infinite;
+  animation-composition: add;
+
+  > #head { type: path; d: "M -4 -88 C -5 -100 -4 -112 0 -114 C 4 -112 5 -100 4 -88 C 3 -84 -3 -84 -4 -88 Z"; fill: linear-gradient(from -4px 0px to 4px 0px, #8a5a36, #5b371f); }
+}
+
+#reeds-a {
+  transform: translate(64px, 122px);
+
+  > #blade {
+    use: reed;
+    repeat: 10;
+    rotate: calc((sibling-index() - 5.5) * 8deg);
+    scale: calc(0.7 + mod(sibling-index() * 3, 5) * 0.11);
+    animation-delay: calc(sibling-index() * -0.3s), calc(sibling-index() * -0.3s - 3.5s);
+  }
+
+  > #cattail-a1 { use: cattail; rotate: -8deg; animation-delay: -0.7s; }
+  > #cattail-a2 { use: cattail; rotate: 12deg; scale: 0.85; animation-delay: -2.2s; }
+}
+
+#reeds-b {
+  transform: translate(726px, 522px) scale(-1.15, 1.15);
+
+  > #blade-b {
+    use: reed;
+    repeat: 9;
+    rotate: calc((sibling-index() - 5) * 9deg);
+    scale: calc(0.72 + mod(sibling-index() * 2, 5) * 0.1);
+    animation-delay: calc(sibling-index() * -0.42s - 1s), calc(sibling-index() * -0.42s - 4.5s);
+  }
+
+  > #cattail-b1 { use: cattail; rotate: 6deg; scale: 1.05; animation-delay: -1.3s; }
 }
 ` },
   { key: "05-trim-path.css", label: "Trim path", source: `/* Author: AI Generated */
@@ -995,853 +1994,799 @@ export const examples: Example[] = [
 }
 ` },
   { key: "06-morph--jellyfish.css", label: "Morph: Jellyfish", source: `/* Author: AI Generated (Opus 5.5) */
-/* Morph — a jellyfish swims up through the surface and becomes a hot air balloon, then sinks
-   back. Each part morphs into a balloon part: bell → envelope, ribs → seams, tentacles → ropes,
-   oral arms → basket, organs → flame. \`d\` morphs need identical command sequences. */
+/* Morph: a jellyfish rockets up from the deep, breaks the surface and blooms into a
+   hot-air balloon, rides the evening wind, then gutters out and plunges back, folding
+   into a jellyfish as it hits the water. Bell ↔ envelope, canals ↔ seams, tentacles ↔
+   ropes, oral arms ↔ basket, gonads ↔ flame. A \`d\` morph needs the same command sequence
+   in every keyframe; a gradient morph needs the same type and stop count. */
 
 :root {
   width: 800px;
   height: 600px;
-  background: #061634;
+  duration: 12s;
 }
 
-/* Shared 10s grid: swim to 34%, rise and morph to 45%, balloon to 79%, sink and morph back
-   to 90%. Morphs use one spring linear(), whose overshoot extrapolates the path lerp. */
-@keyframes bell-morph {
-  0%, 34% {
-    d: "M 258 292 C 258 196 316 140 400 140 C 484 140 542 196 542 292 C 538 330 508 336 478 300 C 452 340 424 336 400 300 C 376 336 348 340 322 300 C 292 336 262 330 258 292 Z";
-  }
-  41%, 80% {
-    d: "M 262 200 C 262 130 322 88 400 88 C 478 88 538 130 538 200 C 538 270 470 330 422 370 C 414 373 407 374 400 374 C 393 374 386 373 378 370 C 330 330 262 270 262 200 Z";
-  }
-  87%, 100% {
-    d: "M 258 292 C 258 196 316 140 400 140 C 484 140 542 196 542 292 C 538 330 508 336 478 300 C 452 340 424 336 400 300 C 376 336 348 340 322 300 C 292 336 262 330 258 292 Z";
-  }
+/* Body clock: pulses at 4/12/20%, bloom 27–38%, collapse 64–76%, pulse at 90%.
+   The linear() springs overshoot, and the overshoot extrapolates the path */
+@keyframes bell-shape {
+  0%, 9%, 17%, 76%, 86%, 96%, 100% { d: "M 262 286 C 256 190 318 142 402 142 C 486 142 546 190 540 284 C 536 312 512 320 494 300 C 478 324 446 326 432 304 C 416 326 386 326 370 304 C 356 326 326 322 308 302 C 290 320 266 314 262 286 Z"; animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  4%, 12%, 20%, 81%, 90% { d: "M 292 290 C 284 184 330 124 402 124 C 474 124 520 184 512 288 C 510 312 494 318 480 302 C 468 322 444 326 432 306 C 416 326 388 326 372 306 C 360 326 338 320 324 302 C 310 318 294 312 292 290 Z"; animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+  27% { d: "M 292 290 C 284 184 330 124 402 124 C 474 124 520 184 512 288 C 510 312 494 318 480 302 C 468 322 444 326 432 306 C 416 326 388 326 372 306 C 360 326 338 320 324 302 C 310 318 294 312 292 290 Z"; animation-timing-function: linear(0, 0.03 10%, 0.16 20%, 0.5 34%, 0.92 48%, 1.1 58%, 1.12 64%, 1.04 74%, 0.98 84%, 1.005 93%, 1); }
+  38% { d: "M 256 192 C 256 112 322 62 402 62 C 482 62 548 112 548 192 C 548 268 488 318 438 352 C 432 358 428 366 425 374 C 412 378 392 378 379 374 C 376 366 372 358 366 352 C 316 318 256 268 256 192 Z"; }
+  64% { d: "M 256 192 C 256 112 322 62 402 62 C 482 62 548 112 548 192 C 548 268 488 318 438 352 C 432 358 428 366 425 374 C 412 378 392 378 379 374 C 376 366 372 358 366 352 C 316 318 256 268 256 192 Z"; animation-timing-function: linear(0, 0.06 14%, 0.3 30%, 0.8 46%, 1.12 58%, 1.15 64%, 1.04 76%, 0.98 87%, 1); }
 }
 
-/* Colour runs on its own ease so it can pass through pink; a straight lerp from the
-   translucent cyan to the opaque orange goes through grey */
-@keyframes bell-tint {
-  0%, 34% {
-    fill: linear-gradient(155deg, rgba(240, 252, 255, 0.9) 0%, rgba(112, 225, 255, 0.6) 46%, rgba(139, 92, 246, 0.55) 100%);
-    stroke: #dffbff;
-  }
-  37.5% {
-    fill: linear-gradient(155deg, rgba(255, 236, 250, 0.92) 0%, rgba(244, 140, 214, 0.8) 46%, rgba(150, 70, 200, 0.8) 100%);
-    stroke: #ffe4f4;
-  }
-  41%, 80% {
-    fill: linear-gradient(155deg, #fff1c4 0%, #ffc35a 50%, #e07a2e 100%);
-    stroke: #fff1d6;
-  }
-  83.5% {
-    fill: linear-gradient(155deg, rgba(255, 236, 250, 0.92) 0%, rgba(244, 140, 214, 0.8) 46%, rgba(150, 70, 200, 0.8) 100%);
-    stroke: #ffe4f4;
-  }
-  87%, 100% {
-    fill: linear-gradient(155deg, rgba(240, 252, 255, 0.9) 0%, rgba(112, 225, 255, 0.6) 46%, rgba(139, 92, 246, 0.55) 100%);
-    stroke: #dffbff;
-  }
+/* Gores and seams are meridians: the outline's right side scaled about the centre line,
+   so every in-between stays inside the body */
+@keyframes red-shape {
+  0%, 9%, 17%, 76%, 86%, 96%, 100% { d: "M 402 142 C 385.6 142 373.9 190 375.1 284 C 375.3 290 375.7 295 376.3 299 C 376.7 302 377 304 377.4 305 L 426.6 305 C 427 304 427.4 302 427.7 299 C 428.3 295 428.7 290 428.9 284 C 430.1 190 418.4 142 402 142 Z M 402 142 C 448.7 142 482.1 190 478.7 284 C 478.2 290 477.1 295 475.4 299 C 474.3 302 473.2 304 472.1 305 L 506.7 305 C 508.4 304 510 302 511.7 299 C 514.2 295 515.8 290 516.7 284 C 521.7 190 471.8 142 402 142 Z M 402 142 C 332.2 142 282.3 190 287.3 284 C 288.2 290 289.8 295 292.3 299 C 294 302 295.6 304 297.3 305 L 331.9 305 C 330.8 304 329.7 302 328.6 299 C 326.9 295 325.8 290 325.3 284 C 321.9 190 355.3 142 402 142 Z"; animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  4%, 12%, 20%, 81%, 90% { d: "M 402 124 C 388 124 379 184 380.6 288 C 380.7 294 381.1 298 381.7 302 C 382.1 304 382.5 306 382.9 307 L 421.1 307 C 421.5 306 421.9 304 422.3 302 C 422.9 298 423.3 294 423.5 288 C 425 184 416 124 402 124 Z M 402 124 C 442 124 467.6 184 463.2 288 C 462.6 294 461.5 298 459.8 302 C 458.7 304 457.6 306 456.5 307 L 483.4 307 C 485.1 306 486.8 304 488.4 302 C 490.9 298 492.6 294 493.4 288 C 500.1 184 461.8 124 402 124 Z M 402 124 C 342.2 124 303.9 184 310.6 288 C 311.4 294 313.1 298 315.6 302 C 317.2 304 318.9 306 320.6 307 L 347.5 307 C 346.4 306 345.3 304 344.2 302 C 342.5 298 341.4 294 340.8 288 C 336.4 184 362 124 402 124 Z"; animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+  27% { d: "M 402 124 C 388 124 379 184 380.6 288 C 380.7 294 381.1 298 381.7 302 C 382.1 304 382.5 306 382.9 307 L 421.1 307 C 421.5 306 421.9 304 422.3 302 C 422.9 298 423.3 294 423.5 288 C 425 184 416 124 402 124 Z M 402 124 C 442 124 467.6 184 463.2 288 C 462.6 294 461.5 298 459.8 302 C 458.7 304 457.6 306 456.5 307 L 483.4 307 C 485.1 306 486.8 304 488.4 302 C 490.9 298 492.6 294 493.4 288 C 500.1 184 461.8 124 402 124 Z M 402 124 C 342.2 124 303.9 184 310.6 288 C 311.4 294 313.1 298 315.6 302 C 317.2 304 318.9 306 320.6 307 L 347.5 307 C 346.4 306 345.3 304 344.2 302 C 342.5 298 341.4 294 340.8 288 C 336.4 184 362 124 402 124 Z"; animation-timing-function: linear(0, 0.03 10%, 0.16 20%, 0.5 34%, 0.92 48%, 1.1 58%, 1.12 64%, 1.04 74%, 0.98 84%, 1.005 93%, 1); }
+  38% { d: "M 402 62 C 386.4 62 373.5 112 373.5 192 C 373.5 268 385.2 318 395 352 C 396.2 358 396.9 366 397.5 374 L 406.5 374 C 407.1 366 407.9 358 409 352 C 418.8 318 430.5 268 430.5 192 C 430.5 112 417.6 62 402 62 Z M 402 62 C 446.5 62 483.2 112 483.2 192 C 483.2 268 449.8 318 422 352 C 418.7 358 416.5 366 414.8 374 L 421.1 374 C 423.6 366 426.9 358 431.9 352 C 473.5 318 523.3 268 523.3 192 C 523.3 112 468.5 62 402 62 Z M 402 62 C 335.5 62 280.7 112 280.7 192 C 280.7 268 330.5 318 372.1 352 C 377.1 358 380.4 366 382.9 374 L 389.2 374 C 387.5 366 385.3 358 382 352 C 354.2 318 320.8 268 320.8 192 C 320.8 112 357.5 62 402 62 Z"; }
+  64% { d: "M 402 62 C 386.4 62 373.5 112 373.5 192 C 373.5 268 385.2 318 395 352 C 396.2 358 396.9 366 397.5 374 L 406.5 374 C 407.1 366 407.9 358 409 352 C 418.8 318 430.5 268 430.5 192 C 430.5 112 417.6 62 402 62 Z M 402 62 C 446.5 62 483.2 112 483.2 192 C 483.2 268 449.8 318 422 352 C 418.7 358 416.5 366 414.8 374 L 421.1 374 C 423.6 366 426.9 358 431.9 352 C 473.5 318 523.3 268 523.3 192 C 523.3 112 468.5 62 402 62 Z M 402 62 C 335.5 62 280.7 112 280.7 192 C 280.7 268 330.5 318 372.1 352 C 377.1 358 380.4 366 382.9 374 L 389.2 374 C 387.5 366 385.3 358 382 352 C 354.2 318 320.8 268 320.8 192 C 320.8 112 357.5 62 402 62 Z"; animation-timing-function: linear(0, 0.06 14%, 0.3 30%, 0.8 46%, 1.12 58%, 1.15 64%, 1.04 76%, 0.98 87%, 1); }
 }
 
-/* Radial ribs swing up to meet at the crown as the envelope's gore seams */
-@keyframes rib-morph {
-  0%, 34% {
-    d: "M 321.5 176.9 C 284.3 194.2 264.7 235 266.6 286 M 333.5 168.7 C 301.9 188.8 285.3 235 286.9 286 M 355.6 157.3 C 334.4 181.2 323.3 235 324.4 286 M 384.4 149.1 C 377 175.8 373.1 235 373.5 286 M 415.6 149.1 C 423 175.8 426.9 235 426.5 286 M 444.4 157.3 C 465.6 181.2 476.7 235 475.6 286 M 466.5 168.7 C 498.1 188.8 514.7 235 513.1 286 M 478.5 176.9 C 515.7 194.2 535.3 235 533.4 286";
-    stroke: #ffffff;
-    stroke-width: 2;
-    opacity: 0.25;
+@keyframes teal-shape {
+  0%, 9%, 17%, 76%, 86%, 96%, 100% { d: "M 402 142 C 471.8 142 521.7 190 516.7 284 C 515.8 290 514.2 295 511.7 299 C 510 302 508.4 304 506.7 305 L 525.6 305 C 527.6 304 529.5 302 531.5 299 C 534.4 295 536.4 290 537.4 284 C 543.3 190 484.4 142 402 142 Z M 402 142 C 319.6 142 260.7 190 266.6 284 C 267.6 290 269.6 295 272.5 299 C 274.5 302 276.4 304 278.4 305 L 297.3 305 C 295.6 304 294 302 292.3 299 C 289.8 295 288.2 290 287.3 284 C 282.3 190 332.2 142 402 142 Z"; animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  4%, 12%, 20%, 81%, 90% { d: "M 402 124 C 461.8 124 500.1 184 493.4 288 C 492.6 294 490.9 298 488.4 302 C 486.8 304 485.1 306 483.4 307 L 498.1 307 C 500.1 306 502.1 304 504 302 C 507 298 508.9 294 509.9 288 C 517.8 184 472.6 124 402 124 Z M 402 124 C 331.4 124 286.2 184 294.1 288 C 295.1 294 297 298 300 302 C 301.9 304 303.9 306 305.9 307 L 320.6 307 C 318.9 306 317.2 304 315.6 302 C 313.1 298 311.4 294 310.6 288 C 303.9 184 342.2 124 402 124 Z"; animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+  27% { d: "M 402 124 C 461.8 124 500.1 184 493.4 288 C 492.6 294 490.9 298 488.4 302 C 486.8 304 485.1 306 483.4 307 L 498.1 307 C 500.1 306 502.1 304 504 302 C 507 298 508.9 294 509.9 288 C 517.8 184 472.6 124 402 124 Z M 402 124 C 331.4 124 286.2 184 294.1 288 C 295.1 294 297 298 300 302 C 301.9 304 303.9 306 305.9 307 L 320.6 307 C 318.9 306 317.2 304 315.6 302 C 313.1 298 311.4 294 310.6 288 C 303.9 184 342.2 124 402 124 Z"; animation-timing-function: linear(0, 0.03 10%, 0.16 20%, 0.5 34%, 0.92 48%, 1.1 58%, 1.12 64%, 1.04 74%, 0.98 84%, 1.005 93%, 1); }
+  38% { d: "M 402 62 C 468.5 62 523.3 112 523.3 192 C 523.3 268 473.5 318 431.9 352 C 426.9 358 423.6 366 421.1 374 L 424.6 374 C 427.5 366 431.4 358 437.3 352 C 486.4 318 545.2 268 545.2 192 C 545.2 112 480.5 62 402 62 Z M 402 62 C 323.5 62 258.8 112 258.8 192 C 258.8 268 317.6 318 366.7 352 C 372.6 358 376.5 366 379.4 374 L 382.9 374 C 380.4 366 377.1 358 372.1 352 C 330.5 318 280.7 268 280.7 192 C 280.7 112 335.5 62 402 62 Z"; }
+  64% { d: "M 402 62 C 468.5 62 523.3 112 523.3 192 C 523.3 268 473.5 318 431.9 352 C 426.9 358 423.6 366 421.1 374 L 424.6 374 C 427.5 366 431.4 358 437.3 352 C 486.4 318 545.2 268 545.2 192 C 545.2 112 480.5 62 402 62 Z M 402 62 C 323.5 62 258.8 112 258.8 192 C 258.8 268 317.6 318 366.7 352 C 372.6 358 376.5 366 379.4 374 L 382.9 374 C 380.4 366 377.1 358 372.1 352 C 330.5 318 280.7 268 280.7 192 C 280.7 112 335.5 62 402 62 Z"; animation-timing-function: linear(0, 0.06 14%, 0.3 30%, 0.8 46%, 1.12 58%, 1.15 64%, 1.04 76%, 0.98 87%, 1); }
+}
+
+@keyframes seams-shape {
+  0%, 9%, 17%, 76%, 86%, 96%, 100% { d: "M 402 142 C 319.6 142 260.7 190 266.6 284 C 267.6 290 269.6 295 272.5 299 C 274.5 302 276.4 304 278.4 305 M 402 142 C 332.2 142 282.3 190 287.3 284 C 288.2 290 289.8 295 292.3 299 C 294 302 295.6 304 297.3 305 M 402 142 C 355.3 142 321.9 190 325.3 284 C 325.8 290 326.9 295 328.6 299 C 329.7 302 330.8 304 331.9 305 M 402 142 C 385.6 142 373.9 190 375.1 284 C 375.3 290 375.7 295 376.3 299 C 376.7 302 377 304 377.4 305 M 402 142 C 418.4 142 430.1 190 428.9 284 C 428.7 290 428.3 295 427.7 299 C 427.4 302 427 304 426.6 305 M 402 142 C 448.7 142 482.1 190 478.7 284 C 478.2 290 477.1 295 475.4 299 C 474.3 302 473.2 304 472.1 305 M 402 142 C 471.8 142 521.7 190 516.7 284 C 515.8 290 514.2 295 511.7 299 C 510 302 508.4 304 506.7 305 M 402 142 C 484.4 142 543.3 190 537.4 284 C 536.4 290 534.4 295 531.5 299 C 529.5 302 527.6 304 525.6 305"; animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  4%, 12%, 20%, 81%, 90% { d: "M 402 124 C 331.4 124 286.2 184 294.1 288 C 295.1 294 297 298 300 302 C 301.9 304 303.9 306 305.9 307 M 402 124 C 342.2 124 303.9 184 310.6 288 C 311.4 294 313.1 298 315.6 302 C 317.2 304 318.9 306 320.6 307 M 402 124 C 362 124 336.4 184 340.8 288 C 341.4 294 342.5 298 344.2 302 C 345.3 304 346.4 306 347.5 307 M 402 124 C 388 124 379 184 380.6 288 C 380.7 294 381.1 298 381.7 302 C 382.1 304 382.5 306 382.9 307 M 402 124 C 416 124 425 184 423.5 288 C 423.3 294 422.9 298 422.3 302 C 421.9 304 421.5 306 421.1 307 M 402 124 C 442 124 467.6 184 463.2 288 C 462.6 294 461.5 298 459.8 302 C 458.7 304 457.6 306 456.5 307 M 402 124 C 461.8 124 500.1 184 493.4 288 C 492.6 294 490.9 298 488.4 302 C 486.8 304 485.1 306 483.4 307 M 402 124 C 472.6 124 517.8 184 509.9 288 C 508.9 294 507 298 504 302 C 502.1 304 500.1 306 498.1 307"; animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+  27% { d: "M 402 124 C 331.4 124 286.2 184 294.1 288 C 295.1 294 297 298 300 302 C 301.9 304 303.9 306 305.9 307 M 402 124 C 342.2 124 303.9 184 310.6 288 C 311.4 294 313.1 298 315.6 302 C 317.2 304 318.9 306 320.6 307 M 402 124 C 362 124 336.4 184 340.8 288 C 341.4 294 342.5 298 344.2 302 C 345.3 304 346.4 306 347.5 307 M 402 124 C 388 124 379 184 380.6 288 C 380.7 294 381.1 298 381.7 302 C 382.1 304 382.5 306 382.9 307 M 402 124 C 416 124 425 184 423.5 288 C 423.3 294 422.9 298 422.3 302 C 421.9 304 421.5 306 421.1 307 M 402 124 C 442 124 467.6 184 463.2 288 C 462.6 294 461.5 298 459.8 302 C 458.7 304 457.6 306 456.5 307 M 402 124 C 461.8 124 500.1 184 493.4 288 C 492.6 294 490.9 298 488.4 302 C 486.8 304 485.1 306 483.4 307 M 402 124 C 472.6 124 517.8 184 509.9 288 C 508.9 294 507 298 504 302 C 502.1 304 500.1 306 498.1 307"; animation-timing-function: linear(0, 0.03 10%, 0.16 20%, 0.5 34%, 0.92 48%, 1.1 58%, 1.12 64%, 1.04 74%, 0.98 84%, 1.005 93%, 1); }
+  38% { d: "M 402 62 C 323.5 62 258.8 112 258.8 192 C 258.8 268 317.6 318 366.7 352 C 372.6 358 376.5 366 379.4 374 M 402 62 C 335.5 62 280.7 112 280.7 192 C 280.7 268 330.5 318 372.1 352 C 377.1 358 380.4 366 382.9 374 M 402 62 C 357.5 62 320.8 112 320.8 192 C 320.8 268 354.2 318 382 352 C 385.3 358 387.5 366 389.2 374 M 402 62 C 386.4 62 373.5 112 373.5 192 C 373.5 268 385.2 318 395 352 C 396.2 358 396.9 366 397.5 374 M 402 62 C 417.6 62 430.5 112 430.5 192 C 430.5 268 418.8 318 409 352 C 407.9 358 407.1 366 406.5 374 M 402 62 C 446.5 62 483.2 112 483.2 192 C 483.2 268 449.8 318 422 352 C 418.7 358 416.5 366 414.8 374 M 402 62 C 468.5 62 523.3 112 523.3 192 C 523.3 268 473.5 318 431.9 352 C 426.9 358 423.6 366 421.1 374 M 402 62 C 480.5 62 545.2 112 545.2 192 C 545.2 268 486.4 318 437.3 352 C 431.4 358 427.5 366 424.6 374"; }
+  64% { d: "M 402 62 C 323.5 62 258.8 112 258.8 192 C 258.8 268 317.6 318 366.7 352 C 372.6 358 376.5 366 379.4 374 M 402 62 C 335.5 62 280.7 112 280.7 192 C 280.7 268 330.5 318 372.1 352 C 377.1 358 380.4 366 382.9 374 M 402 62 C 357.5 62 320.8 112 320.8 192 C 320.8 268 354.2 318 382 352 C 385.3 358 387.5 366 389.2 374 M 402 62 C 386.4 62 373.5 112 373.5 192 C 373.5 268 385.2 318 395 352 C 396.2 358 396.9 366 397.5 374 M 402 62 C 417.6 62 430.5 112 430.5 192 C 430.5 268 418.8 318 409 352 C 407.9 358 407.1 366 406.5 374 M 402 62 C 446.5 62 483.2 112 483.2 192 C 483.2 268 449.8 318 422 352 C 418.7 358 416.5 366 414.8 374 M 402 62 C 468.5 62 523.3 112 523.3 192 C 523.3 268 473.5 318 431.9 352 C 426.9 358 423.6 366 421.1 374 M 402 62 C 480.5 62 545.2 112 545.2 192 C 545.2 268 486.4 318 437.3 352 C 431.4 358 427.5 366 424.6 374"; animation-timing-function: linear(0, 0.06 14%, 0.3 30%, 0.8 46%, 1.12 58%, 1.15 64%, 1.04 76%, 0.98 87%, 1); }
+}
+
+/* Glass to silk via pink: a straight lerp from translucent cyan to orange goes grey */
+@keyframes bell-paint {
+  0%, 27%, 76%, 100% {
+    fill: radial-gradient(circle 190px at 402px 236px from 352px 182px, rgba(235, 252, 255, 0.6) 0%, rgba(130, 215, 255, 0.28) 42%, rgba(80, 140, 240, 0.22) 78%, rgba(170, 120, 255, 0.42) 100%);
+    stroke: rgba(215, 250, 255, 0.9);
+    stroke-width: 2.2;
   }
-  41%, 80% {
-    d: "M 400 88 C 243.1 100 272.5 330 378.4 372 M 400 88 C 267 100 291.9 330 381.7 372 M 400 88 C 311.1 100 327.8 330 387.8 372 M 400 88 C 368.8 100 374.6 330 395.7 372 M 400 88 C 431.2 100 425.4 330 404.3 372 M 400 88 C 488.9 100 472.2 330 412.2 372 M 400 88 C 533 100 508.1 330 418.3 372 M 400 88 C 556.9 100 527.5 330 421.6 372";
-    stroke: #fff4dc;
-    stroke-width: 1.5;
-    opacity: 0.85;
+  32.5%, 70% {
+    fill: radial-gradient(circle 230px at 402px 212px from 342px 150px, rgba(255, 238, 248, 0.88) 0%, rgba(255, 166, 214, 0.74) 42%, rgba(226, 112, 190, 0.74) 78%, rgba(160, 80, 190, 0.86) 100%);
+    stroke: rgba(255, 220, 240, 0.8);
+    stroke-width: 1.6;
   }
-  87%, 100% {
-    d: "M 321.5 176.9 C 284.3 194.2 264.7 235 266.6 286 M 333.5 168.7 C 301.9 188.8 285.3 235 286.9 286 M 355.6 157.3 C 334.4 181.2 323.3 235 324.4 286 M 384.4 149.1 C 377 175.8 373.1 235 373.5 286 M 415.6 149.1 C 423 175.8 426.9 235 426.5 286 M 444.4 157.3 C 465.6 181.2 476.7 235 475.6 286 M 466.5 168.7 C 498.1 188.8 514.7 235 513.1 286 M 478.5 176.9 C 515.7 194.2 535.3 235 533.4 286";
-    stroke: #ffffff;
-    stroke-width: 2;
-    opacity: 0.25;
+  38%, 64% {
+    fill: radial-gradient(circle 280px at 402px 200px from 322px 118px, #fff7e0 0%, #ffd98c 38%, #f2a058 72%, #b85434 100%);
+    stroke: rgba(110, 40, 30, 0.55);
+    stroke-width: 1.2;
   }
 }
 
-/* Gores unfurl outward from their inner seams once the envelope lands; seam spacing
-   follows sin() so the panels foreshorten like a sphere */
-@keyframes gores-b {
-  0%, 41% {
-    d: "M 400 88 C 431.2 100 425.4 330 404.3 372 L 404.3 372 C 425.4 330 431.2 100 400 88 Z M 400 88 C 368.8 100 374.6 330 395.7 372 L 395.7 372 C 374.6 330 368.8 100 400 88 Z";
-    opacity: 0;
-  }
-  41.5% { opacity: 1; }
-  46%, 78% {
-    d: "M 400 88 C 488.9 100 472.2 330 412.2 372 L 404.3 372 C 425.4 330 431.2 100 400 88 Z M 400 88 C 311.1 100 327.8 330 387.8 372 L 395.7 372 C 374.6 330 368.8 100 400 88 Z";
-    opacity: 1;
-  }
-  81% { opacity: 1; }
-  81.5%, 100% {
-    d: "M 400 88 C 431.2 100 425.4 330 404.3 372 L 404.3 372 C 425.4 330 431.2 100 400 88 Z M 400 88 C 368.8 100 374.6 330 395.7 372 L 395.7 372 C 374.6 330 368.8 100 400 88 Z";
-    opacity: 0;
-  }
+/* Over the fabric: a glowing rim on the jelly, form shading on the envelope */
+@keyframes shade-paint {
+  0%, 27%, 76%, 100% { fill: radial-gradient(circle 190px at 402px 236px from 362px 190px, rgba(255, 255, 255, 0.1) 0%, rgba(150, 230, 255, 0) 55%, rgba(150, 230, 255, 0.16) 84%, rgba(200, 250, 255, 0.7) 100%); }
+  38%, 64% { fill: radial-gradient(circle 290px at 402px 200px from 318px 128px, rgba(255, 245, 225, 0.38) 0%, rgba(255, 230, 200, 0) 40%, rgba(80, 20, 50, 0.26) 78%, rgba(40, 10, 40, 0.62) 100%); }
 }
 
-@keyframes gores-c {
-  0%, 41% {
-    d: "M 400 88 C 488.9 100 472.2 330 412.2 372 L 412.2 372 C 472.2 330 488.9 100 400 88 Z M 400 88 C 311.1 100 327.8 330 387.8 372 L 387.8 372 C 327.8 330 311.1 100 400 88 Z";
-    opacity: 0;
-  }
-  41.5% { opacity: 1; }
-  46%, 78% {
-    d: "M 400 88 C 533 100 508.1 330 418.3 372 L 412.2 372 C 472.2 330 488.9 100 400 88 Z M 400 88 C 267 100 291.9 330 381.7 372 L 387.8 372 C 327.8 330 311.1 100 400 88 Z";
-    opacity: 1;
-  }
-  81% { opacity: 1; }
-  81.5%, 100% {
-    d: "M 400 88 C 488.9 100 472.2 330 412.2 372 L 412.2 372 C 472.2 330 488.9 100 400 88 Z M 400 88 C 311.1 100 327.8 330 387.8 372 L 387.8 372 C 327.8 330 311.1 100 400 88 Z";
-    opacity: 0;
-  }
+/* The light each world casts on the hero: cyan below, sunset gold above */
+@keyframes aura-paint {
+  0%, 25%, 76%, 100% { fill: radial-gradient(circle 280px at 402px 236px, rgba(90, 210, 255, 0.3) 0%, rgba(90, 170, 255, 0.09) 45%, rgba(90, 170, 255, 0) 100%); }
+  36%, 64% { fill: radial-gradient(circle 300px at 402px 230px, rgba(255, 196, 120, 0.3) 0%, rgba(255, 130, 90, 0.1) 45%, rgba(255, 130, 90, 0) 100%); }
 }
 
-@keyframes balloon-detail {
-  0%, 41.5%    { opacity: 0; }
-  46%, 78%     { opacity: 1; }
-  81%, 100%    { opacity: 0; }
+@keyframes sheen-shape {
+  0%, 76%, 100% { d: "M 306 236 C 306 196 332 168 370 160 C 344 176 326 202 322 240 C 318 248 308 246 306 236 Z"; }
+  27% { d: "M 306 236 C 306 196 332 168 370 160 C 344 176 326 202 322 240 C 318 248 308 246 306 236 Z"; animation-timing-function: linear(0, 0.03 10%, 0.16 20%, 0.5 34%, 0.92 48%, 1.1 58%, 1.12 64%, 1.04 74%, 0.98 84%, 1.005 93%, 1); }
+  38% { d: "M 284 196 C 286 134 324 90 370 78 C 336 104 314 140 306 200 C 302 212 286 210 284 196 Z"; }
+  64% { d: "M 284 196 C 286 134 324 90 370 78 C 336 104 314 140 306 200 C 302 212 286 210 284 196 Z"; animation-timing-function: linear(0, 0.06 14%, 0.3 30%, 0.8 46%, 1.12 58%, 1.15 64%, 1.04 76%, 0.98 87%, 1); }
 }
 
-/* Oral arms fold into the basket a beat behind the bell */
-@keyframes veil-morph {
-  0%, 35% {
-    d: "M 320 292 C 350 340 360 384 336 430 C 374 404 426 404 464 430 C 440 384 450 340 480 292 C 432 310 368 310 320 292 Z";
-    fill: linear-gradient(180deg, #67e8f9 0%, #a78bfa 100%);
-    opacity: 0.28;
-  }
-  42%, 81% {
-    d: "M 382 430 C 382 440 384 450 386 457 C 395 459 405 459 414 457 C 416 450 418 440 418 430 C 406 428 394 428 382 430 Z";
-    fill: linear-gradient(180deg, #c98f55 0%, #7a4e2a 100%);
-    opacity: 1;
-  }
-  88%, 100% {
-    d: "M 320 292 C 350 340 360 384 336 430 C 374 404 426 404 464 430 C 440 384 450 340 480 292 C 432 310 368 310 320 292 Z";
-    fill: linear-gradient(180deg, #67e8f9 0%, #a78bfa 100%);
-    opacity: 0.28;
-  }
+/* Jelly parts fade as the bloom starts; balloon parts arrive once the silhouette has formed */
+@keyframes jelly-out {
+  0%, 27%, 77%, 100% { opacity: 1; }
+  33%, 70% { opacity: 0; }
 }
 
-/* Tentacles spread under the bell, then reel up into cables that converge on the basket;
-   neighbours wave in opposite phase */
-@keyframes tentacle-1 {
-  0%   { d: "M 330 302 C 318 334.8 348 367.6 330 402 C 312 436.4 342 467.6 324 502"; }
-  12%  { d: "M 330 302 C 342 334.8 312 367.6 330 402 C 348 436.4 318 467.6 336 502"; }
-  24%  { d: "M 330 302 C 318 334.8 348 367.6 330 402 C 312 436.4 342 467.6 324 502"; }
-  35%  { d: "M 330 302 C 342 334.8 312 367.6 330 402 C 348 436.4 318 467.6 336 502"; }
-  42%  { d: "M 385 388 C 385 398 385 406 385 412 C 385 418 385 425 385 431"; }
-  82%  { d: "M 385 388 C 385 398 385 406 385 412 C 385 418 385 425 385 431"; }
-  90%  { d: "M 330 302 C 342 334.8 312 367.6 330 402 C 348 436.4 318 467.6 336 502"; }
-  100% { d: "M 330 302 C 318 334.8 348 367.6 330 402 C 312 436.4 342 467.6 324 502"; }
+@keyframes fabric-in {
+  0%, 34%, 68%, 100% { opacity: 0; }
+  41%, 62% { opacity: 1; }
 }
 
-@keyframes tentacle-2 {
-  0%   { d: "M 365 302 C 377 338.9 347 375.8 365 414.5 C 383 453.2 353 488.3 371 527"; }
-  12%  { d: "M 365 302 C 353 338.9 383 375.8 365 414.5 C 347 453.2 377 488.3 359 527"; }
-  24%  { d: "M 365 302 C 377 338.9 347 375.8 365 414.5 C 383 453.2 353 488.3 371 527"; }
-  35%  { d: "M 365 302 C 353 338.9 383 375.8 365 414.5 C 347 453.2 377 488.3 359 527"; }
-  42%  { d: "M 392.5 388 C 392.5 398 392.5 406 392.5 412 C 392.5 418 392.5 425 392.5 431"; }
-  82%  { d: "M 392.5 388 C 392.5 398 392.5 406 392.5 412 C 392.5 418 392.5 425 392.5 431"; }
-  90%  { d: "M 365 302 C 353 338.9 383 375.8 365 414.5 C 347 453.2 377 488.3 359 527"; }
-  100% { d: "M 365 302 C 377 338.9 347 375.8 365 414.5 C 383 453.2 353 488.3 371 527"; }
+/* Path across the frame: drift up the deep, rocket through the surface, ride the wind
+   to the right, hang, then fall in an arc and plunge */
+@keyframes travel {
+  0%, 4%, 100% { translate: -96px 60px; animation-timing-function: cubic-bezier(0.2, 0, 0.2, 1); }
+  9% { translate: -40px 18px; animation-timing-function: ease-in-out; }
+  12% { translate: -34px 24px; animation-timing-function: cubic-bezier(0.2, 0, 0.2, 1); }
+  17% { translate: -10px -24px; animation-timing-function: ease-in-out; }
+  20% { translate: -8px -10px; animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1); }
+  27% { translate: 0px -64px; animation-timing-function: cubic-bezier(0.2, 0, 0.3, 1); }
+  38% { translate: 20px -34px; animation-timing-function: ease-in-out; }
+  46% { translate: 64px -74px; animation-timing-function: ease-in-out; }
+  54% { translate: 110px -92px; animation-timing-function: ease-in-out; }
+  60% { translate: 116px -84px; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
+  68% { translate: 40px 10px; animation-timing-function: linear; }
+  72% { translate: 10px 40px; animation-timing-function: cubic-bezier(0.1, 0.5, 0.3, 1); }
+  80% { translate: 90px 56px; animation-timing-function: ease-in-out; }
+  81% { translate: 92px 58px; animation-timing-function: cubic-bezier(0.2, 0, 0.2, 1); }
+  86% { translate: 40px 14px; animation-timing-function: ease-in-out; }
+  90% { translate: 24px 30px; animation-timing-function: cubic-bezier(0.2, 0, 0.2, 1); }
+  96% { translate: -60px 50px; animation-timing-function: ease-in-out; }
 }
 
-@keyframes tentacle-3 {
-  0%   { d: "M 400 302 C 388 341.4 418 380.7 400 422 C 382 463.3 412 500.7 394 542"; }
-  12%  { d: "M 400 302 C 412 341.4 382 380.7 400 422 C 418 463.3 388 500.7 406 542"; }
-  24%  { d: "M 400 302 C 388 341.4 418 380.7 400 422 C 382 463.3 412 500.7 394 542"; }
-  35%  { d: "M 400 302 C 412 341.4 382 380.7 400 422 C 418 463.3 388 500.7 406 542"; }
-  42%  { d: "M 400 388 C 400 398 400 406 400 412 C 400 418 400 425 400 431"; }
-  82%  { d: "M 400 388 C 400 398 400 406 400 412 C 400 418 400 425 400 431"; }
-  90%  { d: "M 400 302 C 412 341.4 382 380.7 400 422 C 418 463.3 388 500.7 406 542"; }
-  100% { d: "M 400 302 C 388 341.4 418 380.7 400 422 C 382 463.3 412 500.7 394 542"; }
+/* Lean into each move; the balloon rocks in the wind and tips as it falls */
+@keyframes sway {
+  0%, 4%, 100% { rotate: -10deg; }
+  9% { rotate: 8deg; }
+  14% { rotate: 14deg; }
+  20% { rotate: 6deg; }
+  27% { rotate: 2deg; }
+  38% { rotate: -2deg; }
+  44% { rotate: 3.5deg; }
+  50% { rotate: -2.5deg; }
+  56% { rotate: 2deg; }
+  61% { rotate: -1deg; }
+  67% { rotate: -9deg; }
+  73% { rotate: 8deg; }
+  80% { rotate: 4deg; }
+  85% { rotate: -14deg; }
+  92% { rotate: -18deg; }
 }
 
-@keyframes tentacle-4 {
-  0%   { d: "M 435 302 C 447 338.9 417 375.8 435 414.5 C 453 453.2 423 488.3 441 527"; }
-  12%  { d: "M 435 302 C 423 338.9 453 375.8 435 414.5 C 417 453.2 447 488.3 429 527"; }
-  24%  { d: "M 435 302 C 447 338.9 417 375.8 435 414.5 C 453 453.2 423 488.3 441 527"; }
-  35%  { d: "M 435 302 C 423 338.9 453 375.8 435 414.5 C 417 453.2 447 488.3 429 527"; }
-  42%  { d: "M 407.5 388 C 407.5 398 407.5 406 407.5 412 C 407.5 418 407.5 425 407.5 431"; }
-  82%  { d: "M 407.5 388 C 407.5 398 407.5 406 407.5 412 C 407.5 418 407.5 425 407.5 431"; }
-  90%  { d: "M 435 302 C 423 338.9 453 375.8 435 414.5 C 417 453.2 447 488.3 429 527"; }
-  100% { d: "M 435 302 C 447 338.9 417 375.8 435 414.5 C 453 453.2 423 488.3 441 527"; }
+/* The fringe narrows on each stroke, streams behind the rise, reels in as rope, then flares */
+@keyframes fringe {
+  0%, 9%, 17%, 76%, 86%, 96%, 100% { transform: translate(0px, 0px) scale(1, 1); animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  4%, 12%, 81%, 90% { transform: translate(0px, -6px) scale(0.8, 1); animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+  20% { transform: translate(0px, -6px) scale(0.76, 1); animation-timing-function: ease-in-out; }
+  27% { transform: translate(0px, -4px) scale(0.7, 1); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  38% { transform: translate(0px, 72px) scale(0.13, 1); }
+  64% { transform: translate(0px, 72px) scale(0.13, 1); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
 }
 
-@keyframes tentacle-5 {
-  0%   { d: "M 470 302 C 458 334.8 488 367.6 470 402 C 452 436.4 482 467.6 464 502"; }
-  12%  { d: "M 470 302 C 482 334.8 452 367.6 470 402 C 488 436.4 458 467.6 476 502"; }
-  24%  { d: "M 470 302 C 458 334.8 488 367.6 470 402 C 452 436.4 482 467.6 464 502"; }
-  35%  { d: "M 470 302 C 482 334.8 452 367.6 470 402 C 488 436.4 458 467.6 476 502"; }
-  42%  { d: "M 415 388 C 415 398 415 406 415 412 C 415 418 415 425 415 431"; }
-  82%  { d: "M 415 388 C 415 398 415 406 415 412 C 415 418 415 425 415 431"; }
-  90%  { d: "M 470 302 C 482 334.8 452 367.6 470 402 C 488 436.4 458 467.6 476 502"; }
-  100% { d: "M 470 302 C 458 334.8 488 367.6 470 402 C 452 436.4 482 467.6 464 502"; }
+@keyframes tentacle {
+  0%, 100% { d: "M 0 0 C -14 50 16 92 0 140 C -16 186 12 214 -6 250"; stroke-width: 3.4; }
+  6%, 14%, 88% { d: "M 0 0 C -4 56 6 104 0 156 C -6 204 4 238 -2 268"; animation-timing-function: ease-in-out; }
+  10%, 94% { d: "M 0 0 C 12 48 -14 92 2 138 C 18 184 -10 212 8 246"; animation-timing-function: ease-in-out; }
+  18% { d: "M 0 0 C -14 50 16 92 0 140 C -16 186 12 214 -6 250"; animation-timing-function: ease-in-out; }
+  23% { d: "M 0 0 C -2 70 4 130 0 190 C -4 240 2 280 0 320"; stroke-width: 3.4; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  38%, 64% { d: "M 0 4 C 0 16 0 28 0 40 C 0 42 0 43 0 44"; stroke-width: 10; animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1); }
+  76% { d: "M 0 0 C 18 46 -18 90 4 132 C 22 176 -14 206 10 236"; stroke-width: 3.4; animation-timing-function: ease-in-out; }
+  82% { d: "M 0 0 C -14 50 16 92 0 140 C -16 186 12 214 -6 250"; animation-timing-function: ease-in-out; }
 }
 
 @keyframes tentacle-paint {
-  0%, 35% {
-    stroke: linear-gradient(180deg, #a5f3fc 0%, #7dd3fc 45%, #c084fc 100%);
-    stroke-width: 7;
-    opacity: 0.8;
-  }
-  42%, 82% {
-    stroke: linear-gradient(180deg, #6b4a32 0%, #5a3d28 45%, #4a3220 100%);
-    stroke-width: 1.8;
-    opacity: 1;
-  }
-  90%, 100% {
-    stroke: linear-gradient(180deg, #a5f3fc 0%, #7dd3fc 45%, #c084fc 100%);
-    stroke-width: 7;
-    opacity: 0.8;
-  }
+  0%, 27%, 76%, 100% { stroke: linear-gradient(from 0px 0px to 0px 250px, rgba(215, 250, 255, 0.9) 0%, rgba(150, 205, 255, 0.5) 50%, rgba(170, 130, 255, 0) 100%); }
+  38%, 64% { stroke: linear-gradient(from 0px 0px to 0px 44px, #6a4630 0%, #5b3a24 50%, #4a2e1c 100%); }
 }
 
-/* Organs sink into the basket and hand their glow to the burner */
-@keyframes organs-sink {
-  0%, 36%    { transform: translate(0px, 0px) scale(1);      opacity: 1; }
-  43%        { transform: translate(0px, 165px) scale(0.3);  opacity: 1; }
-  45%, 78%   { transform: translate(0px, 165px) scale(0.3);  opacity: 0; }
-  79.5%      { transform: translate(0px, 165px) scale(0.3);  opacity: 1; }
-  87%, 100%  { transform: translate(0px, 0px) scale(1);      opacity: 1; }
+/* Oral arms and basket share one d track, cross-faded by opacity */
+@keyframes arms-shape {
+  0%, 18%, 100% { d: "M 380 296 C 362 330 386 362 368 398 C 360 420 378 436 390 420 C 398 434 410 434 416 420 C 428 436 446 420 436 398 C 418 362 444 330 424 296 C 410 304 394 304 380 296 Z"; animation-timing-function: ease-in-out; }
+  8%, 86% { d: "M 380 296 C 368 332 376 366 360 402 C 354 424 372 440 384 424 C 392 440 404 440 410 424 C 422 440 440 424 428 402 C 416 366 438 332 424 296 C 410 304 394 304 380 296 Z"; animation-timing-function: ease-in-out; }
+  27% { d: "M 380 296 C 366 336 386 372 372 410 C 366 432 382 446 392 430 C 398 444 408 444 414 430 C 424 446 440 432 432 410 C 418 372 438 336 424 296 C 410 304 394 304 380 296 Z"; animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
+  38%, 64% { d: "M 384 414 C 384 424 385 432 387 440 C 391 444 395 445 398 445 C 401 445 404 445 406 445 C 409 445 413 444 417 440 C 419 432 420 424 420 414 C 408 412 396 412 384 414 Z"; animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
+  76% { d: "M 380 296 C 362 330 386 362 368 398 C 360 420 378 436 390 420 C 398 434 410 434 416 420 C 428 436 446 420 436 398 C 418 362 444 330 424 296 C 410 304 394 304 380 296 Z"; animation-timing-function: ease-in-out; }
 }
 
-@keyframes organ-heat {
-  0%, 36%   { fill: #f0abfc; }
-  43%, 80%  { fill: #ffb347; }
-  87%, 100% { fill: #f0abfc; }
+/* Gonads sink into the basket and fold into the burner flame */
+@keyframes core-sink {
+  0%, 77%, 100% { translate: 402px 224px; }
+  27% { translate: 402px 224px; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  40% { translate: 402px 398px; }
+  64% { translate: 402px 398px; animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1); }
 }
 
-@keyframes burner-on {
-  0%, 42%   { opacity: 0; }
-  45%, 78%  { opacity: 0.9; }
-  80%, 100% { opacity: 0; }
+@keyframes core-shape {
+  0%, 77%, 100% { d: "M -11 -11 C -26 -48 26 -48 11 -11 C 48 -26 48 26 11 11 C 26 48 -26 48 -11 11 C -48 26 -48 -26 -11 -11 Z"; fill: #ffa8e2; }
+  27% { d: "M -11 -11 C -26 -48 26 -48 11 -11 C 48 -26 48 26 11 11 C 26 48 -26 48 -11 11 C -48 26 -48 -26 -11 -11 Z"; fill: #ffa8e2; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  40% { d: "M -6 -6 C -1 -30 1 -30 6 -6 C 10 -2 11 2 7 6 C 4 11 -4 11 -7 6 C -11 2 -10 -2 -6 -6 Z"; fill: #ffc24d; }
+  64% { d: "M -6 -6 C -1 -30 1 -30 6 -6 C 10 -2 11 2 7 6 C 4 11 -4 11 -7 6 C -11 2 -10 -2 -6 -6 Z"; fill: #ffc24d; animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1); }
 }
 
-@keyframes jelly-only {
-  0%, 34%   { opacity: 1; }
-  37%, 85%  { opacity: 0; }
-  90%, 100% { opacity: 1; }
+@keyframes core-glow {
+  0%, 27%, 77%, 100% { r: 64px; fill: radial-gradient(circle 64px at 0px 0px, rgba(255, 150, 225, 0.4) 0%, rgba(255, 150, 225, 0) 100%); }
+  40%, 64% { r: 44px; fill: radial-gradient(circle 44px at 0px 0px, rgba(255, 200, 100, 0.8) 0%, rgba(255, 140, 60, 0) 100%); }
 }
 
-/* Two swim strokes (open, contract, glide), a launch stroke through the surface, the balloon's
-   slow bob, then a drop back under; easing only on turning points. */
-@keyframes float {
-  0% {
-    transform: translate(0px, 10px) scale(1, 1);
-    animation-timing-function: ease-in-out;
-  }
-  5% {
-    transform: translate(0px, 13px) scale(1.06, 0.95);
-    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
-  }
-  9% {
-    transform: translate(0px, -2px) scale(0.9, 1.1);
-    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  }
-  17% {
-    transform: translate(0px, -8px) scale(1.02, 0.99);
-    animation-timing-function: ease-in-out;
-  }
-  22% {
-    transform: translate(0px, -4px) scale(1.06, 0.95);
-    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
-  }
-  26% {
-    transform: translate(0px, -18px) scale(0.9, 1.1);
-    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  }
-  31% {
-    transform: translate(0px, -10px) scale(1.06, 0.95);
-    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
-  }
-  35% {
-    transform: translate(0px, -46px) scale(0.88, 1.14);
-    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  }
-  40% {
-    transform: translate(0px, -22px) scale(1.1, 0.92);
-    animation-timing-function: ease-in-out;
-  }
-  45% {
-    transform: translate(0px, -34px) scale(0.98, 1.03);
-    animation-timing-function: ease-in-out;
-  }
-  50% {
-    transform: translate(0px, -28px) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  64% {
-    transform: translate(0px, -40px) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  78% {
-    transform: translate(0px, -30px) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  81% {
-    transform: translate(0px, -40px) scale(1.05, 0.96);
-    animation-timing-function: cubic-bezier(0.3, 0, 1, 1);
-  }
-  86% {
-    transform: translate(0px, 26px) scale(0.9, 1.12);
-    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  }
-  90% {
-    transform: translate(0px, 4px) scale(1.08, 0.93);
-    animation-timing-function: ease-in-out;
-  }
-  95% {
-    transform: translate(0px, 14px) scale(0.98, 1.02);
-    animation-timing-function: ease-in-out;
-  }
-  100% {
-    transform: translate(0px, 10px) scale(1, 1);
-  }
+/* Burner: ignites on the breach, lifts again at 46%, gutters out at 60% */
+@keyframes burn {
+  0%, 33%, 39%, 45%, 51%, 57%, 70%, 100% { scale: 1; }
+  35% { scale: 2.1 2.5; }
+  47% { scale: 1.8 2.2; }
+  61% { scale: 0.2 0.3; }
 }
 
-/* Balloon-only rock, a secondary action under the float */
-@keyframes sway {
-  0%, 50%   { rotate: 0deg; }
-  58%       { rotate: -2.5deg; }
-  68%       { rotate: 2deg; }
-  76%       { rotate: -1deg; }
-  79%, 100% { rotate: 0deg; }
+@keyframes burn-glow {
+  0%, 33%, 39%, 45%, 51%, 100% { opacity: 0; }
+  35% { opacity: 1; }
+  47% { opacity: 0.85; }
 }
 
-/* The camera rises until the sea is a horizon; clouds come down at a slower parallax */
-@keyframes water-drop {
-  0%, 30%   { transform: translate(0px, 0px); }
-  44%, 79%  { transform: translate(0px, 562px); }
-  93%, 100% { transform: translate(0px, 0px); }
+/* 0.4s divides the 12s loop, so the flicker tiles */
+@keyframes flicker {
+  0%, 100% { scale: 1 0.9; }
+  30% { scale: 0.85 1.15; }
+  60% { scale: 1.08 0.96; }
 }
 
-@keyframes clouds-descend {
-  0%, 30%   { transform: translate(0px, -480px); }
-  45%, 79%  { transform: translate(0px, 0px); }
-  94%, 100% { transform: translate(0px, -480px); }
+/* Trails of bubbles on the rise and the plunge */
+@keyframes bubbles {
+  0%, 17%, 29%, 68%, 84%, 100% { translate: 0px 0px; opacity: 0; scale: 0.4; }
+  18%, 69% { translate: 0px 0px; opacity: 0.9; scale: 0.6; animation-timing-function: cubic-bezier(0.3, 0, 0.6, 1); }
+  28%, 83% { translate: 0px -260px; opacity: 0; scale: 1.2; }
 }
 
-@keyframes surface-wave {
-  0% {
-    d: "M -20 -60 C 60 -74 140 -46 220 -60 C 300 -74 380 -46 460 -60 C 540 -74 620 -46 700 -60 C 760 -70 800 -54 820 -60 L 820 720 L -20 720 Z";
-  }
-  100% {
-    d: "M -20 -60 C 60 -46 140 -74 220 -60 C 300 -46 380 -74 460 -60 C 540 -46 620 -74 700 -60 C 760 -50 800 -66 820 -60 L 820 720 L -20 720 Z";
-  }
+/* Camera: one curve (the surface's screen y), each layer moving at its own rate */
+@keyframes sea-cam {
+  0% { translate: 0px -440px; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  16% { translate: 0px -380px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  28% { translate: 0px 300px; animation-timing-function: cubic-bezier(0.15, 0.5, 0.3, 1); }
+  40% { translate: 0px 500px; animation-timing-function: ease-in-out; }
+  54% { translate: 0px 540px; animation-timing-function: ease-in-out; }
+  61% { translate: 0px 520px; animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45); }
+  70% { translate: 0px 250px; animation-timing-function: cubic-bezier(0.1, 0.5, 0.3, 1); }
+  83% { translate: 0px -380px; animation-timing-function: ease-in-out; }
+  100% { translate: 0px -440px; }
 }
 
-@keyframes surface-line-wave {
-  0%   { d: "M -20 -60 C 60 -74 140 -46 220 -60 C 300 -74 380 -46 460 -60 C 540 -74 620 -46 700 -60 C 760 -70 800 -54 820 -60"; }
-  100% { d: "M -20 -60 C 60 -46 140 -74 220 -60 C 300 -46 380 -74 460 -60 C 540 -46 620 -74 700 -60 C 760 -50 800 -66 820 -60"; }
+@keyframes sky-cam {
+  0% { translate: 0px -392px; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  16% { translate: 0px -368px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  28% { translate: 0px -96px; animation-timing-function: cubic-bezier(0.15, 0.5, 0.3, 1); }
+  40% { translate: 0px -16px; animation-timing-function: ease-in-out; }
+  54% { translate: 0px 0px; animation-timing-function: ease-in-out; }
+  61% { translate: 0px -8px; animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45); }
+  70% { translate: 0px -116px; animation-timing-function: cubic-bezier(0.1, 0.5, 0.3, 1); }
+  83% { translate: 0px -368px; animation-timing-function: ease-in-out; }
+  100% { translate: 0px -392px; }
 }
 
-/* Backdrop light, routed through violet so blue → orange never passes through grey */
-@keyframes pulse-glow {
-  0%   { opacity: 0.3;  transform: scale(0.96); fill: #38bdf8; }
-  20%  { opacity: 0.42; transform: scale(1.05); fill: #38bdf8; }
-  33%  { opacity: 0.3;  transform: scale(0.96); fill: #38bdf8; }
-  38%  { opacity: 0.5;  transform: scale(1.1);  fill: #a78bfa; }
-  44%  { opacity: 0.62; transform: scale(1.16); fill: #ff9f5a; }
-  58%  { opacity: 0.4;  transform: scale(1.02); fill: #ff9f5a; }
-  78%  { opacity: 0.46; transform: scale(1.08); fill: #ff9f5a; }
-  85%  { opacity: 0.44; transform: scale(1.1);  fill: #a78bfa; }
-  93%  { opacity: 0.3;  transform: scale(0.96); fill: #38bdf8; }
-  100% { opacity: 0.3;  transform: scale(0.96); fill: #38bdf8; }
+@keyframes cloud-cam {
+  0% { translate: 0px -686px; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  16% { translate: 0px -644px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  28% { translate: 0px -168px; animation-timing-function: cubic-bezier(0.15, 0.5, 0.3, 1); }
+  40% { translate: 0px -28px; animation-timing-function: ease-in-out; }
+  54% { translate: 0px 0px; animation-timing-function: ease-in-out; }
+  61% { translate: 0px -14px; animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45); }
+  70% { translate: 0px -203px; animation-timing-function: cubic-bezier(0.1, 0.5, 0.3, 1); }
+  83% { translate: 0px -644px; animation-timing-function: ease-in-out; }
+  100% { translate: 0px -686px; }
 }
 
-@keyframes glint-shimmer {
-  0%   { opacity: 0.25; }
-  100% { opacity: 0.7; }
+@keyframes near-cam {
+  0% { translate: 0px -594px; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  16% { translate: 0px -513px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  28% { translate: 0px 405px; animation-timing-function: cubic-bezier(0.15, 0.5, 0.3, 1); }
+  40% { translate: 0px 675px; animation-timing-function: ease-in-out; }
+  54% { translate: 0px 729px; animation-timing-function: ease-in-out; }
+  61% { translate: 0px 702px; animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45); }
+  70% { translate: 0px 337.5px; animation-timing-function: cubic-bezier(0.1, 0.5, 0.3, 1); }
+  83% { translate: 0px -513px; animation-timing-function: ease-in-out; }
+  100% { translate: 0px -594px; }
 }
 
-@keyframes rays-shimmer {
-  0%   { opacity: 0.55; }
-  100% { opacity: 1; }
+@keyframes wave {
+  0% { d: "M -20 0 C 60 -6 140 6 220 0 C 300 -6 380 6 460 0 C 540 -6 620 6 700 0 C 760 -4 800 4 820 0 L 820 1240 L -20 1240 Z"; }
+  100% { d: "M -20 0 C 60 6 140 -6 220 0 C 300 6 380 -6 460 0 C 540 6 620 -6 700 0 C 760 4 800 -4 820 0 L 820 1240 L -20 1240 Z"; }
 }
 
-@keyframes twinkle {
-  0%   { opacity: 0.1; }
-  50%  { opacity: 0.75; }
-  100% { opacity: 0.1; }
+@keyframes wave-line {
+  0% { d: "M -20 0 C 60 -6 140 6 220 0 C 300 -6 380 6 460 0 C 540 -6 620 6 700 0 C 760 -4 800 4 820 0"; }
+  100% { d: "M -20 0 C 60 6 140 -6 220 0 C 300 6 380 -6 460 0 C 540 6 620 -6 700 0 C 760 4 800 -4 820 0"; }
 }
 
-@keyframes flame-flicker {
-  0%   { transform: scale(1, 0.9);     opacity: 0.85; }
-  30%  { transform: scale(0.88, 1.15); opacity: 1; }
-  55%  { transform: scale(1.08, 0.95); opacity: 0.8; }
-  78%  { transform: scale(0.94, 1.08); opacity: 1; }
-  100% { transform: scale(1, 0.9);     opacity: 0.85; }
+@keyframes crown {
+  0% { d: "M -60 0 C -48 0 -40 0 -36 0 C -26 0 -16 0 -6 0 C -4 0 0 0 4 0 C 8 0 12 0 16 0 C 22 0 30 0 36 0 C 42 0 52 0 60 0 Z"; opacity: 1; animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1); }
+  3% { d: "M -60 0 C -48 -4 -42 -40 -40 -62 C -30 -36 -18 -18 -6 -14 C -4 -40 0 -74 4 -88 C 8 -62 12 -30 16 -18 C 22 -24 30 -52 36 -66 C 42 -40 50 -8 60 0 Z"; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
+  8% { d: "M -70 0 C -56 0 -50 -6 -46 -10 C -32 -4 -18 -4 -6 -4 C -4 -8 0 -14 4 -14 C 8 -10 12 -4 16 -4 C 24 -4 34 -6 42 -10 C 48 -6 56 0 70 0 Z"; opacity: 0.5; }
+  10%, 100% { opacity: 0; }
 }
 
-@keyframes bubble-rise {
-  0%   { opacity: 0;   transform: translate(0px, 24px) scale(0.7); }
-  20%  { opacity: 0.5; transform: translate(0px, 0px) scale(0.85); }
-  100% { opacity: 0;   transform: translate(0px, -90px) scale(1.1); }
+@keyframes ripple {
+  0% { rx: 20px; ry: 3px; opacity: 0.9; animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
+  16%, 100% { rx: 260px; ry: 22px; opacity: 0; }
 }
 
-@keyframes cloud-drift {
-  0%   { transform: translate(-26px, 0px); }
-  100% { transform: translate(26px, 0px); }
+/* Spray thrown out along each droplet's own tilted axis */
+@keyframes spray {
+  0% { translate: 0px 0px; opacity: 0; scale: 0.5; }
+  0.5% { opacity: 1; scale: 1; animation-timing-function: cubic-bezier(0.1, 0.7, 0.4, 1); }
+  5% { translate: 0px -120px; opacity: 0.9; animation-timing-function: cubic-bezier(0.6, 0, 1, 0.6); }
+  9%, 100% { translate: 0px -40px; opacity: 0; scale: 0.6; }
 }
 
-@define bubble {
-  type: circle;
-  fill: #bff7ff;
-  stroke: #ffffff;
-  stroke-width: 1;
-  opacity: 0;
-  transform-origin: center;
-  animation: bubble-rise 5s ease-in-out infinite;
+@keyframes beam-sway {
+  0% { rotate: -30deg; }
+  100% { rotate: -22deg; }
+}
+
+@keyframes kelp {
+  0% { d: "M 0 0 C -16 -60 20 -120 0 -180 C -16 -230 16 -270 6 -320"; }
+  100% { d: "M 0 0 C 12 -60 -14 -126 10 -184 C 28 -232 4 -272 24 -316"; }
+}
+
+@keyframes school {
+  0% { translate: 420px 0px; animation-timing-function: linear; }
+  20% { translate: -140px -70px; }
+  21%, 78% { translate: 1036px 50px; animation-timing-function: linear; }
+  100% { translate: 420px 0px; }
+}
+
+@keyframes fin {
+  0% { rotate: -9deg; }
+  100% { rotate: 9deg; }
+}
+
+@keyframes flock {
+  0%, 40% { translate: -140px 0px; animation-timing-function: cubic-bezier(0.3, 0, 0.7, 1); }
+  63%, 100% { translate: 940px -90px; }
+}
+
+@keyframes flap {
+  0% { d: "M -9 0 Q -5 -6 0 0 Q 5 -6 9 0"; }
+  100% { d: "M -9 -4 Q -5 3 0 0 Q 5 3 9 -4"; }
+}
+
+@keyframes cloud-cross {
+  0% { translate: 900px 0px; }
+  100% { translate: -620px 0px; }
+}
+
+@keyframes drift {
+  0% { translate: -24px 0px; }
+  100% { translate: 24px 0px; }
+}
+
+@keyframes plankton {
+  0% { translate: 0px 0px; opacity: 0; }
+  25%, 75% { opacity: 0.8; }
+  100% { translate: 30px -60px; opacity: 0; }
 }
 
 @define cloud {
   type: path;
-  d: "M 24 44 C 8 44 2 30 12 22 C 10 8 26 0 38 8 C 46 -4 68 -2 72 12 C 88 6 102 18 98 32 C 106 36 104 44 94 44 Z";
-  fill: #ffe9e0;
-  opacity: 0.85;
-  transform-origin: 0 0;
-  /* \`add\`, else the drift replaces each instance's placement transform */
-  animation-name: cloud-drift;
-  animation-duration: 26s;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
-  animation-composition: add;
+  d: "M 0 0 C 20 -18 60 -24 86 -12 C 104 -34 152 -34 172 -12 C 198 -18 228 -8 240 6 C 160 14 80 14 0 6 Z";
+  fill: linear-gradient(from 0px 10px to 150px -40px, #ffe0b4 0%, #f3a98e 45%, #9b8fc0 100%);
 }
 
-@define tentacle {
-  type: path;
-  d: "M 400 302 C 388 341.4 418 380.7 400 422 C 382 463.3 412 500.7 394 542";
-  fill: none;
-  stroke: linear-gradient(180deg, #a5f3fc 0%, #7dd3fc 45%, #c084fc 100%);
-  stroke-width: 7;
-  stroke-linecap: round;
-  opacity: 0.8;
-}
-
-@define organ {
-  type: ellipse;
-  rx: 16px;
-  ry: 26px;
-  fill: #f0abfc;
-  opacity: 0.55;
-  filter: blur(4px);
-  animation: organ-heat 10s ease-in-out infinite;
-}
-
-/* Dusk sky; the sea is a layer over it that drops away */
+/* Far: the evening sky, one low sun on the left */
 #sky {
-  type: rect;
-  x: 0;
-  y: 0;
-  width: 800px;
-  height: 600px;
-  fill: linear-gradient(180deg, #1a1f4d 0%, #3b2d68 55%, #b8607a 100%);
-}
+  animation: sky-cam 12s infinite;
 
-/* Behind the water, so a cloud only shows above the surface */
-#clouds {
-  type: group;
-  transform: translate(0px, -480px);
-  animation: clouds-descend 10s ease-in-out infinite;
-
-  > #cloud1 {
-    use: cloud;
-    transform: translate(46px, 128px) scale(1.4);
-    opacity: 0.9;
-    animation-delay: -4s;
+  > #air {
+    type: rect;
+    y: -200px;
+    width: 800px;
+    height: 800px;
+    fill: linear-gradient(180deg, #142456 0%, #2b4590 30%, #7a7cb8 55%, #e09a96 75%, #f8bb80 88%, #ffd89c 100%);
   }
 
-  > #cloud2 {
-    use: cloud;
-    transform: translate(608px, 96px) scale(1.1);
-    opacity: 0.72;
-    animation-duration: 33s;
-    animation-delay: -13s;
-  }
-
-  > #cloud3 {
-    use: cloud;
-    transform: translate(566px, 322px) scale(1.5);
-    opacity: 0.5;
-    animation-duration: 21s;
-    animation-delay: -8s;
-  }
-
-  > #cloud4 {
-    use: cloud;
-    transform: translate(58px, 366px) scale(1.2);
-    opacity: 0.42;
-    animation-duration: 38s;
-    animation-delay: -19s;
-  }
-
-  > #cloud5 {
-    use: cloud;
-    transform: translate(178px, 34px) scale(0.85);
-    opacity: 0.5;
-    animation-duration: 29s;
-    animation-delay: -22s;
-  }
-}
-
-/* Surface sits just above the stage at rest, so the frame starts fully underwater */
-#water {
-  type: group;
-  animation: water-drop 10s ease-in-out infinite;
-
-  /* Half-set on the surface, so it only appears once the camera clears the water */
-  > #sun {
-    type: group;
-
-    > #sun-halo {
-      type: ellipse;
-      cx: 600px;
-      cy: -62px;
-      rx: 150px;
-      ry: 110px;
-      fill: #ffb36b;
-      opacity: 0.45;
-      filter: blur(40px);
-    }
-
-    > #sun-disc {
-      type: circle;
-      cx: 600px;
-      cy: -62px;
-      r: 46px;
-      fill: radial-gradient(#fff6d6 0%, #ffc47a 70%, #ff946b 100%);
-    }
-  }
-
-  > #water-body {
-    type: path;
-    d: "M -20 -60 C 60 -74 140 -46 220 -60 C 300 -74 380 -46 460 -60 C 540 -74 620 -46 700 -60 C 760 -70 800 -54 820 -60 L 820 720 L -20 720 Z";
-    fill: linear-gradient(180deg, #11557a 0%, #0a2c50 45%, #061634 100%);
-    animation: surface-wave 1.8s ease-in-out infinite alternate;
-  }
-
-  /* Sun path: a soft warm column narrowing toward the viewer, broken by a few ripples */
-  > #sun-path {
-    type: path;
-    d: "M 556 -58 C 586 -61 614 -61 644 -58 C 630 -34 614 -8 600 22 C 586 -8 570 -34 556 -58 Z";
-    fill: linear-gradient(180deg, rgba(255, 214, 160, 0.7) 0%, rgba(255, 170, 110, 0) 100%);
-    filter: blur(5px);
-  }
-
-  > #glint {
-    type: path;
-    d: "M 570 -54 H 596 M 606 -53 H 628 M 582 -45 H 592 M 600 -44 H 618 M 590 -35 H 606 M 596 -24 H 602";
-    fill: none;
-    stroke: #ffe6c2;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    animation: glint-shimmer 1.3s ease-in-out infinite alternate;
-  }
-
-  > #rays {
-    type: path;
-    d: "M 180 -60 L 250 -60 L 150 460 L 60 460 Z M 380 -60 L 430 -60 L 360 420 L 290 420 Z M 560 -60 L 640 -60 L 600 480 L 500 480 Z";
-    fill: linear-gradient(180deg, rgba(190, 235, 255, 0.16) 0%, rgba(190, 235, 255, 0) 100%);
-    animation: rays-shimmer 3.5s ease-in-out infinite alternate;
-  }
-
-  > #bubbles {
-    type: group;
-
-    > #bubble1 {
-      use: bubble;
-      cx: 112px;
-      cy: 470px;
-      r: 7px;
-      animation-delay: -1s;
-    }
-
-    > #bubble2 {
-      use: bubble;
-      cx: 178px;
-      cy: 350px;
-      r: 4px;
-      animation-duration: 4.2s;
-      animation-delay: -2.4s;
-    }
-
-    > #bubble3 {
-      use: bubble;
-      cx: 642px;
-      cy: 430px;
-      r: 8px;
-      animation-duration: 6s;
-      animation-delay: -3.1s;
-    }
-
-    > #bubble4 {
-      use: bubble;
-      cx: 705px;
-      cy: 290px;
-      r: 5px;
-      animation-duration: 4.8s;
-      animation-delay: -0.7s;
-    }
-
-    > #bubble5 {
-      use: bubble;
-      cx: 590px;
-      cy: 190px;
-      r: 3px;
-      animation-duration: 5.6s;
-      animation-delay: -4.2s;
-    }
-  }
-}
-
-/* Plankton underwater, stars in the sky; mod() not random(), which crush reseeds.
-   x and y need different steps or the points land on diagonals. */
-#motes {
-  type: group;
-
-  > #mote {
-    repeat: 18;
+  > #sun-glow {
     type: circle;
-    cx: calc((20 + mod(sibling-index() * 31, 76) * 10) * 1px);
-    cy: calc((20 + mod(sibling-index() * 17, 56) * 10) * 1px);
-    r: calc((0.8 + mod(sibling-index() * 5, 4) * 0.5) * 1px);
-    fill: #dbeafe;
-    opacity: 0.2;
-    animation: twinkle 4.5s ease-in-out infinite;
-    animation-delay: calc(sibling-index() * -0.24s);
+    cx: 130px;
+    cy: 430px;
+    r: 460px;
+    fill: radial-gradient(circle 460px at 130px 430px, rgba(255, 226, 160, 0.55) 0%, rgba(255, 170, 120, 0.22) 30%, rgba(255, 150, 120, 0) 100%);
+    mix-blend-mode: plus-lighter;
+  }
+
+  > #sun {
+    type: circle;
+    cx: 130px;
+    cy: 430px;
+    r: 46px;
+    fill: radial-gradient(circle 46px at 130px 430px, #fffdf0 0%, #fff0b8 60%, #ffc978 100%);
+  }
+
+  > #far-clouds {
+    > #far-cloud {
+      use: cloud;
+      repeat: 5;
+      transform: translate(calc(mod(sibling-index() * 3, 5) * 180px - 60px), calc(mod(sibling-index() * 2, 5) * 64px + 70px)) scale(calc(0.8 + mod(sibling-index(), 3) * 0.35), calc(0.6 + mod(sibling-index(), 3) * 0.25));
+      opacity: 0.75;
+      animation: drift 6s ease-in-out infinite alternate;
+      animation-composition: add;
+      animation-delay: calc(sibling-index() * -1.3s);
+    }
   }
 }
 
-#glow {
-  type: ellipse;
-  cx: 400px;
-  cy: 250px;
-  rx: 230px;
-  ry: 175px;
-  fill: #38bdf8;
-  opacity: 0.3;
-  filter: blur(60px);
-  transform-origin: 400px 250px;
-  animation: pulse-glow 10s ease-in-out infinite;
+/* Mid: big clouds sweeping past, and a flock crossing while the balloon flies */
+#near-sky {
+  animation: cloud-cam 12s infinite;
+
+  > #near-cloud {
+    use: cloud;
+    repeat: 2;
+    transform: translate(0px, calc(sibling-index() * 190px + 60px)) scale(calc(3.2 - sibling-index() * 0.5), 2.2);
+    animation: cloud-cross 12s linear infinite;
+    animation-delay: calc(sibling-index() * -6s);
+  }
+
+  > #flock {
+    translate: -140px 0px;
+    animation: flock 12s infinite;
+
+    > #bird {
+      repeat: 7;
+      type: path;
+      stroke: #2a1f3a;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transform: translate(calc(abs(sibling-index() - 4) * -22px), calc(abs(sibling-index() - 4) * 12px + sibling-index() * 4px + 150px)) scale(calc(1 - abs(sibling-index() - 4) * 0.08));
+      animation: flap 0.3s ease-in-out infinite alternate;
+      animation-delay: calc(sibling-index() * -0.07s);
+    }
+  }
 }
 
-/* Paint order is the layering: basket and ropes under the envelope, seams over the stripes */
-#jellyfish {
-  type: group;
-  transform-origin: 400px 300px;
-  animation: float 10s ease-in-out infinite, sway 10s ease-in-out infinite;
+/* The sea: surface at y 0 of this layer, the deep below it */
+#sea {
+  animation: sea-cam 12s infinite;
+
+  > #water {
+    type: path;
+    fill: linear-gradient(from 0px 0px to 0px 1240px, #4f8db6 0%, #1d6c98 7%, #0f4a7c 28%, #0a3463 52%, #061a3e 78%, #020a1f 100%);
+    animation: wave 1.5s ease-in-out infinite alternate;
+  }
+
+  /* Sunlight reflected on the water, then let through it */
+  > #glade {
+    type: circle;
+    cx: 130px;
+    r: 100px;
+    transform: translate(130px, 4px) scale(1.4, 0.22) translate(-130px, 0px);
+    fill: radial-gradient(circle 100px at 130px 0px, rgba(255, 236, 190, 0.8) 0%, rgba(255, 200, 150, 0.25) 45%, rgba(255, 200, 150, 0) 100%);
+    mix-blend-mode: plus-lighter;
+  }
+
+  /* Sky light on the surface, warm from above, a bright skin from below */
+  > #skin {
+    type: rect;
+    x: -20px;
+    width: 840px;
+    height: 90px;
+    fill: linear-gradient(180deg, rgba(255, 190, 160, 0.3) 0%, rgba(255, 190, 160, 0) 100%);
+  }
+
+  > #light {
+    type: circle;
+    cx: 140px;
+    cy: 300px;
+    r: 520px;
+    fill: radial-gradient(circle 520px at 140px 300px, rgba(120, 210, 240, 0.28) 0%, rgba(80, 160, 220, 0.1) 40%, rgba(80, 160, 220, 0) 100%);
+    mix-blend-mode: plus-lighter;
+  }
+
+  > #beams {
+    > #beam {
+      repeat: 3;
+      translate: calc(sibling-index() * 170px - 40px) 0px;
+      animation: beam-sway 6s ease-in-out infinite alternate;
+      animation-delay: calc(sibling-index() * -2.3s);
+
+      > #shaft {
+        type: circle;
+        r: 100px;
+        transform: translate(0px, 480px) scale(0.7, 5.2);
+        fill: radial-gradient(circle 100px at 0px 0px, rgba(200, 245, 255, 0.42) 0%, rgba(150, 215, 255, 0.14) 45%, rgba(150, 215, 255, 0) 100%);
+        mix-blend-mode: plus-lighter;
+      }
+    }
+  }
+
+  > #flakes {
+    > #flake {
+      repeat: 30;
+      type: circle;
+      cx: calc(mod(sibling-index() * 31, 77) * 10px + 15px);
+      cy: calc(mod(sibling-index() * 17, 53) * 20px + 60px);
+      r: calc(0.7px + mod(sibling-index() * 5, 3) * 0.45px);
+      fill: #cfeaff;
+      animation: plankton 6s linear infinite;
+      animation-delay: calc(sibling-index() * -0.37s);
+    }
+  }
+
+  > #school {
+    translate: 420px 0px;
+    animation: school 12s infinite;
+
+    > #fish {
+      repeat: 9;
+      translate: calc(mod(sibling-index() * 4, 9) * 15px + mod(sibling-index(), 3) * 6px) calc(mod(sibling-index() * 2, 9) * 9px + 800px);
+      animation: fin 0.4s ease-in-out infinite alternate;
+      animation-delay: calc(sibling-index() * -0.09s);
+
+      > #fish-body {
+        type: path;
+        d: "M -10 0 C -6 -5 2 -5 6 -1 L 12 -5 L 10 0 L 12 5 L 6 1 C 2 5 -6 5 -10 0 Z";
+        fill: linear-gradient(180deg, #a9d6ea 0%, #4f8fb3 100%);
+        opacity: 0.75;
+      }
+    }
+  }
+
+  > #far-kelp {
+    > #stalk {
+      repeat: 6;
+      type: path;
+      stroke: #10405a;
+      stroke-width: 6px;
+      stroke-linecap: round;
+      opacity: 0.7;
+      transform: translate(calc(mod(sibling-index() * 5, 6) * 120px + 80px), 1010px) scale(calc(0.5 + mod(sibling-index(), 3) * 0.12));
+      animation: kelp 3s ease-in-out infinite alternate;
+      animation-delay: calc(sibling-index() * -0.61s);
+    }
+  }
+
+  > #fronds {
+    > #frond {
+      repeat: 7;
+      type: path;
+      stroke: #0a2f3e;
+      stroke-width: calc(12px - mod(sibling-index(), 3) * 3px);
+      stroke-linecap: round;
+      transform: translate(calc(mod(sibling-index() * 3, 7) * 34px + round(down, sibling-index() / 4) * 560px - 20px), 1070px) scale(calc(1 - 2 * mod(sibling-index(), 2)), calc(1.3 - mod(sibling-index() * 2, 3) * 0.2));
+      animation: kelp 3s ease-in-out infinite alternate;
+      animation-delay: calc(sibling-index() * -0.43s);
+    }
+  }
+
+  > #seabed {
+    type: path;
+    d: "M -20 1240 L -20 1000 C 40 980 90 1000 140 1022 C 200 1046 260 1050 330 1060 C 420 1070 520 1056 600 1030 C 680 1004 740 1000 820 1010 L 820 1240 Z";
+    fill: #020a1c;
+  }
+}
+
+/* Paint order is the layering: rope and basket under the envelope, seams over the gores */
+#hero {
+  animation: travel 12s infinite;
+
+  > #body {
+    transform-origin: 402px 230px;
+    scale: 0.92;
+    animation: sway 12s ease-in-out infinite;
+
+    > #aura {
+      type: circle;
+      cx: 402px;
+      cy: 236px;
+      r: 300px;
+      mix-blend-mode: plus-lighter;
+      animation: aura-paint 12s ease-in-out infinite;
+    }
+
+    > #bubbles {
+      > #bubble {
+        repeat: 8;
+        type: circle;
+        cx: calc(mod(sibling-index() * 5, 8) * 22px + 324px);
+        cy: calc(mod(sibling-index() * 3, 8) * 16px + 300px);
+        r: calc(3px + mod(sibling-index() * 3, 4) * 1.6px);
+        fill: radial-gradient(rgba(255, 255, 255, 0) 52%, rgba(215, 248, 255, 0.9) 100%);
+        opacity: 0;
+        animation: bubbles 12s infinite;
+        animation-delay: calc(mod(sibling-index() * 3, 8) * 0.06s);
+      }
+    }
+
+    > #fringe {
+      transform: translate(402px, 298px);
+
+      > #reel {
+        animation: fringe 12s infinite;
+
+        /* Neighbours mirror so they wave in opposite phase; the middle ones lead */
+        > #tentacle {
+          repeat: 6;
+          type: path;
+          stroke-linecap: round;
+          transform: translate(calc(sibling-index() * 40px - 140px), 0px) scale(calc(1 - 2 * mod(sibling-index(), 2)), 1);
+          animation: tentacle 12s infinite, tentacle-paint 12s ease-in-out infinite;
+          animation-delay: calc((2.5 - abs(sibling-index() - 3.5)) * -0.08s);
+        }
+      }
+    }
+
+    > #arms {
+      type: path;
+      fill: linear-gradient(180deg, rgba(255, 170, 230, 0.4) 0%, rgba(160, 130, 255, 0.12) 100%);
+      stroke: rgba(255, 200, 240, 0.45);
+      stroke-width: 1.2;
+      animation: arms-shape 12s infinite, jelly-out 12s ease-in-out infinite;
+    }
+
+    > #basket {
+      type: path;
+      fill: linear-gradient(180deg, #c48a52 0%, #8a5a32 60%, #5c3820 100%);
+      animation: arms-shape 12s infinite, fabric-in 12s ease-in-out infinite;
+    }
+
+    > #weave {
+      type: path;
+      d: "M 382 414 C 394 411 410 411 422 414 M 386 424 C 396 426 408 426 418 424 M 387 433 C 397 435 407 435 417 433";
+      stroke: #3e2414;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+      animation: fabric-in 12s ease-in-out infinite;
+    }
+
+    /* The subumbrella, seen through the bell */
+    > #inner {
+      type: path;
+      d: "M 300 290 C 304 216 346 180 402 180 C 458 180 500 216 504 290 C 466 302 338 302 300 290 Z";
+      fill: rgba(140, 215, 255, 0.12);
+      stroke: rgba(200, 245, 255, 0.28);
+      stroke-width: 1.2;
+      animation: jelly-out 12s ease-in-out infinite;
+    }
+
+    > #bell {
+      type: path;
+      stroke-linejoin: round;
+      animation: bell-shape 12s infinite, bell-paint 12s ease-in-out infinite;
+    }
+
+    > #gores-red {
+      type: path;
+      fill: #d8463a;
+      animation: red-shape 12s infinite, fabric-in 12s ease-in-out infinite;
+    }
+
+    > #gores-teal {
+      type: path;
+      fill: #2c8790;
+      animation: teal-shape 12s infinite, fabric-in 12s ease-in-out infinite;
+    }
+
+    > #seams {
+      type: path;
+      stroke: rgba(255, 244, 228, 0.42);
+      stroke-width: 1.1;
+      animation: seams-shape 12s infinite;
+    }
+
+    > #shade {
+      type: path;
+      animation: bell-shape 12s infinite, shade-paint 12s ease-in-out infinite;
+    }
+
+    /* The burner lights the envelope from inside */
+    > #burn-glow {
+      type: circle;
+      cx: 402px;
+      cy: 318px;
+      r: 96px;
+      fill: radial-gradient(circle 96px at 402px 318px, rgba(255, 210, 120, 0.7) 0%, rgba(255, 150, 70, 0.25) 45%, rgba(255, 120, 60, 0) 100%);
+      mix-blend-mode: plus-lighter;
+      opacity: 0;
+      animation: burn-glow 12s ease-out infinite;
+    }
+
+    > #sheen {
+      type: path;
+      fill: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 100%);
+      animation: sheen-shape 12s ease-in-out infinite;
+    }
+
+    > #skirt {
+      type: path;
+      d: "M 366 352 C 390 360 414 360 438 352 L 426 378 C 410 382 394 382 378 378 Z";
+      fill: linear-gradient(90deg, #a33c2c 0%, #7a2a22 100%);
+      animation: fabric-in 12s ease-in-out infinite;
+    }
+
+    > #core {
+      translate: 402px 224px;
+      animation: core-sink 12s ease-in-out infinite;
+
+      > #core-glow {
+        type: circle;
+        r: 64px;
+        mix-blend-mode: plus-lighter;
+        animation: core-glow 12s ease-in-out infinite;
+      }
+
+      > #core-shape {
+        type: path;
+        opacity: 0.5;
+        animation: core-shape 12s ease-in-out infinite;
+      }
+
+      > #burner {
+        transform-origin: 0px 10px;
+        animation: burn 12s ease-out infinite;
+
+        > #tongue {
+          type: path;
+          d: "M 0 -16 C -3 -8 -6 -2 -5 3 C -4 7 -2 8 0 8 C 2 8 4 7 5 3 C 6 -2 3 -8 0 -16 Z";
+          fill: #fff4d0;
+          transform-origin: 0px 8px;
+          animation: flicker 0.4s ease-in-out infinite, fabric-in 12s ease-in-out infinite;
+        }
+      }
+    }
+  }
+}
+
+/* In front of the hero: the water's tint over whatever is submerged, the surface, spray */
+#front {
+  animation: sea-cam 12s infinite;
 
   > #veil {
     type: path;
-    d: "M 320 292 C 350 340 360 384 336 430 C 374 404 426 404 464 430 C 440 384 450 340 480 292 C 432 310 368 310 320 292 Z";
-    fill: linear-gradient(180deg, #67e8f9 0%, #a78bfa 100%);
-    opacity: 0.28;
-    animation: veil-morph 10s linear(0, -0.05 9%, -0.07 16%, 0.18 26%, 0.76 36%, 1.16 46%, 1.22 52%, 1.05 62%, 0.95 71%, 1.04 80%, 0.99 89%, 1.005 95%, 1) infinite;
+    fill: linear-gradient(from 0px 0px to 0px 600px, rgba(40, 130, 170, 0.3) 0%, rgba(8, 40, 80, 0.26) 100%);
+    animation: wave 1.5s ease-in-out infinite alternate;
   }
 
-  /* Negative time-offset leads, so the center reels in first and the outer ones trail */
-  > #tentacles {
-    type: group;
-
-    > #tentacle1 {
-      use: tentacle;
-      animation: tentacle-1 10s ease-in-out infinite, tentacle-paint 10s ease-in-out infinite;
-    }
-
-    > #tentacle2 {
-      use: tentacle;
-      time-offset: -0.06s;
-      animation: tentacle-2 10s ease-in-out infinite, tentacle-paint 10s ease-in-out infinite;
-    }
-
-    > #tentacle3 {
-      use: tentacle;
-      time-offset: -0.12s;
-      animation: tentacle-3 10s ease-in-out infinite, tentacle-paint 10s ease-in-out infinite;
-    }
-
-    > #tentacle4 {
-      use: tentacle;
-      time-offset: -0.06s;
-      animation: tentacle-4 10s ease-in-out infinite, tentacle-paint 10s ease-in-out infinite;
-    }
-
-    > #tentacle5 {
-      use: tentacle;
-      animation: tentacle-5 10s ease-in-out infinite, tentacle-paint 10s ease-in-out infinite;
-    }
-  }
-
-  > #burner {
-    type: group;
-    opacity: 0;
-    animation: burner-on 10s ease-in-out infinite;
-
-    > #burner-halo {
-      type: ellipse;
-      cx: 400px;
-      cy: 410px;
-      rx: 34px;
-      ry: 26px;
-      fill: #ff9d3c;
-      opacity: 0.35;
-      filter: blur(18px);
-    }
-
-    > #burner-flame {
-      type: path;
-      d: "M 400 398 C 408 405 411 413 406 419 C 403 423 397 423 394 419 C 389 413 392 405 400 398 Z";
-      fill: #ffd166;
-      filter: blur(2px);
-      transform-origin: 400px 422px;
-      animation: flame-flicker 0.42s ease-in-out infinite;
-    }
-
-    > #burner-core {
-      type: path;
-      d: "M 400 406 C 404 410 405 415 403 418 C 401 420 399 420 397 418 C 395 415 396 410 400 406 Z";
-      fill: #fff6d8;
-      transform-origin: 400px 419px;
-      animation: flame-flicker 0.31s ease-in-out infinite;
-    }
-  }
-
-  > #basket-rim {
+  > #surface-line {
     type: path;
-    d: "M 380 430 C 392 427 408 427 420 430";
-    fill: none;
-    stroke: #5a3519;
-    stroke-width: 3;
-    stroke-linecap: round;
-    opacity: 0;
-    animation: balloon-detail 10s ease-in-out infinite;
-  }
-
-  > #bell {
-    type: path;
-    d: "M 258 292 C 258 196 316 140 400 140 C 484 140 542 196 542 292 C 538 330 508 336 478 300 C 452 340 424 336 400 300 C 376 336 348 340 322 300 C 292 336 262 330 258 292 Z";
-    fill: linear-gradient(155deg, rgba(240, 252, 255, 0.9) 0%, rgba(112, 225, 255, 0.6) 46%, rgba(139, 92, 246, 0.55) 100%);
-    stroke: #dffbff;
-    stroke-width: 3;
-    animation: bell-morph 10s linear(0, -0.05 9%, -0.07 16%, 0.18 26%, 0.76 36%, 1.16 46%, 1.22 52%, 1.05 62%, 0.95 71%, 1.04 80%, 0.99 89%, 1.005 95%, 1) infinite, bell-tint 10s ease-in-out infinite;
-  }
-
-  > #gores-b {
-    type: path;
-    d: "M 400 88 C 431.2 100 425.4 330 404.3 372 L 404.3 372 C 425.4 330 431.2 100 400 88 Z M 400 88 C 368.8 100 374.6 330 395.7 372 L 395.7 372 C 374.6 330 368.8 100 400 88 Z";
-    fill: #e2445c;
-    opacity: 0;
-    animation: gores-b 10s ease-in-out infinite;
-  }
-
-  > #gores-c {
-    type: path;
-    d: "M 400 88 C 488.9 100 472.2 330 412.2 372 L 412.2 372 C 472.2 330 488.9 100 400 88 Z M 400 88 C 311.1 100 327.8 330 387.8 372 L 387.8 372 C 327.8 330 311.1 100 400 88 Z";
-    fill: #2b8a9a;
-    opacity: 0;
-    animation: gores-c 10s ease-in-out infinite;
-  }
-
-  /* Rim darkening so the envelope reads as round */
-  > #shade {
-    type: path;
-    d: "M 262 200 C 262 130 322 88 400 88 C 478 88 538 130 538 200 C 538 270 470 330 422 370 C 414 373 407 374 400 374 C 393 374 386 373 378 370 C 330 330 262 270 262 200 Z";
-    fill: radial-gradient(rgba(255, 255, 255, 0) 55%, rgba(60, 16, 48, 0.45) 100%);
-    opacity: 0;
-    animation: balloon-detail 10s ease-in-out infinite;
-  }
-
-  > #skirt {
-    type: path;
-    d: "M 380 369 L 420 369 L 414 390 L 386 390 Z";
-    fill: #8a2f4a;
-    opacity: 0;
-    animation: balloon-detail 10s ease-in-out infinite;
-  }
-
-  > #ribs {
-    type: path;
-    d: "M 321.5 176.9 C 284.3 194.2 264.7 235 266.6 286 M 333.5 168.7 C 301.9 188.8 285.3 235 286.9 286 M 355.6 157.3 C 334.4 181.2 323.3 235 324.4 286 M 384.4 149.1 C 377 175.8 373.1 235 373.5 286 M 415.6 149.1 C 423 175.8 426.9 235 426.5 286 M 444.4 157.3 C 465.6 181.2 476.7 235 475.6 286 M 466.5 168.7 C 498.1 188.8 514.7 235 513.1 286 M 478.5 176.9 C 515.7 194.2 535.3 235 533.4 286";
-    fill: none;
-    stroke: #ffffff;
+    stroke: rgba(225, 245, 255, 0.7);
     stroke-width: 2;
-    stroke-linecap: round;
-    opacity: 0.25;
-    animation: rib-morph 10s linear(0, -0.05 9%, -0.07 16%, 0.18 26%, 0.76 36%, 1.16 46%, 1.22 52%, 1.05 62%, 0.95 71%, 1.04 80%, 0.99 89%, 1.005 95%, 1) infinite;
+    mix-blend-mode: plus-lighter;
+    animation: wave-line 1.5s ease-in-out infinite alternate;
   }
 
-  > #bell-rim {
-    type: path;
-    d: "M 276 274 C 320 306 350 312 400 288 C 450 312 480 306 524 274";
-    fill: none;
-    stroke: #e8fbff;
-    stroke-width: 3;
-    stroke-linecap: round;
-    opacity: 0.45;
-    animation: jelly-only 10s ease-in-out infinite;
-  }
+  > #splashes {
+    /* One splash stamped twice: the breach and the plunge, shifted with time-offset */
+    > #splash {
+      repeat: 2;
+      translate: calc(sibling-index() * 40px + 364px) 0px;
+      time-offset: calc(sibling-index() * 5100 - 2000);
 
-  /* Glassy highlight that reads on both the jelly and the envelope */
-  > #sheen {
-    type: ellipse;
-    cx: 336px;
-    cy: 200px;
-    rx: 20px;
-    ry: 50px;
-    fill: #ffffff;
-    opacity: 0.2;
-    filter: blur(6px);
-    transform: rotate(22deg);
-    transform-origin: 336px 200px;
-  }
-
-  > #organs {
-    type: group;
-    transform-origin: 400px 243px;
-    animation: organs-sink 10s ease-in-out infinite;
-
-    > #organ-left {
-      use: organ;
-      cx: 368px;
-      cy: 236px;
-    }
-
-    > #organ-right {
-      use: organ;
-      cx: 432px;
-      cy: 236px;
-    }
-
-    > #organ-mid {
-      use: organ;
-      cx: 400px;
-      cy: 250px;
-      rx: 13px;
-      ry: 22px;
+      > #crown { type: path; fill: rgba(235, 250, 255, 0.7); opacity: 0; animation: crown 12s 1; }
+      > #ring {
+        repeat: 2;
+        type: ellipse;
+        rx: 20px;
+        ry: 3px;
+        stroke: rgba(235, 250, 255, 0.85);
+        stroke-width: 2;
+        opacity: 0;
+        animation: ripple 12s 1;
+        animation-delay: calc(sibling-index() * 0.25s - 0.25s);
+      }
+      > #fan {
+        > #drop {
+          repeat: 9;
+          rotate: calc(sibling-index() * 16deg - 80deg);
+          > #bead {
+            type: circle;
+            r: calc(2px + mod(sibling-index() * 3, 4) * 0.8px);
+            fill: #f2fbff;
+            opacity: 0;
+            animation: spray 12s 1;
+          }
+        }
+      }
     }
   }
 }
 
-/* Front edge of the surface, so the creature visibly breaks through it */
-#surface {
-  type: group;
-  animation: water-drop 10s ease-in-out infinite;
+/* Near: soft motes drifting past the lens underwater */
+#near {
+  animation: near-cam 12s infinite;
 
-  > #surface-line {
-    type: path;
-    d: "M -20 -60 C 60 -74 140 -46 220 -60 C 300 -74 380 -46 460 -60 C 540 -74 620 -46 700 -60 C 760 -70 800 -54 820 -60";
-    fill: none;
-    stroke: rgba(200, 240, 255, 0.8);
-    stroke-width: 3;
-    animation: surface-line-wave 1.8s ease-in-out infinite alternate;
+  > #mote {
+    repeat: 9;
+    type: circle;
+    cx: calc(mod(sibling-index() * 5, 9) * 95px + 20px);
+    cy: calc(mod(sibling-index() * 4, 9) * 150px + 80px);
+    r: calc(5px + mod(sibling-index() * 2, 3) * 4px);
+    fill: radial-gradient(rgba(200, 240, 255, 0.5) 0%, rgba(200, 240, 255, 0) 70%);
+    animation: plankton 4s linear infinite;
+    animation-delay: calc(sibling-index() * -0.45s);
   }
+}
+
+#vignette {
+  type: rect;
+  width: 800px;
+  height: 600px;
+  fill: radial-gradient(circle 560px at 400px 300px, rgba(4, 8, 24, 0) 55%, rgba(4, 8, 24, 0.5) 100%);
 }
 ` },
   { key: "07-mask.css", label: "Mask", source: `/* Author: AI Generated */
