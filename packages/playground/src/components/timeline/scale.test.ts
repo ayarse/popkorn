@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  fitZoom,
   fmtTick,
   parseTimeMs,
   pxPerMs,
   snapMs,
   tickStep,
   ticks,
+  ZOOM_MAX,
+  ZOOM_MIN,
 } from "./scale";
 
 describe("timeline scale", () => {
@@ -48,4 +51,11 @@ describe("timeline scale", () => {
     expect(parseTimeMs("-1s", "s")).toBeNull();
     expect(parseTimeMs("abc", "s")).toBeNull();
   });
+});
+
+test("fit zoom fills the width and clamps to the slider range", () => {
+  expect(fitZoom(2000, 400)).toBe(2);
+  expect(fitZoom(100, 10_000)).toBe(ZOOM_MAX);
+  expect(fitZoom(1_000_000, 100)).toBe(ZOOM_MIN);
+  expect(fitZoom(0, 400)).toBeNull();
 });

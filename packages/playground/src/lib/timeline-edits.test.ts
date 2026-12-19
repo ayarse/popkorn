@@ -7,6 +7,7 @@ import {
   declarationsAt,
   deleteKeyframe,
   findAnimationFor,
+  freePct,
   isAnimatableProperty,
   keyableProperties,
   keyframesUsers,
@@ -129,12 +130,20 @@ test("moveKeyframe: splits a multi-selector block, rewriting only the match", ()
   expect(out).toContain("0%, 60% { opacity: 1; }");
 });
 
-test("moveKeyframe: rejects a collision with another block", () => {
+test("moveKeyframe: a drop on another stop lands beside it, on the side it came from", () => {
   const src =
     "@keyframes k { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }";
-  const r = moveKeyframe(src, "k", 0.5, 1.0);
-  expect(r.ok).toBe(false);
-  if (!r.ok) expect(r.error).toContain("100%");
+  expect(ok(moveKeyframe(src, "k", 0.5, 1.0))).toContain(
+    "99.99% { opacity: 1; }",
+  );
+  expect(ok(moveKeyframe(src, "k", 0.5, 0))).toContain("0.01% { opacity: 1; }");
+});
+
+test("freePct: steps past a run of taken stops toward the origin", () => {
+  expect(freePct(50, 20, [50, 49, 48], 0)).toBe(47);
+  expect(freePct(50, 80, [50, 51], 0)).toBe(52);
+  expect(freePct(40, 20, [50], 0)).toBe(40);
+  expect(freePct(50, 49, [50], 0)).toBe(49);
 });
 
 test("moveKeyframe: rounds to at most 2 decimals", () => {

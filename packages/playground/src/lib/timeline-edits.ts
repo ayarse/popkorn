@@ -388,8 +388,8 @@ export function setAnimationTimingFunction(
 /**
  * Move one keyframe block of `@keyframes name` from `oldOffset` (0..1) to
  * `newOffset` by rewriting its `%` selector. When the block lists several
- * selectors, only the matching one is rewritten. Rejected when `newOffset`
- * would collide with a different block's selector.
+ * selectors, only the matching one is rewritten. A `newOffset` on another
+ * stop lands on the nearest free percent on the side the stop came from.
  */
 export function moveKeyframe(
   source: string,
@@ -411,6 +411,24 @@ export function moveKeyframe(
   return r;
 }
 
+/** `pct` when free, else the nearest free step of `decimals` precision toward `fromPct`. */
+export function freePct(
+  pct: number,
+  fromPct: number,
+  taken: number[],
+  decimals: number,
+): number {
+  const hit = (p: number) => taken.some((t) => Math.abs(t - p) < 0.001);
+  if (!hit(pct)) return pct;
+  const step = 10 ** -decimals;
+  const dir = fromPct < pct ? -1 : 1;
+  const k = 10 ** decimals;
+  let p = Math.round(pct * k) / k;
+  // Terminates at `fromPct` at the latest: the moved stop's own slot is never taken.
+  while (hit(p) && p >= 0 && p <= 100) p = Math.round((p + dir * step) * k) / k;
+  return Math.max(0, Math.min(100, p));
+}
+
 function moveStop(
   source: string,
   name: string,
@@ -424,7 +442,6 @@ function moveStop(
   if (!kf) return fail(`@keyframes '${name}' not found`);
 
   const oldPct = round2(oldOffset * 100);
-  const newPct = round2(newOffset * 100);
   const approx = (a: number, b: number): boolean => Math.abs(a - b) < 0.001;
 
   let target: { block: KeyframeRule["blocks"][number]; index: number } | null =
@@ -438,13 +455,13 @@ function moveStop(
   }
   if (!target) return fail(`no keyframe at ${oldPct}% in @keyframes '${name}'`);
 
-  // Collision: any other selector (in any block) already sits at newPct.
+  // Every other selector (in any block) is occupied; a drop on one lands beside it.
+  const taken: number[] = [];
   for (const b of kf.blocks)
-    for (let i = 0; i < b.selectors.length; i++) {
-      if (b === target.block && i === target.index) continue;
-      if (approx(b.selectors[i], newPct))
-        return fail(`a keyframe already sits at ${newPct}%`);
-    }
+    b.selectors.forEach((s, i) => {
+      if (b !== target.block || i !== target.index) taken.push(s);
+    });
+  const newPct = freePct(round2(newOffset * 100), oldPct, taken, 2);
 
   // Rewrite the matching selector token inside the block's selector-list text.
   const { block, index } = target;

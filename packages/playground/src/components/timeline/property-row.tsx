@@ -19,11 +19,15 @@ import { cn } from "@/lib/utils";
 import {
   animAnchor,
   easingLabel,
+  isHold,
   isNonLinear,
   type Keyframe,
   type KfRef,
+  keyHitSpan,
   LABEL_W,
+  SNAP_PX,
   sameKf,
+  snapShift,
   type TimelineCtx,
 } from "./geometry";
 import { KeyframeEditor } from "./keyframe-popover";
@@ -49,6 +53,7 @@ export const PropertyRow = memo(function PropertyRow({
   const { entry } = animAnchor(anim, ctx.machineStates);
   const base = entry + anim.delay;
   const kfMs = (offset: number) => base + offset * anim.duration;
+  const xs = prop.keyframes.map((k) => kfMs(k.offset) * ctx.ppm);
 
   const seekAdjacent = (dir: -1 | 1) => {
     const cur = ctx.clock.get();
@@ -156,22 +161,31 @@ export const PropertyRow = memo(function PropertyRow({
             </span>
           );
         })}
-        {prop.keyframes.map((k, ki) => (
-          <KfDiamond
-            // biome-ignore lint/suspicious/noArrayIndexKey: stable within a snapshot
-            key={ki}
-            layer={layer}
-            anim={anim}
-            property={prop.property}
-            kf={k}
-            base={base}
-            ctx={ctx}
-          />
-        ))}
+        {prop.keyframes.map((k, ki) => {
+          const hit = keyHitSpan(xs, ki);
+          return (
+            <KfDiamond
+              // biome-ignore lint/suspicious/noArrayIndexKey: stable within a snapshot
+              key={ki}
+              layer={layer}
+              anim={anim}
+              property={prop.property}
+              kf={k}
+              hold={isHold(k.easing ?? anim.timingFunction)}
+              hitLeft={hit.left}
+              hitRight={hit.right}
+              base={base}
+              ctx={ctx}
+            />
+          );
+        })}
       </div>
     </div>
   );
 });
+
+// The diamond's 14px bounds with the right point squared off.
+const HOLD_POINTS = "0.5,7 7,0.5 13.5,0.5 13.5,13.5 7,13.5";
 
 /** Keyframe diamond: drag to re-key; click selects (and seeks), opening its editor. */
 const KfDiamond = memo(function KfDiamond({
@@ -179,6 +193,9 @@ const KfDiamond = memo(function KfDiamond({
   anim,
   property,
   kf,
+  hold,
+  hitLeft,
+  hitRight,
   base,
   ctx,
 }: {
@@ -186,11 +203,18 @@ const KfDiamond = memo(function KfDiamond({
   anim: TimelineAnimation;
   property: string;
   kf: Keyframe;
+  /** The outgoing easing holds (step-end): drawn squared-off on the right. */
+  hold: boolean;
+  /** Hit extents (px) left and right of the key. */
+  hitLeft: number;
+  hitRight: number;
   base: number;
   ctx: TimelineCtx;
 }) {
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const startX = useRef(0);
+  const startScroll = useRef(0);
+  const targets = useRef<number[]>([]);
   // Keyboard-opened editors take focus; pointer-opened ones leave it on the diamond for Delete.
   const viaKeyboard = useRef(false);
   const btn = useRef<HTMLButtonElement>(null);
@@ -209,17 +233,39 @@ const KfDiamond = memo(function KfDiamond({
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
     startX.current = e.clientX;
+    startScroll.current = ctx.edge.scrollX();
+    // Stops of this @keyframes are excluded: a drop on one finds the nearest free percent.
+    // Only targets the key can reach inside its animation's span.
+    targets.current = [
+      ctx.clock.get(),
+      base,
+      base + anim.duration,
+      ...ctx.snapKeys.filter((k) => k.anim.name !== anim.name).map((k) => k.ms),
+    ].filter((t) => t >= base && t <= base + anim.duration);
     setDragOffset(kf.offset);
+  };
+  const apply = (clientX: number, noSnap: boolean) => {
+    const dx =
+      clientX - startX.current + ctx.edge.scrollX() - startScroll.current;
+    const raw = base + kf.offset * anim.duration + dx / ctx.ppm;
+    const hit = noSnap
+      ? null
+      : snapShift([raw], targets.current, SNAP_PX / ctx.ppm);
+    ctx.showGuide(hit?.at ?? null);
+    const t = hit?.at ?? raw;
+    setDragOffset(Math.max(0, Math.min(1, (t - base) / anim.duration)));
   };
   const move = (e: React.PointerEvent) => {
     if (dragOffset === null || anim.duration <= 0) return;
     e.stopPropagation();
-    const dOff = (e.clientX - startX.current) / ctx.ppm / anim.duration;
-    setDragOffset(Math.max(0, Math.min(1, kf.offset + dOff)));
+    const { clientX, altKey } = e;
+    apply(clientX, altKey);
+    ctx.edge.track(clientX, () => apply(clientX, altKey));
   };
   const end = (e: React.PointerEvent) => {
     if (dragOffset === null) return;
     e.stopPropagation();
+    ctx.showGuide(null);
     const moved = Math.abs(dragOffset - kf.offset) > 0.0005;
     const next = dragOffset;
     setDragOffset(null);
@@ -244,7 +290,10 @@ const KfDiamond = memo(function KfDiamond({
           onPointerDown={begin}
           onPointerMove={move}
           onPointerUp={end}
-          onLostPointerCapture={() => setDragOffset(null)}
+          onLostPointerCapture={() => {
+            ctx.showGuide(null);
+            setDragOffset(null);
+          }}
           // Pointer clicks select on pointer-up; detail 0 is Enter/Space.
           onClick={(e) => {
             if (e.detail === 0) select(true);
@@ -255,12 +304,49 @@ const KfDiamond = memo(function KfDiamond({
               ctx.deleteKf(anim.name, property, kf.offset);
             }
           }}
-          className={cn(
-            "absolute top-1/2 z-10 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px] border border-primary bg-primary/70 hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            selected && "bg-white ring-2 ring-primary",
+          className="group absolute inset-y-0 z-10 focus-visible:outline-none"
+          style={{
+            left: ms * ctx.ppm - hitLeft,
+            width: hitLeft + hitRight,
+            cursor: "ew-resize",
+          }}
+        >
+          {hold ? (
+            <svg
+              viewBox="-2 -2 18 18"
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 size-[18px] -translate-x-1/2 -translate-y-1/2 overflow-visible"
+              style={{ left: hitLeft }}
+            >
+              {/* Ring: a wide stroke under the shape, like the diamond's ring-2. */}
+              <polygon
+                points={HOLD_POINTS}
+                strokeWidth={5}
+                strokeLinejoin="round"
+                className={cn(
+                  "fill-none stroke-transparent group-focus-visible:stroke-ring",
+                  selected && "stroke-primary",
+                )}
+              />
+              <polygon
+                points={HOLD_POINTS}
+                strokeWidth={1}
+                className={cn(
+                  "fill-primary/70 stroke-primary group-hover:fill-primary",
+                  selected && "fill-white",
+                )}
+              />
+            </svg>
+          ) : (
+            <span
+              className={cn(
+                "pointer-events-none absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px] border border-primary bg-primary/70 group-hover:bg-primary group-focus-visible:ring-2 group-focus-visible:ring-ring",
+                selected && "bg-white ring-2 ring-primary",
+              )}
+              style={{ left: hitLeft }}
+            />
           )}
-          style={{ left: ms * ctx.ppm, cursor: "ew-resize" }}
-        />
+        </button>
       </PopoverAnchor>
       <PopoverContent
         side="top"

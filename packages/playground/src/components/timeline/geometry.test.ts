@@ -1,12 +1,50 @@
 import { describe, expect, test } from "bun:test";
 import {
   animSpan,
+  edgeScrollStep,
+  isHold,
+  keyHitSpan,
   type LayerNode,
   layerRows,
   MIN_DURATION,
   normalizeTimelineTime,
+  snapShift,
   trimStart,
 } from "./geometry";
+
+describe("timeline drag helpers", () => {
+  test("snap picks the nearest target within tolerance, measured from the raw point", () => {
+    expect(snapShift([100], [90, 104, 200], 8)).toEqual({ shift: 4, at: 104 });
+    expect(snapShift([100], [109], 8)).toBeNull();
+    // A pill move snaps whichever edge is closer.
+    expect(snapShift([100, 300], [97, 301], 8)).toEqual({ shift: 1, at: 301 });
+  });
+
+  test("key hit spans split at the midpoint with close neighbours", () => {
+    const xs = [0, 6, 40];
+    expect(keyHitSpan(xs, 0)).toEqual({ left: 7, right: 3 });
+    expect(keyHitSpan(xs, 1)).toEqual({ left: 3, right: 7 });
+    expect(keyHitSpan(xs, 2)).toEqual({ left: 7, right: 7 });
+  });
+
+  test("edge scroll is zero inside and grows past either edge", () => {
+    expect(edgeScrollStep(50, 0, 100)).toBe(0);
+    expect(edgeScrollStep(103, 0, 100)).toBe(1);
+    expect(edgeScrollStep(160, 0, 100)).toBe(20);
+    expect(edgeScrollStep(-1000, 0, 100)).toBe(-30);
+  });
+
+  test("hold covers step-end and steps(1, end) only", () => {
+    expect(isHold("step-end")).toBe(true);
+    expect(isHold({ type: "steps", count: 1, position: "jump-end" })).toBe(
+      true,
+    );
+    expect(isHold({ type: "steps", count: 3, position: "jump-end" })).toBe(
+      false,
+    );
+    expect(isHold("step-start")).toBe(false);
+  });
+});
 
 describe("timeline geometry", () => {
   test("left-cap trim keeps the end fixed at the minimum duration", () => {

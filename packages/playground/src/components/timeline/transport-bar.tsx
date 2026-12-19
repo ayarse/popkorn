@@ -36,6 +36,8 @@ export function TransportBar({
   editErr,
   zoom,
   onZoom,
+  fitted,
+  onToggleFit,
   onUndo,
   onRedo,
   canUndo,
@@ -58,6 +60,9 @@ export function TransportBar({
   editErr: string | null;
   zoom: number;
   onZoom: (zoom: number) => void;
+  /** The zoom follows the scene length and panel width. */
+  fitted: boolean;
+  onToggleFit: () => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -199,6 +204,28 @@ export function TransportBar({
           onValueChange={([z]) => onZoom(z)}
           className="w-24"
         />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={fitted}
+              disabled={disabled}
+              onClick={onToggleFit}
+              className={cn(
+                "h-7 px-2 text-xs text-muted-foreground hover:text-foreground",
+                fitted && "bg-secondary text-foreground",
+              )}
+            >
+              Fit
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {fitted
+              ? "Back to the previous zoom"
+              : "Fit the scene to the width"}
+          </TooltipContent>
+        </Tooltip>
       </div>
     </div>
   );

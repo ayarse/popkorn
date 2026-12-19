@@ -10,6 +10,7 @@ import {
 } from "react";
 import { countBySelector } from "@/components/edit/scene-keys";
 import {
+  animAnchor,
   type KfRef,
   LABEL_W,
   LANE_PAD,
@@ -17,12 +18,14 @@ import {
   type LayerNode,
   type LayerRow,
   layerRows,
+  type SnapKey,
   type TimelineCtx,
 } from "@/components/timeline/geometry";
 import { LayerBlock } from "@/components/timeline/layer-block";
 import { PlayheadLine } from "@/components/timeline/playhead";
 import { Ruler } from "@/components/timeline/ruler";
 import { TransportBar } from "@/components/timeline/transport-bar";
+import { useEdgeScroll } from "@/components/timeline/use-edge-scroll";
 import { usePlayerTimeline } from "@/components/timeline/use-player-timeline";
 import { useTimelineZoom } from "@/components/timeline/use-timeline-zoom";
 import { describeRule } from "@/lib/source-edits";
@@ -112,9 +115,19 @@ export function TimelinePanel({
     editing ? WORKING_LENGTH_MS : 0,
     editing && !authored,
   );
-  const { zoom, setZoom, ppm, viewportW, scrollRef, scrollEl } =
-    useTimelineZoom();
+  const {
+    zoom,
+    setZoom,
+    fitted,
+    toggleFit,
+    ppm,
+    viewportW,
+    scrollRef,
+    scrollEl,
+  } = useTimelineZoom(tl.displayEnd);
+  const edge = useEdgeScroll(scrollEl);
   const laneRef = useRef<HTMLDivElement>(null); // x-origin of the lanes
+  const guideRef = useRef<HTMLDivElement>(null);
   // Latest source, read inside edit commits (which may fire after a re-render).
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -155,9 +168,21 @@ export function TimelinePanel({
   const onLaneMove: LaneHandler = useCallback(
     (e) => {
       if (disabled || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-      scrub(e.clientX);
+      const x = e.clientX;
+      scrub(x);
+      edge.track(x, () => scrub(x));
     },
-    [disabled, scrub],
+    [disabled, scrub, edge],
+  );
+  const showGuide = useCallback(
+    (ms: number | null) => {
+      const el = guideRef.current;
+      if (!el) return;
+      el.style.display = ms === null ? "none" : "";
+      if (ms !== null)
+        el.style.transform = `translateX(${LABEL_W + ms * ppm}px)`;
+    },
+    [ppm],
   );
 
   // A different scene starts at its own length.
@@ -213,6 +238,22 @@ export function TimelinePanel({
   // Tracks refresh after every rebuild, so this follows each committed edit.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read the source per track snapshot
   const users = useMemo(() => keyframesUsage(sourceRef.current), [tl.tracks]);
+
+  const snapKeys = useMemo(() => {
+    const out: SnapKey[] = [];
+    for (const t of tl.tracks) {
+      if (!tl.openLayers.has(t.nodeName)) continue;
+      for (const a of t.animations) {
+        if (!tl.openAnims.has(`${t.nodeName}/${a.ruleSelector}/${a.name}`))
+          continue;
+        const base = animAnchor(a, tl.machineStates).entry + a.delay;
+        for (const p of a.properties)
+          for (const k of p.keyframes)
+            out.push({ anim: a, ms: base + k.offset * a.duration });
+      }
+    }
+    return out;
+  }, [tl.tracks, tl.openLayers, tl.openAnims, tl.machineStates]);
 
   const rows = useMemo<LayerRow[]>(
     () => (editing && sceneRoot ? layerRows(sceneRoot, tl.tracks) : tl.tracks),
@@ -283,6 +324,9 @@ export function TimelinePanel({
       report,
       onLaneDown,
       onLaneMove,
+      snapKeys,
+      showGuide,
+      edge,
       keys: editing
         ? {
             time: () => clock.get(),
@@ -326,6 +370,9 @@ export function TimelinePanel({
       users,
       onLaneDown,
       onLaneMove,
+      snapKeys,
+      showGuide,
+      edge,
       editing,
       sceneRoot,
       clock,
@@ -353,6 +400,8 @@ export function TimelinePanel({
         editErr={editErr}
         zoom={zoom}
         onZoom={setZoom}
+        fitted={fitted}
+        onToggleFit={toggleFit}
         onUndo={onUndo}
         onRedo={onRedo}
         canUndo={canUndo}
@@ -386,6 +435,11 @@ export function TimelinePanel({
               />
               <div className="relative overflow-hidden">
                 <PlayheadLine clock={tl.clock} ppm={ppm} />
+                <div
+                  ref={guideRef}
+                  style={{ display: "none" }}
+                  className="pointer-events-none absolute top-0 bottom-0 left-0 z-10 w-px bg-foreground/50"
+                />
                 {rows.map((track, i) => (
                   <LayerBlock
                     // biome-ignore lint/suspicious/noArrayIndexKey: scene order stable within a snapshot

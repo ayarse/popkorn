@@ -17,6 +17,57 @@ export const LABEL_W = 168;
 export const LANE_PAD = 48;
 /** Shortest duration (ms) a trim can leave. */
 export const MIN_DURATION = 10;
+/** Screen distance (px) within which a drag snaps to a target. */
+export const SNAP_PX = 8;
+/** Half the minimum keyframe hit width (px). */
+export const KEY_HIT_HALF = 7;
+
+/** The shift (ms) landing the nearest of `points` on a target within `tol` ms, or null. */
+export function snapShift(
+  points: number[],
+  targets: number[],
+  tol: number,
+): { shift: number; at: number } | null {
+  let best: { shift: number; at: number } | null = null;
+  for (const p of points)
+    for (const t of targets)
+      if (
+        Math.abs(t - p) <= tol &&
+        (!best || Math.abs(t - p) < Math.abs(best.shift))
+      )
+        best = { shift: t - p, at: t };
+  return best;
+}
+
+/** Hit extents (px) left/right of key `i` among ascending `xs`: up to `half`, split at the midpoint with a neighbour. */
+export function keyHitSpan(
+  xs: number[],
+  i: number,
+  half = KEY_HIT_HALF,
+): { left: number; right: number } {
+  const x = xs[i];
+  return {
+    left: i > 0 ? Math.min(half, (x - xs[i - 1]) / 2) : half,
+    right: i < xs.length - 1 ? Math.min(half, (xs[i + 1] - x) / 2) : half,
+  };
+}
+
+/** Auto-scroll speed (px/frame) for a pointer at `x` against the `[left, right]` edges; 0 inside. */
+export function edgeScrollStep(x: number, left: number, right: number): number {
+  const past = x < left ? x - left : x > right ? x - right : 0;
+  return Math.sign(past) * Math.min(30, Math.ceil(Math.abs(past) / 3));
+}
+
+/** A timing function that holds the departing value (step-end, steps(1, end)). */
+export function isHold(tf: TimingFunction): boolean {
+  return (
+    tf === "step-end" ||
+    (typeof tf === "object" &&
+      tf.type === "steps" &&
+      tf.count === 1 &&
+      tf.position === "jump-end")
+  );
+}
 
 export type Keyframe = TimelineAnimationProperty["keyframes"][number];
 export type MachineState = {
@@ -63,6 +114,19 @@ export interface KeyCtx {
   ) => void;
 }
 
+/** A shown keyframe's timeline time and the animation it belongs to. */
+export interface SnapKey {
+  anim: TimelineAnimation;
+  ms: number;
+}
+
+/** Drag auto-scroll: `track` on each move re-runs `apply` per frame while the pointer is past a lane edge. */
+export interface EdgeScroll {
+  track: (clientX: number, apply: () => void) => void;
+  /** Current horizontal scroll (px), so drags offset by what the view moved. */
+  scrollX: () => number;
+}
+
 /** Shared view context threaded to the (memoized) row components. */
 export interface TimelineCtx {
   ppm: number;
@@ -99,6 +163,11 @@ export interface TimelineCtx {
   report: (msg: string) => void;
   onLaneDown: LaneHandler;
   onLaneMove: LaneHandler;
+  /** Key times (ms) of the expanded property rows, for drag snapping. */
+  snapKeys: SnapKey[];
+  /** Show the snap guide at a time (ms), or hide it with null. */
+  showGuide: (ms: number | null) => void;
+  edge: EdgeScroll;
   /** Present in edit mode only. */
   keys?: KeyCtx;
 }
@@ -143,10 +212,11 @@ export function trimStart(
   delay: number,
   duration: number,
   dMs: number,
+  round: (ms: number) => number = snapMs,
 ): { delay: number; duration: number } {
   const end = delay + duration;
   const next = Math.min(
-    snapMs(delay + Math.min(dMs, duration - MIN_DURATION)),
+    round(delay + Math.min(dMs, duration - MIN_DURATION)),
     end - MIN_DURATION,
   );
   return { delay: next, duration: end - next };

@@ -68,6 +68,12 @@ export function fmtTick(ms: number, step: number): string {
   return `${ms / 1000}s`;
 }
 
+/** Zoom that fits `endMs` into `widthPx`, clamped to the slider range; null without a length or width. */
+export function fitZoom(endMs: number, widthPx: number): number | null {
+  if (endMs <= 0 || widthPx <= 0) return null;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, widthPx / (endMs * PX_PER_MS)));
+}
+
 /** Snap a millisecond value to the nearest `grid` ms (default 10ms). */
 export function snapMs(ms: number, grid = 10): number {
   return Math.round(ms / grid) * grid;

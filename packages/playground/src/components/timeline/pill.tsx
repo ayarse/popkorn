@@ -5,6 +5,8 @@ import {
   animAnchor,
   animSpan,
   MIN_DURATION,
+  SNAP_PX,
+  snapShift,
   stateBadge,
   type TimelineCtx,
   trimStart,
@@ -14,6 +16,8 @@ import { fmtSeconds, snapMs } from "./scale";
 type PillDrag = {
   mode: "move" | "left" | "right";
   startX: number;
+  startScroll: number;
+  targets: number[];
   delay: number;
   duration: number;
 };
@@ -52,28 +56,54 @@ export const Pill = memo(function Pill({
     setDrag({
       mode,
       startX: e.clientX,
+      startScroll: ctx.edge.scrollX(),
+      targets: [
+        ctx.clock.get(),
+        ...ctx.snapKeys.filter((k) => k.anim !== anim).map((k) => k.ms),
+      ],
       delay: anim.delay,
       duration: anim.duration,
     });
   };
+  const apply = (d: PillDrag, clientX: number, noSnap: boolean) => {
+    const dMs =
+      (clientX - d.startX + ctx.edge.scrollX() - d.startScroll) / ctx.ppm;
+    const start = entry + anim.delay + dMs;
+    const n = Number.isFinite(anim.iterationCount) ? anim.iterationCount : 1;
+    // Edges the drag moves: both for a move, the cap's own edge for a trim.
+    const points =
+      d.mode === "move"
+        ? [start, start + anim.duration * n]
+        : d.mode === "left"
+          ? [start]
+          : [entry + anim.delay + anim.duration + dMs];
+    const hit = noSnap ? null : snapShift(points, d.targets, SNAP_PX / ctx.ppm);
+    ctx.showGuide(hit?.at ?? null);
+    // A snapped edge lands exactly; otherwise the 10ms grid applies.
+    const round = hit ? (ms: number) => ms : snapMs;
+    const dSnap = dMs + (hit?.shift ?? 0);
+    if (d.mode === "move") {
+      setDrag({ ...d, delay: round(anim.delay + dSnap) });
+    } else if (d.mode === "right") {
+      setDrag({
+        ...d,
+        duration: Math.max(MIN_DURATION, round(anim.duration + dSnap)),
+      });
+    } else {
+      setDrag({ ...d, ...trimStart(anim.delay, anim.duration, dSnap, round) });
+    }
+  };
   const move = (e: React.PointerEvent) => {
     if (!drag) return;
     e.stopPropagation();
-    const dMs = (e.clientX - drag.startX) / ctx.ppm;
-    if (drag.mode === "move") {
-      setDrag({ ...drag, delay: snapMs(anim.delay + dMs) });
-    } else if (drag.mode === "right") {
-      setDrag({
-        ...drag,
-        duration: Math.max(MIN_DURATION, snapMs(anim.duration + dMs)),
-      });
-    } else {
-      setDrag({ ...drag, ...trimStart(anim.delay, anim.duration, dMs) });
-    }
+    const { clientX, altKey } = e;
+    apply(drag, clientX, altKey);
+    ctx.edge.track(clientX, () => apply(drag, clientX, altKey));
   };
   const end = (e: React.PointerEvent) => {
     if (!drag) return;
     e.stopPropagation();
+    ctx.showGuide(null);
     const changes: { delay?: number; duration?: number } = {};
     if (drag.delay !== anim.delay) changes.delay = drag.delay;
     if (drag.duration !== anim.duration) changes.duration = drag.duration;
@@ -104,7 +134,10 @@ export const Pill = memo(function Pill({
       onPointerDown={begin("move")}
       onPointerMove={move}
       onPointerUp={end}
-      onLostPointerCapture={() => setDrag(null)}
+      onLostPointerCapture={() => {
+        ctx.showGuide(null);
+        setDrag(null);
+      }}
     >
       {clampedNeg && (
         <span className="absolute inset-y-0 left-0 w-2 [background:repeating-linear-gradient(45deg,transparent,transparent_2px,rgba(255,255,255,0.35)_2px,rgba(255,255,255,0.35)_4px)]" />
