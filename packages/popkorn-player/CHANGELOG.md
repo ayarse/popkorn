@@ -1,5 +1,28 @@
 # @popkorn/player
 
+## 0.2.9
+
+### Patch Changes
+
+- 45c42db: `rad`, `grad` and `turn` angles now resolve to degrees in transforms, `offset-rotate`, `hue-rotate()`, `hsl()` hues and gradient angles, in static values, `@keyframes` and `var()` bindings. The player exports `getPropHandler`, and the parser exports `toCanonical`.
+- 68aae44: `cubic-bezier()` easing falls back to bisection where the solver did not converge, and the Lottie importer floors layer in and out points to the millisecond.
+- 45c42db: `<popkorn-player>` caps its canvas backing store at 8192 px per side and 16 MP in area, lowering the effective pixel ratio when a CSS-scaled ancestor would otherwise push it past browser canvas limits.
+- 68aae44: A fading group reuses its cached raster while only its opacity changes, and the slower blend modes composite in a scratch canvas.
+- 68aae44: A Lottie parity pass: `:root { duration }` sets the scene length, a group with opacity composites as one image, masks take a list of layers folded by `mask-composite`, and the Lottie importer is corrected to match.
+- 68aae44: `offset-rotate: auto` follows the curve tangent along a motion path.
+- f64142d: `<popkorn-player>` adds `getNodeQuad()`, `pointToNodeParent()`, `getNodeKey()` and `hitTestAt()` for editor selection and dragging, addressed by id or by a unique node key, and an `interactive` attribute that suspends pointer-driven scene behaviour. Pointer mapping now holds under a CSS scale or translate on an ancestor.
+- 1166541: `<popkorn-player>` adds `pointToNodeLocal()`, a client point in a node's own local space, for editors that reshape a node's geometry.
+- c74dd30: `<popkorn-player>` `hitTestAt()` takes an optional `{ tolerance }` in client px that also picks strokes and thin lines, and the new `setPreviewTransform()` and `clearPreviewTransforms()` show an editor drag on the real artwork without rewriting the scene source.
+- 00251cd: `<popkorn-player>` adds `resize()`, which re-measures the element and resizes the canvas backing store, so a host that zooms it with a CSS transform can re-render it sharply once the zoom settles.
+- bf80b4e: `interactive="false"` now holds the scene still: `input()` sources read their rest values instead of tracking the pointer and scroll, and every `@machine` returns to its `initial` state and stays there until interactivity is back.
+  
+  While non-interactive, `setPreviewState(machine, state)` and `setPreviewPointerState(ref, kind)` let an editor preview a machine state or a node's `:hover`/`:active` styles, and `getMachines()` lists every machine's states and initial state.
+- 339c96b: Scene text no longer picks up the host page's font-feature, font-variation, kerning, spacing and smoothing CSS, so it renders the same while a group fades as when it is still, and the same on every page.
+- e84b1b8: `<popkorn-player>` gains a `controls-end` slot, keeps its built-in controls in step with `pause()`, `resume()` and `seek()`, and adds `selector` to the `popkorn:click` detail.
+- Updated dependencies [45c42db]
+- Updated dependencies [68aae44]
+  - @popkorn/parser@0.2.9
+
 ## 0.2.8
 
 ### Patch Changes
