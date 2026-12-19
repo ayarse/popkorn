@@ -155,7 +155,7 @@ const editorFor = (type: string | undefined): Editing["kind"] | null =>
 /** Client ↔ scene affines, probed through the root ("@" maps into scene space). */
 function sceneMap(
   p: PopkornPlayer | null,
-  area: HTMLElement | null,
+  area: Element | null,
 ): { toScene: Affine; toClient: Affine } | null {
   if (!p || !area) return null;
   const r = area.getBoundingClientRect();
@@ -393,6 +393,7 @@ export function EditLayer({
   const svgRef = useRef<SVGSVGElement>(null);
   const selPoly = useRef<SVGPolygonElement>(null);
   const hoverPoly = useRef<SVGPolygonElement>(null);
+  const stagePoly = useRef<SVGPolygonElement>(null);
   const outlinePath = useRef<SVGPathElement>(null);
   const marqueePoly = useRef<SVGPolygonElement>(null);
   const ghostPoly = useRef<SVGPolygonElement>(null);
@@ -417,6 +418,15 @@ export function EditLayer({
   const type = node?.shapeData.type ?? "group";
   const base = selection?.selector.replace(/:state\(.*$/, "") ?? "";
   const keyed = autoKey && selected.length === 1;
+  // The stage in scene units; the player's default when :root sets no size.
+  const stage = useMemo(() => {
+    try {
+      const c = parse(source).canvas;
+      return { w: c?.width ?? 400, h: c?.height ?? 300 };
+    } catch {
+      return null;
+    }
+  }, [source]);
   const movability = useMemo(
     () =>
       onEdit && base ? describeMovability(source, base, type, keyed) : null,
@@ -479,6 +489,7 @@ export function EditLayer({
     sceneRoot,
     movability,
     keyed,
+    stage,
     onEdit,
     drag: null as Drag | null,
     create: null as {
@@ -531,6 +542,7 @@ export function EditLayer({
     sceneRoot,
     movability,
     keyed,
+    stage,
     onEdit,
     selection,
     selected,
@@ -851,6 +863,20 @@ export function EditLayer({
     const od = outlines.map((q) => `M${fmt(q)}Z`).join("");
     if (op && op.getAttribute("d") !== od) op.setAttribute("d", od);
     set(hoverPoly.current, fmt(hovQ));
+    const sm = l.stage && sceneMap(p, svg);
+    set(
+      stagePoly.current,
+      fmt(
+        sm &&
+          l.stage &&
+          [
+            { x: 0, y: 0 },
+            { x: l.stage.w, y: 0 },
+            { x: l.stage.w, y: l.stage.h },
+            { x: 0, y: l.stage.h },
+          ].map((c) => apply(sm.toClient, c)),
+      ),
+    );
     set(ghostPoly.current, fmt(ghost));
     const gp = guidePath.current;
     if (gp && gp.getAttribute("d") !== guides) gp.setAttribute("d", guides);
@@ -2194,6 +2220,11 @@ export function EditLayer({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-10 size-full overflow-visible"
       >
+        <polygon
+          ref={stagePoly}
+          className="fill-none stroke-foreground/25"
+          strokeWidth={1}
+        />
         <polygon
           ref={hoverPoly}
           className="fill-none stroke-sky-400/70"
