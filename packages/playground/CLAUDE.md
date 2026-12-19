@@ -139,7 +139,14 @@ agent *can't* infer from the code.
   replay only one rule's change). Each selection entry carries a node
   `key` (`"@0.2"` child-index path, from the player's `hitTestAt`) because ids
   aren't unique (repeat copies, symbols); resolve through the key, fall back
-  to the id. The player gets `interactive="false"` in Edit mode so `:hover`,
+  to the id. A node's selector is its label (`#ray-2`, `#koi-1.tail`); edits
+  go to `ruleSelectorFor` of it (the repeat rule, or the part inside its
+  `@define`). The picked state (`view` in `app.tsx`, an `EditView`) decides
+  the block edits go to via `viewSelector` (`#a:hover`, `#a:state(m.s)`;
+  `setDeclarations` adds a missing block and drops an emptied one) and drives
+  the player's preview hooks; `Selection.symbol` means the inspector edits
+  `@<name>`, the `@define` itself, while the canvas keeps the instance. The
+  player gets `interactive="false"` in Edit mode so `:hover`,
   machine input and cursors don't fight selection. One gesture = one
   `coalesceKey` (`nextGesture()` in `values.ts`) = one undo entry; mint a new
   key per drag/scrub, never reuse one. The inspector's dropdown keywords

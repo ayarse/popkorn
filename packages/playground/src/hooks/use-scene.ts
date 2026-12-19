@@ -368,6 +368,7 @@ export function useScene() {
     importResult,
     importedFrom,
     currentExample,
+    sceneKey,
     community,
     exportTarget,
     setExportTarget,

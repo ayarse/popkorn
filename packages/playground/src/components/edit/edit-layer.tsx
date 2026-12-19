@@ -62,7 +62,7 @@ import {
 import { PathEditor } from "@/components/edit/path-editor";
 import {
   ancestorKeys,
-  countBySelector,
+  countNodes,
   nodeAtKey,
   ruleSelector,
   type Selection,
@@ -103,12 +103,14 @@ import {
   duplicateRule,
   type Frame,
   type Handling,
+  type Movability,
   moveElement,
   moveElements,
   type Pt,
   resizeElement,
   rotateElement,
   rotationPivot,
+  ruleResolver,
   type SourceEditResult,
   uniqueId,
 } from "@/lib/source-edits";
@@ -341,6 +343,17 @@ const writable = (h: Handling | undefined) =>
     h.how === "wrapper" ||
     (h.how === "wrap" && !h.refusal));
 
+/** Refuses every gesture while a non-default state is picked. */
+// NOTE: writing gestures into the state block is possible, but its transform would then block Default's moves.
+function locked(m: Movability | null, state: string | null): Movability | null {
+  if (!m || !state) return m;
+  const h = {
+    how: "disabled",
+    reason: `State is ${state}; set it to Default to move it, or edit this state's values in the inspector`,
+  } as const;
+  return { move: h, scale: h, rotate: h };
+}
+
 /** Inside a convex quad (either winding). */
 function inQuad(q: Pt[], p: Pt): boolean {
   let sign = 0;
@@ -368,6 +381,7 @@ export function EditLayer({
   sceneRoot,
   onEdit,
   autoKey = false,
+  lockedState = null,
 }: {
   player: PopkornPlayer | null;
   /** The canvas area: receives pointer input, holds the overlay. */
@@ -386,6 +400,8 @@ export function EditLayer({
   onEdit?: OnEdit;
   /** Edits of a single selection become keyframes at the playhead. */
   autoKey?: boolean;
+  /** The picked non-default state: moves, resizes and rotates are refused while it shows. */
+  lockedState?: string | null;
 }) {
   const [tool, setTool] = useState<Tool>("select");
   const [dragging, setDragging] = useState<DragKind | null>(null);
@@ -417,8 +433,12 @@ export function EditLayer({
       ? (nodeAtKey(sceneRoot, selKey) as SceneNode | null)
       : null;
   const type = node?.shapeData.type ?? "group";
-  const base = selection?.selector.replace(/:state\(.*$/, "") ?? "";
-  const keyed = autoKey && selected.length === 1;
+  // A repeat copy or symbol part writes the rule that draws it.
+  const resolve = useMemo(() => ruleResolver(source), [source]);
+  const label = selection?.selector.replace(/:state\(.*$/, "") ?? "";
+  const base = resolve(label);
+  // NOTE: auto-key keys a node's own rule only (app.tsx passes the label), so a repeat copy or symbol part edits statically.
+  const keyed = autoKey && selected.length === 1 && base === label;
   // The stage in scene units; the player's default when :root sets no size.
   const stage = useMemo(() => {
     try {
@@ -430,8 +450,10 @@ export function EditLayer({
   }, [source]);
   const movability = useMemo(
     () =>
-      onEdit && base ? describeMovability(source, base, type, keyed) : null,
-    [onEdit, source, base, type, keyed],
+      onEdit && base
+        ? locked(describeMovability(source, base, type, keyed), lockedState)
+        : null,
+    [onEdit, source, base, type, keyed, lockedState],
   );
   const multi = selected.length > 1;
   const selKeys = selected
@@ -452,9 +474,9 @@ export function EditLayer({
       const n = nodeAtKey(sceneRoot, k) as SceneNode | null;
       const s = selected.find((x) => (x.key ?? player?.getNodeKey(x.id)) === k);
       if (!n || !s) return [];
-      const b = s.selector.replace(/:state\(.*$/, "");
+      const b = resolve(s.selector.replace(/:state\(.*$/, ""));
       const t = n.shapeData.type ?? "group";
-      const mv = describeMovability(source, b, t);
+      const mv = locked(describeMovability(source, b, t), lockedState);
       return mv ? [{ base: b, type: t, key: k, move: mv.move }] : [];
     });
   }, [
@@ -468,13 +490,27 @@ export function EditLayer({
     selSig,
     multiSig,
     source,
+    lockedState,
   ]);
-  const sharedCount = useMemo(() => {
-    if (!sceneRoot || !base) return 0;
-    const count = countBySelector(sceneRoot, base);
+  // The drag notice's wording, and whether the outline takes the symbol colour.
+  const shared = useMemo(() => {
+    if (!sceneRoot || !base) return { notice: null, symbol: false };
+    const count = countNodes(
+      sceneRoot,
+      (n) => resolve(ruleSelector(n)) === base,
+    );
     const info = describeRule(source, base);
-    return count > 1 || info?.isSymbol || info?.hasRepeat ? count : 0;
-  }, [sceneRoot, source, base]);
+    const s = count === 1 ? "" : "s";
+    return {
+      notice: info?.hasRepeat
+        ? `Editing ${count} ${count === 1 ? "copy" : "copies"} of ${base}`
+        : count > 1 || info?.isSymbol
+          ? `Editing ${base}, used by ${count} element${s}`
+          : null,
+      symbol: !!info?.isSymbol,
+    };
+  }, [sceneRoot, source, base, resolve]);
+  const symbolTint = shared.symbol || !!selection?.symbol;
 
   // Latest values for the native listeners and the frame loop.
   const live = useRef({
@@ -2262,7 +2298,7 @@ export function EditLayer({
       : null;
   const notice = multi
     ? null
-    : noticeFor(base, movability?.move, dragging, sharedCount);
+    : noticeFor(base, movability?.move, dragging, shared.notice);
 
   // Handle cursors are written per frame; a change in what's allowed forces the next layout.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-lay out when the gates change
@@ -2300,7 +2336,11 @@ export function EditLayer({
         />
         <polygon
           ref={selPoly}
-          className="fill-sky-400/5 stroke-sky-400"
+          className={
+            symbolTint && !multi
+              ? "fill-violet-400/5 stroke-violet-400"
+              : "fill-sky-400/5 stroke-sky-400"
+          }
           strokeWidth={1.5}
         />
         <polygon
@@ -2458,10 +2498,9 @@ function noticeFor(
   base: string,
   move: Handling | undefined,
   dragging: DragKind | null,
-  sharedCount: number,
+  sharedNotice: string | null,
 ): string | null {
-  if (dragging && sharedCount > 0)
-    return `Editing ${base}, used by ${sharedCount} element${sharedCount === 1 ? "" : "s"}`;
+  if (dragging && sharedNotice) return sharedNotice;
   if (!move || dragging) return null;
   if (move.how === "wrap" && move.refusal)
     return `Can't move ${base}: ${move.reason}, and it can't be wrapped: ${move.refusal}`;

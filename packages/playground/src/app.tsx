@@ -1,11 +1,12 @@
 import type { PopkornPlayer, SceneNode } from "@popkorn/player";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import AgentPanel from "@/components/agent/agent-panel";
 import { AppHeader } from "@/components/app-header";
 import { InspectorPanel } from "@/components/edit/inspector-panel";
 import { type PanelTab, PanelTabs } from "@/components/edit/panel-tabs";
 import {
+  findKey,
   reconcileSelection,
   type Selection,
   selectionAt,
@@ -25,6 +26,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useLottieCompat } from "@/hooks/use-lottie-compat";
 import { useScene } from "@/hooks/use-scene";
 import { useWebMcp } from "@/hooks/use-webmcp";
+import { type EditView, viewLabel } from "@/lib/source-edits";
 import { autoKeyEdit } from "@/lib/timeline-edits";
 import { maybeStartTour } from "@/lib/tour";
 import { cn } from "@/lib/utils";
@@ -34,6 +36,8 @@ const MODE_KEY = "popkorn:mode";
 const AUTO_KEY_KEY = "popkorn:auto-key";
 
 export type Mode = "prompt" | "edit";
+
+const DEFAULT_VIEW: EditView = { kind: "default" };
 
 function App({
   intro = false,
@@ -71,11 +75,14 @@ function App({
   // The mobile drawer; on desktop the panel is always shown.
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [player, setPlayer] = useState<PopkornPlayer | null>(null);
+  // The picked state (Edit mode only): where inspector edits go and what the canvas shows.
+  const [view, setView] = useState<EditView>(DEFAULT_VIEW);
 
-  // Clear selection when loading a different scene.
+  // Clear selection and the picked state when loading a different scene.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on scene swap
   useEffect(() => {
     setSelection(null);
+    setView(DEFAULT_VIEW);
   }, [scene.currentExample, scene.community?.id, scene.importResult]);
 
   // A rebuild keeps the selected node if it still exists.
@@ -111,6 +118,52 @@ function App({
     } catch {}
   };
   const timelineRef = useRef<TimelineControl | null>(null);
+
+  // sceneRoot marks a rebuild, after which the machines are fresh.
+  const machines = useMemo(
+    () => (player && sceneRoot ? player.getMachines() : []),
+    [player, sceneRoot],
+  );
+  const selId = selected.length === 1 ? (selection?.id ?? null) : null;
+  const selKey =
+    selId === null
+      ? null
+      : (selection?.key ??
+        (sceneRoot && findKey(sceneRoot, (n) => n.id === selId)));
+  const lastSelId = useRef(selId);
+  // Hover/Pressed belong to one element: another selection (or none) goes back to Default; a machine state needs its machine.
+  useEffect(() => {
+    const changed = lastSelId.current !== selId;
+    lastSelId.current = selId;
+    setView((v) => {
+      if (!editing) return DEFAULT_VIEW;
+      if (v.kind === "machine")
+        return machines.some(
+          (m) => m.machine === v.machine && m.states.includes(v.state),
+        )
+          ? v
+          : DEFAULT_VIEW;
+      if (v.kind === "default") return v;
+      if (changed || !selKey) return DEFAULT_VIEW;
+      return v.key === selKey ? v : { ...v, key: selKey };
+    });
+  }, [editing, machines, selId, selKey]);
+  // The player clears its previews when it turns interactive again, so they only apply in Edit mode.
+  useEffect(() => {
+    if (!player || !editing) return;
+    for (const m of machines)
+      player.setPreviewState(
+        m.machine,
+        view.kind === "machine" && view.machine === m.machine
+          ? view.state
+          : null,
+      );
+    const pointer = view.kind === "hover" || view.kind === "active";
+    player.setPreviewPointerState(
+      pointer ? view.key : null,
+      pointer ? view.kind : null,
+    );
+  }, [player, editing, machines, view]);
   // Playhead time the inspector reads keyed values at; follows the clock once it rests.
   const [keyTime, setKeyTime] = useState(0);
   useEffect(() => {
@@ -136,8 +189,12 @@ function App({
   // Canvas and inspector writes; with auto-key on, the selected rule's changed values become keyframes at the playhead.
   // NOTE: only the selected rule is re-keyed; a drag that writes a wrapper group stays a static edit.
   // NOTE: a multi-selection edit stays static; keying it means running autoKeyEdit per changed rule.
+  // NOTE: an edit in a picked state or on a @define stays static; keying it needs autoKeyEdit to key state blocks.
   const editSource = (next: string, coalesceKey?: string) => {
-    const sel = selected.length > 1 ? undefined : selection?.selector;
+    const sel =
+      selected.length > 1 || view.kind !== "default" || selection?.symbol
+        ? undefined
+        : selection?.selector;
     const r =
       editing && autoKey && sel
         ? autoKeyEdit(scene.source, next, sel, {
@@ -319,6 +376,7 @@ function App({
               onSelectMany={setSelected}
               onEdit={editSource}
               autoKey={editing && autoKey}
+              lockedState={view.kind === "default" ? null : viewLabel(view)}
               exportTarget={scene.exportTarget}
               onExportTargetChange={scene.setExportTarget}
               lottieCompat={lottieCompat}
@@ -361,6 +419,9 @@ function App({
               selected={selected}
               onSelect={setSelection}
               onSelectMany={setSelected}
+              view={view}
+              onView={setView}
+              machines={machines}
             />
           )}
         </div>
@@ -371,6 +432,7 @@ function App({
             player={player}
             sceneRoot={sceneRoot}
             source={scene.source}
+            sceneKey={scene.sceneKey}
             onEditSource={scene.replaceSource}
             selectedKey={selection?.key ?? null}
             selectedKeys={selected.map((s) => s.key)}

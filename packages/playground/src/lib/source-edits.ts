@@ -63,10 +63,18 @@ export function ruleSelText(rule: Rule): string {
 export interface ParsedSelector {
   base: string;
   state?: { machine: string | null; name: string };
+  pseudo?: "hover" | "active";
 }
 
+/** `#a`, `#a:state(m.s)`, `#a:hover` / `#a:active`; a base of `@name` is that `@define` block itself. */
 export function parseSelectorArg(selector: string): ParsedSelector {
   const norm = selector.trim();
+  const p = /^(.*?)\s*:(hover|active)$/.exec(norm);
+  if (p)
+    return {
+      base: p[1].replace(/\s+/g, ""),
+      pseudo: p[2] as "hover" | "active",
+    };
   const idx = norm.indexOf(":state(");
   if (idx === -1) return { base: norm.replace(/\s+/g, "") };
   const base = norm.slice(0, idx).replace(/\s+/g, "");
@@ -77,6 +85,21 @@ export function parseSelectorArg(selector: string): ParsedSelector {
       ? { machine: null, name: inner }
       : { machine: inner.slice(0, dot), name: inner.slice(dot + 1) };
   return { base, state };
+}
+
+/** What the inspector edits: the base rule, its `:hover`/`:active` block, or one machine state's block. */
+export type EditView =
+  | { kind: "default" }
+  | { kind: "hover" | "active"; key: string }
+  | { kind: "machine"; machine: string; state: string };
+
+/** The selector that edits `base` in `view`; a machine state is always written machine-qualified. */
+export function viewSelector(base: string, view: EditView): string {
+  if (view.kind === "hover" || view.kind === "active")
+    return `${base}:${view.kind}`;
+  if (view.kind === "machine")
+    return `${base}:state(${view.machine}.${view.state})`;
+  return base;
 }
 
 /** Depth-first search for the rule whose canonical selector equals `base`. */
@@ -100,11 +123,20 @@ interface ResolvedBlock {
   inDefinition: boolean;
 }
 
-/** The rule and optional `:state()` block named by `selector`; `fallback` is searched after `rules`. */
+/** The state picker's name for a view. */
+export function viewLabel(view: EditView): string {
+  if (view.kind === "hover") return "Hover";
+  if (view.kind === "active") return "Pressed";
+  if (view.kind === "machine") return `${view.machine}: ${view.state}`;
+  return "Default";
+}
+
+/** The rule and optional state block named by `selector`; `fallback` is searched after `rules`, `defs` holds `@define` roots. */
 function resolveBlock(
   rules: Rule[],
   selector: string,
   fallback: Rule[] = [],
+  defs: Rule[] = [],
 ): ResolvedBlock | { error: string } {
   const parsed = parseSelectorArg(selector);
   const base = parsed.base === ":root" ? "root" : parsed.base;
@@ -113,6 +145,9 @@ function resolveBlock(
   if (base === "root") {
     // The last `:root` block wins, as in the parser's variable extraction.
     for (const r of rules) if (r.selector.type === "root") rule = r;
+  } else if (base.startsWith("@")) {
+    rule = defs.find((d) => d.selector.name === base.slice(1)) ?? null;
+    inDefinition = true;
   } else {
     rule = findRule(rules, base);
     if (!rule) {
@@ -121,26 +156,37 @@ function resolveBlock(
     }
   }
   if (!rule) return { error: `no rule matches selector '${parsed.base}'` };
-  if (!parsed.state)
+  if (!parsed.state && !parsed.pseudo)
     return {
       rule,
       state: null,
       declarations: rule.declarations,
       inDefinition,
     };
-  const sr = rule.states.find(
-    (st) =>
-      st.state === "state" &&
-      st.machineState &&
-      st.machineState.name === parsed.state!.name &&
-      (parsed.state!.machine === null ||
-        st.machineState.machine === parsed.state!.machine),
+  const want = parsed.state;
+  // An unqualified `:state(name)` block matches a qualified query, as the player resolves it.
+  const sr = rule.states.find((st) =>
+    parsed.pseudo
+      ? st.state === parsed.pseudo
+      : st.state === "state" &&
+        st.machineState &&
+        st.machineState.name === want!.name &&
+        (want!.machine === null ||
+          st.machineState.machine === null ||
+          st.machineState.machine === want!.machine),
   );
   if (!sr)
     return {
-      error: `no :state(${parsed.state.machine ? `${parsed.state.machine}.` : ""}${parsed.state.name}) block on '${parsed.base}'`,
+      error: `no ${blockSuffix(parsed)} block on '${parsed.base}'`,
     };
   return { rule, state: sr, declarations: sr.declarations, inDefinition };
+}
+
+/** `:hover`, `:active` or `:state(m.s)` as written after `&`. */
+function blockSuffix(p: ParsedSelector): string {
+  if (p.pseudo) return `:${p.pseudo}`;
+  const st = p.state!;
+  return `:state(${st.machine ? `${st.machine}.` : ""}${st.name})`;
 }
 
 /** The declaration list of the rule/`:state()` block named by `selector`. */
@@ -213,7 +259,9 @@ const ROOT_SEL = { type: "root", name: "root" } as const;
  */
 function locate(
   source: string,
-): { rules: Rule[]; defRules: Rule[]; keyframes: KeyframeRule[] } | string {
+):
+  | { rules: Rule[]; defRules: Rule[]; defs: Rule[]; keyframes: KeyframeRule[] }
+  | string {
   const rootAt = new Set<number>();
   // NOTE: a `:root {` inside a comment or string is masked too; harmless unless it parses as a rule.
   const masked = source.replace(/:root(?=\s*\{)/g, (_m, off: number) => {
@@ -233,7 +281,37 @@ function locate(
     ...d.children,
     ...d.states.flatMap((s) => s.children),
   ]);
-  return { rules, defRules, keyframes: sheet.keyframes };
+  return {
+    rules,
+    defRules,
+    defs: defineRoots(source, sheet),
+    keyframes: sheet.keyframes,
+  };
+}
+
+/** Each `@define` body as a rule named after the symbol, with spans found in the text (the AST keeps none). */
+function defineRoots(source: string, sheet: StyleSheet): Rule[] {
+  if (!sheet.definitions.length) return [];
+  const code = codeOnly(source);
+  return sheet.definitions.flatMap((d): Rule[] => {
+    const m = new RegExp(
+      `@define\\s+${escapeRe(d.name)}(?![\\w-])\\s*\\{`,
+    ).exec(code);
+    const open = m ? m.index + m[0].length - 1 : -1;
+    const close = open === -1 ? -1 : matchBrace(source, open);
+    if (!m || close === -1) return [];
+    return [
+      {
+        type: "rule",
+        selector: { type: "id", name: d.name },
+        declarations: d.declarations,
+        children: d.children,
+        states: d.states,
+        span: { start: m.index, end: close + 1 },
+        preludeSpan: { start: m.index, end: open },
+      },
+    ];
+  });
 }
 
 // Write-in aliases the parser maps 1:1 onto one canonical property.
@@ -307,21 +385,24 @@ function matchBrace(source: string, open: number): number {
   return -1;
 }
 
-/** Offset of the `{` opening the block (rule body, or its `:state()` block). */
+/** Offset of the `{` opening the block (rule body, or one of its state blocks). */
 function blockOpen(source: string, b: ResolvedBlock): number {
   const { rule, state } = b;
   if (!state) return source.indexOf("{", rule.preludeSpan.end);
-  const ms = state.machineState!;
+  const ms = state.machineState;
   const re = new RegExp(
-    `:state\\(\\s*${ms.machine ? `${escapeRe(ms.machine)}\\s*\\.\\s*` : ""}${escapeRe(ms.name)}\\s*\\)\\s*\\{`,
+    ms
+      ? `:state\\(\\s*${ms.machine ? `${escapeRe(ms.machine)}\\s*\\.\\s*` : ""}${escapeRe(ms.name)}\\s*\\)\\s*\\{`
+      : `:${state.state}\\s*\\{`,
     "g",
   );
   const nested = [
     ...rule.children,
     ...rule.states.flatMap((s) => s.children),
   ].map((r) => r.span);
+  const code = codeOnly(source);
   re.lastIndex = rule.preludeSpan.end;
-  for (let m = re.exec(source); m; m = re.exec(source)) {
+  for (let m = re.exec(code); m; m = re.exec(code)) {
     if (m.index >= rule.span.end) break;
     if (!nested.some((s) => m!.index >= s.start && m!.index < s.end))
       return m.index + m[0].length - 1;
@@ -392,7 +473,7 @@ function editOne(
   if (value === "") return { error: "empty value; pass null to remove" };
   const loc = locate(source);
   if (typeof loc === "string") return { error: loc };
-  const b = resolveBlock(loc.rules, selector, loc.defRules);
+  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
   if ("error" in b) return b;
   const decls = b.declarations.filter((d) => d.span.end > 0);
   const covering = decls.filter((d) => covers(source, d, prop));
@@ -427,7 +508,7 @@ function editOne(
   const after = locate(edited);
   if (typeof after === "string")
     return { error: `edit produced unparseable source: ${after}` };
-  const b2 = resolveBlock(after.rules, selector, after.defRules);
+  const b2 = resolveBlock(after.rules, selector, after.defRules, after.defs);
   if ("error" in b2)
     return { error: "edit changed the rule structure; not applied" };
   const win = lastOf(
@@ -462,13 +543,79 @@ export function setDeclarations(
 ): SourceEditResult {
   const cur = parseCurrent(source);
   if (typeof cur === "string") return fail(cur);
-  let out = source;
+  const values = Object.values(entries);
+  const parsed = parseSelectorArg(selector);
+  // Resetting a value in a state block that doesn't exist yet changes nothing.
+  if (
+    (parsed.state || parsed.pseudo) &&
+    values.every((v) => v === null) &&
+    !blockExists(source, selector)
+  )
+    return { ok: true, source };
+  const opened = values.some((v) => v !== null)
+    ? openBlock(source, selector)
+    : source;
+  if (typeof opened !== "string") return fail(opened.error);
+  let out = opened;
   for (const [prop, value] of Object.entries(entries)) {
     const r = editOne(out, selector, prop, value);
     if ("error" in r) return fail(r.error);
     out = r.source;
   }
-  return commitValidated(out, cur.errs);
+  return commitValidated(closeEmptyBlock(out, selector), cur.errs);
+}
+
+function blockExists(source: string, selector: string): boolean {
+  const loc = locate(source);
+  return (
+    typeof loc !== "string" &&
+    !("error" in resolveBlock(loc.rules, selector, loc.defRules, loc.defs))
+  );
+}
+
+/** Add an empty state block (`&:hover`, `&:state(m.s)`) to its rule when `selector` names one that is missing. */
+function openBlock(
+  source: string,
+  selector: string,
+): string | { error: string } {
+  const parsed = parseSelectorArg(selector);
+  if ((!parsed.state && !parsed.pseudo) || blockExists(source, selector))
+    return source;
+  const loc = locate(source);
+  if (typeof loc === "string") return { error: loc };
+  const r = resolveBlock(loc.rules, parsed.base, loc.defRules, loc.defs);
+  if ("error" in r) return r;
+  if (r.rule.selector.type === "root")
+    return { error: "the stage has no state blocks" };
+  const close = r.rule.span.end - 1;
+  if (source[close] !== "}") return { error: "could not locate the rule body" };
+  const indent = indentAt(source, r.rule.span.start);
+  const inner = `${indent}  `;
+  const head = `&${blockSuffix(parsed)} {`;
+  const ls = lineStartOf(source, close);
+  if (source.slice(ls, close).trim() === "")
+    return applySplices(source, [
+      { start: ls, end: ls, text: `${inner}${head}\n${inner}}\n` },
+    ]);
+  let s = close;
+  while (source[s - 1] === " " || source[s - 1] === "\t") s--;
+  return applySplices(source, [
+    { start: s, end: close, text: `\n${inner}${head}\n${inner}}\n${indent}` },
+  ]);
+}
+
+/** Remove the state block `selector` names once it holds nothing. */
+function closeEmptyBlock(source: string, selector: string): string {
+  const loc = locate(source);
+  if (typeof loc === "string") return source;
+  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
+  if ("error" in b || !b.state) return source;
+  if (b.state.declarations.length || b.state.children.length) return source;
+  const open = blockOpen(source, b);
+  const close = open === -1 ? -1 : matchBrace(source, open);
+  const amp = open === -1 ? -1 : source.lastIndexOf("&", open);
+  if (close === -1 || amp < b.rule.preludeSpan.end) return source;
+  return applySplices(source, [cut(source, amp, close + 1)]);
 }
 
 /** Raw value text of each declaration on that rule/state block, in source order; null when no rule matches. */
@@ -478,7 +625,7 @@ export function getDeclarations(
 ): { property: string; value: string }[] | null {
   const loc = locate(source);
   if (typeof loc === "string") return null;
-  const b = resolveBlock(loc.rules, selector, loc.defRules);
+  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
   if ("error" in b) return null;
   // 1:1 aliases report their canonical name; multi-property shorthands their written one.
   return sourceDecls(b.declarations).map((d) => ({
@@ -499,7 +646,7 @@ export function describeRule(
 } | null {
   const loc = locate(source);
   if (typeof loc === "string") return null;
-  const b = resolveBlock(loc.rules, selector, loc.defRules);
+  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
   if ("error" in b) return null;
   const has = (p: string) => b.rule.declarations.some((d) => d.property === p);
   const customProps = new Set<string>();
@@ -513,6 +660,145 @@ export function describeRule(
     customProps: [...customProps],
   };
 }
+
+// --- symbols, repeats and per-copy values ------------------------------------
+
+/** Every rule in a tree, state-block children included. */
+function* walkRules(rules: Rule[]): Generator<Rule> {
+  for (const r of rules) {
+    yield r;
+    yield* walkRules(r.children);
+    for (const st of r.states) yield* walkRules(st.children);
+  }
+}
+
+/**
+ * The source rule that draws a node's selector: itself, a `repeat` copy (`#ray-2` → `#ray`, nested
+ * suffixes stripped), or a symbol part (`#koi-1.tail` → `#tail` inside its `@define`).
+ */
+// NOTE: a part name used by two @define blocks resolves to the first; an instance-qualified lookup would fix it.
+export function ruleSelectorFor(source: string, selector: string): string {
+  return ruleResolver(source)(selector);
+}
+
+/** `ruleSelectorFor` over one source, parsed once and cached per selector (a scene walk asks once per node). */
+export function ruleResolver(source: string): (selector: string) => string {
+  const loc = locate(source);
+  const cache = new Map<string, string>();
+  const resolve = (selector: string): string => {
+    if (!selector.startsWith("#") || typeof loc === "string") return selector;
+    const name = selector.slice(1);
+    const dot = name.lastIndexOf(".");
+    // A dotted id is always a namespaced part, so only @define bodies hold its rule.
+    const pools = dot === -1 ? [loc.rules, loc.defRules] : [loc.defRules];
+    for (let n = name.slice(dot + 1); ; ) {
+      if (pools.some((rules) => findRule(rules, `#${n}`)))
+        // NOTE: a part sharing its id with a top-level rule stays unresolved, since `#id` would edit that rule; a @define-scoped selector would fix it.
+        return dot !== -1 && findRule(loc.rules, `#${n}`) ? selector : `#${n}`;
+      const m = /^(.+)-\d+$/.exec(n);
+      if (!m) return selector;
+      n = m[1];
+    }
+  };
+  return (sel) => {
+    const hit = cache.get(sel);
+    if (hit !== undefined) return hit;
+    const r = resolve(sel);
+    cache.set(sel, r);
+    return r;
+  };
+}
+
+/** Selectors of every rule (definition parts included) that instances the symbol `name`, through other symbols too. */
+export function symbolUsers(
+  source: string,
+  name: string,
+  seen = new Set<string>(),
+): string[] {
+  const loc = locate(source);
+  if (typeof loc === "string" || seen.has(name)) return [];
+  seen.add(name);
+  const uses = (r: Rule) =>
+    sourceDecls(r.declarations).some(
+      (d) => d.property === "use" && valueText(source, d).trim() === name,
+    );
+  return [
+    ...[...walkRules([...loc.rules, ...loc.defRules])]
+      .filter(uses)
+      .map(ruleSelText),
+    ...loc.defs
+      .filter(uses)
+      .flatMap((d) => symbolUsers(source, d.selector.name, seen)),
+  ];
+}
+
+/** The declarations an instance of `name` inherits: its `use:` chain first, then the symbol's own. */
+export function symbolDeclarations(
+  source: string,
+  name: string,
+  seen = new Set<string>(),
+): { property: string; value: string }[] {
+  const own = seen.has(name) ? null : getDeclarations(source, `@${name}`);
+  if (!own) return [];
+  seen.add(name);
+  const use = own
+    .filter((d) => d.property === "use")
+    .pop()
+    ?.value.trim();
+  return [
+    ...(use ? symbolDeclarations(source, use, seen) : []),
+    ...own.filter((d) => d.property !== "use"),
+  ];
+}
+
+/** Whether a declaration of `prop` overrides one of `below` (shorthands cover their longhands both ways). */
+function overrides(prop: string, below: Set<string>): boolean {
+  if (below.has(prop)) return true;
+  for (const sh of ["animation", "transition"]) {
+    if (prop.startsWith(`${sh}-`) && below.has(sh)) return true;
+    if (prop === sh && [...below].some((p) => p.startsWith(`${sh}-`)))
+      return true;
+  }
+  return false;
+}
+
+/** Properties of `own` that override a declaration of `below` (`use` and `repeat` never do). */
+export function overriddenProps(
+  own: { property: string }[],
+  below: { property: string }[],
+): Set<string> {
+  const under = new Set(below.map((d) => d.property));
+  return new Set(
+    own
+      .map((d) => d.property)
+      .filter((p) => p !== "use" && p !== "repeat" && overrides(p, under)),
+  );
+}
+
+/** Remove every use-site declaration that overrides the symbol's, keeping `use:` and the instance's own additions. */
+export function resetOverrides(
+  source: string,
+  selector: string,
+): SourceEditResult {
+  const own = getDeclarations(source, selector);
+  if (!own) return fail(`no rule matches selector '${selector}'`);
+  const use = own
+    .filter((d) => d.property === "use")
+    .pop()
+    ?.value.trim();
+  if (!use) return fail(`${selector} is not a symbol instance`);
+  const props = overriddenProps(own, symbolDeclarations(source, use));
+  if (!props.size) return { ok: true, source };
+  return setDeclarations(
+    source,
+    selector,
+    Object.fromEntries([...props].map((p) => [p, null])),
+  );
+}
+
+/** A value each `repeat` copy computes for itself (`sibling-index()`, `sibling-count()`, `random()`). */
+export const isPerCopy = (value: string | undefined): boolean =>
+  !!value && /\b(?:sibling-index|sibling-count|random)\(/.test(value);
 
 // --- direct manipulation -----------------------------------------------------
 
@@ -1026,7 +1312,9 @@ export function describeMovability(
   const plainProp = (p: string): string | null => {
     const v = a.last(p);
     if (v === undefined || plainNumber(v)?.unit.match(/^(px)?$/)) return null;
-    return `${p} is ${v}, not a plain number`;
+    return isPerCopy(v)
+      ? `its ${p} varies by copy (${v}); edit the formula in the inspector`
+      : `${p} is ${v}, not a plain number`;
   };
 
   const inPlace = keyed && keyedTransform(a);

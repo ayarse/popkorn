@@ -23,6 +23,7 @@ import {
   type Commit,
   type FieldModel,
   NumberField,
+  OverrideReset,
   TextField,
   useFrameCommit,
 } from "@/components/edit/fields";
@@ -170,6 +171,9 @@ export function PaintRow({
             </span>
           )}
         </span>
+      ) : null}
+      {grad ? (
+        <OverrideReset model={model} />
       ) : (
         <TextField
           model={model}

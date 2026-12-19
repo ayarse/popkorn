@@ -7,11 +7,18 @@ import {
   getDeclarations,
   groupRule,
   groupRules,
+  isPerCopy,
+  overriddenProps,
   renameRule,
   reorderRule,
+  resetOverrides,
+  ruleSelectorFor,
   setDeclaration,
   setDeclarations,
+  symbolDeclarations,
+  symbolUsers,
   uniqueId,
+  viewSelector,
 } from "./source-edits";
 
 // Helper: assert ok and return the new source.
@@ -1136,4 +1143,111 @@ test("auto-key: geometry resizes at two times key x/width from the live box, sta
   expect(a).toContain(
     "#p { type: rect; x: 10px; y: 10px; width: 20px; height: 10px;",
   );
+});
+
+// --- states, symbols and repeats ---------------------------------------------
+
+const SCENE = `@machine m { initial: a; state a { to: b on click(#g); } state b {} }
+@define dot {
+  type: circle;
+  r: 5px;
+  fill: red;
+  > #inner { type: circle; r: 2px; }
+}
+@define big { use: dot; r: 9px; }
+#g {
+  type: group;
+  > #ray { repeat: 3; type: circle; cx: calc(sibling-index() * 10px); }
+}
+#i { use: dot; cx: 10px; fill: blue; animation-duration: 2s; &:state(b) { fill: green; } }
+#j { use: big; }`;
+
+test("a missing :hover block is created on first edit and removed with its last declaration", () => {
+  const added = ok(setDeclarations(SCENE, "#ray:hover", { fill: "red" }));
+  expect(added).toContain(
+    "cx: calc(sibling-index() * 10px);\n    &:hover {\n      fill: red;\n    }\n  }",
+  );
+  expect(getDeclarations(added, "#ray:hover")).toEqual([
+    { property: "fill", value: "red" },
+  ]);
+  const removed = ok(setDeclarations(added, "#ray:hover", { fill: null }));
+  expect(removed).not.toContain("&:hover");
+  expect(getDeclarations(removed, "#ray")).toEqual(
+    getDeclarations(SCENE, "#ray"),
+  );
+  // Resetting in a block that doesn't exist is a no-op, not an error.
+  expect(ok(setDeclarations(SCENE, "#g:active", { fill: null }))).toBe(SCENE);
+});
+
+test("a machine state block is written qualified and matches an unqualified one", () => {
+  const g = ok(
+    setDeclarations(
+      SCENE,
+      viewSelector("#g", { kind: "machine", machine: "m", state: "b" }),
+      { opacity: "0.5" },
+    ),
+  );
+  expect(g).toContain("  &:state(m.b) {\n    opacity: 0.5;\n  }\n}");
+  // #i already has `&:state(b)`: the qualified query edits it instead of adding a second block.
+  const i = ok(setDeclarations(SCENE, "#i:state(m.b)", { stroke: "red" }));
+  expect(i).toContain("&:state(b) { fill: green; stroke: red; }");
+  expect(i.match(/&:state/g)).toHaveLength(1);
+});
+
+test("@name edits the @define block itself", () => {
+  expect(getDeclarations(SCENE, "@dot")?.map((d) => d.property)).toEqual([
+    "type",
+    "r",
+    "fill",
+  ]);
+  const out = ok(setDeclarations(SCENE, "@dot", { r: "7px" }));
+  expect(out).toContain("type: circle;\n  r: 7px;\n  fill: red;");
+  expect(describeRule(SCENE, "@dot")?.isSymbol).toBe(true);
+});
+
+test("symbol instances: inherited declarations, overrides and reset", () => {
+  expect(symbolUsers(SCENE, "dot")).toEqual(["#i", "#j"]);
+  expect(
+    symbolDeclarations(SCENE, "big").map((d) => `${d.property}:${d.value}`),
+  ).toEqual(["type:circle", "r:5px", "fill:red", "r:9px"]);
+  const own = getDeclarations(SCENE, "#i") ?? [];
+  expect([...overriddenProps(own, symbolDeclarations(SCENE, "dot"))]).toEqual([
+    "fill",
+  ]);
+  // A longhand at the use site overrides the symbol's shorthand.
+  expect([
+    ...overriddenProps(
+      [{ property: "animation-duration" }],
+      [{ property: "animation" }],
+    ),
+  ]).toEqual(["animation-duration"]);
+  const out = ok(resetOverrides(SCENE, "#i"));
+  expect(out).toContain("#i { use: dot; cx: 10px; animation-duration: 2s;");
+});
+
+test("node selectors resolve to the rule that draws them", () => {
+  expect(ruleSelectorFor(SCENE, "#ray-2")).toBe("#ray");
+  expect(ruleSelectorFor(SCENE, "#i.inner")).toBe("#inner");
+  expect(ruleSelectorFor(SCENE, "#g")).toBe("#g");
+  expect(ruleSelectorFor(SCENE, "#nope-1")).toBe("#nope-1");
+  // A part whose id is also a top-level rule stays unresolved rather than editing that rule.
+  const clash = `${SCENE}\n#inner { type: rect; }`;
+  expect(ruleSelectorFor(clash, "#i.inner")).toBe("#i.inner");
+  expect(isPerCopy("calc(sibling-index() * 10px)")).toBe(true);
+  expect(isPerCopy("random(per-element, 0, 1)")).toBe(true);
+  expect(isPerCopy("10px")).toBe(false);
+});
+
+test("auto-key leaves a state-block edit static", () => {
+  const next = ok(setDeclarations(SCENE, "#g:state(m.b)", { opacity: "0.5" }));
+  expect(autoKeyEdit(SCENE, next, "#g", { timeMs: 500 })).toBeNull();
+});
+
+test("dragging a per-copy formula is refused with the formula named", () => {
+  const mv = describeMovability(SCENE, "#ray", "circle");
+  expect(mv?.move).toEqual({
+    how: "disabled",
+    reason:
+      "its cx varies by copy (calc(sibling-index() * 10px)); edit the formula in the inspector",
+  });
 });

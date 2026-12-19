@@ -73,6 +73,7 @@ export function TimelinePanel({
   onUndo,
   onRedo,
   canUndo,
+  sceneKey,
   canRedo,
   editing = false,
   autoKey = false,
@@ -93,6 +94,7 @@ export function TimelinePanel({
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
+  sceneKey: string;
   canRedo: boolean;
   editing?: boolean;
   autoKey?: boolean;
@@ -158,13 +160,11 @@ export function TimelinePanel({
     [disabled, scrub],
   );
 
-  // A loaded scene starts a fresh undo history; its view starts at its own length.
-  // NOTE: inferred from the history reset; an explicit scene key from app.tsx would be exact.
-  const fresh = !canUndo && !canRedo;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset per source change on a fresh history
+  // A different scene starts at its own length.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset per scene
   useEffect(() => {
-    if (fresh) setLength(0);
-  }, [source]);
+    setLength(0);
+  }, [sceneKey]);
 
   const report = useCallback((msg: string) => {
     setEditErr(msg);

@@ -15,6 +15,8 @@ export interface Selection {
   key: string | null;
   /** The inspector field to focus once, for a just-created element. */
   focus?: "content";
+  /** Editing the `@define` this instance uses; the canvas keeps showing the instance. */
+  symbol?: string;
 }
 
 /** The source selector that draws a node: `.class`, `#id` or `root`. */
@@ -63,6 +65,16 @@ export function findKey(
 export function countBySelector(root: TreeNode, selector: string): number {
   let n = ruleSelector(root) === selector ? 1 : 0;
   for (const c of root.children) n += countBySelector(c, selector);
+  return n;
+}
+
+/** How many nodes in the tree match. */
+export function countNodes(
+  root: TreeNode,
+  match: (n: TreeNode) => boolean,
+): number {
+  let n = match(root) ? 1 : 0;
+  for (const c of root.children) n += countNodes(c, match);
   return n;
 }
 

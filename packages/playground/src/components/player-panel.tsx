@@ -70,6 +70,7 @@ export function PlayerPanel({
   onToggleCopilot,
   onEdit,
   autoKey,
+  lockedState = null,
 }: {
   /** Latest editor text (save, export, byline). */
   source: string;
@@ -100,6 +101,8 @@ export function PlayerPanel({
   /** Applies canvas edits (move/resize/rotate); without it edit mode only selects. */
   onEdit?: OnEdit;
   autoKey?: boolean;
+  /** The picked non-default state; canvas moves are refused while it shows. */
+  lockedState?: string | null;
 }) {
   const [bgIndex, setBgIndex] = useState(3); // Graphite
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -343,6 +346,7 @@ export function PlayerPanel({
             sceneRoot={sceneRoot}
             onEdit={onEdit}
             autoKey={autoKey}
+            lockedState={lockedState}
           />
         )}
         {/* Event badge — flashes the latest player DOM event (click / machine).

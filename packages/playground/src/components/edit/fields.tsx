@@ -1,6 +1,6 @@
 // Inspector building blocks: sections, text, number and dropdown fields over one declaration.
 
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, RotateCcw } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { EnumSpec } from "@/components/edit/enums";
 import {
@@ -21,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { isPerCopy } from "@/lib/source-edits";
 import { cn } from "@/lib/utils";
 
 export type Commit = (value: string | null, coalesceKey?: string) => void;
@@ -34,6 +35,8 @@ export interface FieldModel {
   tag?: string;
   /** Where the value comes from when a shorthand sets it. */
   hint?: string;
+  /** Set in the state or instance being edited; `reset` removes it so the value underneath shows. */
+  override?: { label: string; reset: () => void };
   commit: Commit;
 }
 
@@ -117,6 +120,38 @@ export function Section({
 export const Row = ({ children }: { children: ReactNode }) => (
   <div className="grid grid-cols-2 gap-2">{children}</div>
 );
+
+/** The override marker: a dot that is also the per-field reset button. */
+export function OverrideReset({ model }: { model: FieldModel }) {
+  const o = model.override;
+  if (!o) return null;
+  const label = `Reset ${model.property} (${o.label})`;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={o.reset}
+      className="group/ov mr-1 flex size-4 shrink-0 items-center justify-center rounded text-violet-400 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="size-1.5 rounded-full bg-violet-400 group-hover/ov:hidden group-focus-visible/ov:hidden" />
+      <RotateCcw className="hidden size-3 group-hover/ov:block group-focus-visible/ov:block" />
+    </button>
+  );
+}
+
+/** Marks a value each `repeat` copy computes for itself. */
+function PerCopyChip({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <span
+      className="mr-1 shrink-0 rounded bg-secondary px-1 text-[10px] text-muted-foreground"
+      title="Varies by index: each copy computes its own value from this formula. Edit it as text."
+    >
+      varies
+    </span>
+  );
+}
 
 function TagChip({ tag }: { tag?: string }) {
   if (!tag) return null;
@@ -228,7 +263,9 @@ export function TextField({
           }}
           className={inputClass}
         />
+        <PerCopyChip show={isPerCopy(value)} />
         <TagChip tag={model.tag} />
+        <OverrideReset model={model} />
       </div>
     </div>
   );
@@ -281,6 +318,7 @@ export function NumberField({
     suffix ?? (view && view.unit !== "px" && view.unit ? view.unit : "");
 
   const swapped = suffix ? null : swapTimeUnit(model.value);
+  const perCopy = isPerCopy(model.value);
 
   const write = (n: number, coalesceKey?: string) =>
     view && model.commit(storeNumber(clamp(n), view), coalesceKey);
@@ -339,7 +377,7 @@ export function NumberField({
       </label>
       <input
         id={id}
-        aria-label={name ?? model.property}
+        aria-label={`${name ?? model.property}${perCopy ? ", varies by index" : ""}`}
         inputMode={view ? "decimal" : undefined}
         value={shown}
         placeholder={model.hint ? "…" : "—"}
@@ -396,7 +434,9 @@ export function NumberField({
           </span>
         )
       )}
+      <PerCopyChip show={perCopy} />
       <TagChip tag={model.tag} />
+      <OverrideReset model={model} />
     </div>
   );
 }
@@ -480,7 +520,7 @@ export function EnumField({
         </EnumMenu>
       </div>
     );
-  return (
+  const menu = (
     <EnumMenu model={model} spec={spec} name={name}>
       <button
         type="button"
@@ -506,5 +546,13 @@ export function EnumField({
         <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
       </button>
     </EnumMenu>
+  );
+  return model.override ? (
+    <div className="flex min-w-0 items-center">
+      {menu}
+      <OverrideReset model={model} />
+    </div>
+  ) : (
+    menu
   );
 }

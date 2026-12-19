@@ -4,13 +4,17 @@ import {
   ArrowUp,
   Blend,
   BringToFront,
+  ChevronDown,
   ChevronRight,
+  Component,
   Copy,
+  CornerUpLeft,
   Group,
   type LucideIcon,
   Minus,
   Pencil,
   Plus,
+  RotateCcw,
   RotateCw,
   SendToBack,
   Timer,
@@ -30,6 +34,7 @@ import {
   otherDecls,
 } from "@/components/edit/enums";
 import {
+  boxClass,
   type Commit,
   EnumField,
   type FieldModel,
@@ -47,7 +52,7 @@ import {
 import { livePose } from "@/components/edit/live-values";
 import {
   ancestorKeys,
-  countBySelector,
+  countNodes,
   findKey,
   nodeAtKey,
   ruleSelector,
@@ -62,14 +67,29 @@ import {
   SHORTHAND_OF,
   varName,
 } from "@/components/edit/values";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { formatTimingFunction } from "@/lib/easing";
 import {
   describeRule,
+  type EditView,
   getDeclarations,
+  overriddenProps,
   parseTransformList,
+  resetOverrides,
+  ruleResolver,
   type SourceEditResult,
   setDeclarations,
   setTransformChannels,
+  symbolDeclarations,
+  symbolUsers,
+  viewLabel,
+  viewSelector,
 } from "@/lib/source-edits";
 import {
   declarationsAt,
@@ -80,6 +100,9 @@ import {
 import { cn } from "@/lib/utils";
 
 type Decl = { property: string; value: string };
+type Machine = { machine: string; states: string[]; initial: string };
+
+const DEFAULT_VIEW: EditView = { kind: "default" };
 type Model = FieldModel & { bound: string | null; commitRule: Commit };
 
 const STAGE: Selection = { selector: "root", id: "root", key: null };
@@ -122,6 +145,9 @@ export function InspectorPanel({
   selected = selection ? [selection] : [],
   onSelect,
   onSelectMany = () => {},
+  view = DEFAULT_VIEW,
+  onView = () => {},
+  machines = [],
 }: {
   tabs: ReactNode;
   source: string;
@@ -135,6 +161,10 @@ export function InspectorPanel({
   selected?: Selection[];
   onSelect: (selection: Selection | null) => void;
   onSelectMany?: (selected: Selection[]) => void;
+  /** Which state edits go to and the canvas shows. */
+  view?: EditView;
+  onView?: (view: EditView) => void;
+  machines?: Machine[];
 }) {
   const sel = selection ?? STAGE;
   return (
@@ -151,7 +181,7 @@ export function InspectorPanel({
         />
       ) : (
         <RuleInspector
-          key={selection ? sel.selector : ""}
+          key={selection ? `${sel.selector}|${sel.symbol ?? ""}` : ""}
           source={source}
           onEdit={onEdit}
           keyTime={keyTime}
@@ -160,6 +190,9 @@ export function InspectorPanel({
           selection={sel}
           isStageView={!selection}
           onSelect={onSelect}
+          view={view}
+          onView={onView}
+          machines={machines}
         />
       )}
     </div>
@@ -299,6 +332,9 @@ function RuleInspector({
   selection,
   isStageView,
   onSelect,
+  view,
+  onView,
+  machines,
 }: {
   source: string;
   onEdit: (next: string, coalesceKey?: string) => void;
@@ -308,10 +344,24 @@ function RuleInspector({
   selection: Selection;
   isStageView: boolean;
   onSelect: (selection: Selection | null) => void;
+  view: EditView;
+  onView: (view: EditView) => void;
+  machines: Machine[];
 }) {
-  const { selector } = selection;
-  const base = selector.replace(/:state\(.*$/, "");
+  const { selector, symbol } = selection;
+  // The node's label, its rule (a repeat copy or symbol part maps to the rule that draws it), and the block edits go to.
+  const nodeBase = selector.replace(/:state\(.*$/, "");
+  const resolve = useMemo(() => ruleResolver(source), [source]);
+  const base = resolve(nodeBase);
   const isStage = base === "root";
+  const editBase = symbol ? `@${symbol}` : base;
+  const target = isStage
+    ? selector
+    : view.kind !== "default"
+      ? viewSelector(editBase, view)
+      : editBase + selector.slice(nodeBase.length);
+  const inState = target !== editBase;
+  // NOTE: an instance's first state block replaces the symbol's same block (no merge); copying the symbol's block in first would keep it.
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -323,18 +373,45 @@ function RuleInspector({
 
   const ruleDecls = useMemo(
     () =>
-      keyTime === null
-        ? getDeclarations(source, selector)
+      // NOTE: a repeat copy or symbol part shows static values: auto-key keys only a node's own rule.
+      keyTime === null || target !== base || nodeBase !== base
+        ? getDeclarations(source, target)
         : declarationsAt(
             source,
-            selector,
+            target,
             keyTime,
             node ? livePose(node as SceneNode) : undefined,
           ),
-    [source, selector, keyTime, node],
+    [source, target, base, nodeBase, keyTime, node],
   );
   const hasRule = ruleDecls !== null;
-  const decls: Decl[] = ruleDecls ?? [];
+  const own: Decl[] = ruleDecls ?? [];
+  const baseDecls = useMemo(
+    () => (isStage ? [] : (getDeclarations(source, editBase) ?? [])),
+    [source, editBase, isStage],
+  );
+  const useName = lastValue(baseDecls, "use")?.trim();
+  // What shows through where this block sets nothing: the symbol chain, then (in a state) the default rule.
+  const below = useMemo(() => {
+    const sym = useName ? symbolDeclarations(source, useName) : [];
+    // `use` and `repeat` describe the element, not a look, so a state block never takes them.
+    return inState
+      ? [...sym, ...baseDecls].filter(
+          (d) => d.property !== "use" && d.property !== "repeat",
+        )
+      : sym;
+  }, [source, useName, inState, baseDecls]);
+  const decls: Decl[] = useMemo(() => [...below, ...own], [below, own]);
+  const marked = useMemo(
+    () =>
+      inState
+        ? new Set(own.map((d) => d.property))
+        : overriddenProps(own, below),
+    [inState, own, below],
+  );
+  const markLabel = inState
+    ? `set in ${view.kind === "default" ? target.slice(editBase.length) : viewLabel(view)}`
+    : `overrides symbol ${useName}`;
   const rootDecls: Decl[] = useMemo(
     () => getDeclarations(source, "root") ?? [],
     [source],
@@ -343,21 +420,32 @@ function RuleInspector({
     () => sceneColors(source, rootDecls),
     [source, rootDecls],
   );
-  const info = useMemo(
-    () => describeRule(source, selector),
-    [source, selector],
-  );
-  const count = sceneRoot && !isStage ? countBySelector(sceneRoot, base) : 1;
-  const shared = count > 1 || info?.isSymbol || info?.hasRepeat;
+  const info = useMemo(() => describeRule(source, base), [source, base]);
+  const count =
+    sceneRoot && !isStage
+      ? countNodes(sceneRoot, (n) => resolve(ruleSelector(n)) === base)
+      : 1;
+  const repeat = lastValue(baseDecls, "repeat");
+  const usedBy = useMemo(() => {
+    if (!symbol || !sceneRoot) return 0;
+    const users = new Set(symbolUsers(source, symbol));
+    return countNodes(sceneRoot, (n) => users.has(resolve(ruleSelector(n))));
+  }, [symbol, sceneRoot, source, resolve]);
+  // Instances and repeats get their own header lines; a class or a symbol part keeps the shared-rule notice.
+  const shared =
+    !symbol &&
+    !useName &&
+    repeat === undefined &&
+    (count > 1 || info?.isSymbol || info?.hasRepeat);
 
   const animations = useMemo(
     () =>
       // sceneRoot marks a rebuild, after which the tracks are fresh.
       sceneRoot && player
-        ? (player.getTimelineTracks().find((t) => t.nodeName === base)
+        ? (player.getTimelineTracks().find((t) => t.nodeName === nodeBase)
             ?.animations ?? [])
         : [],
-    [player, sceneRoot, base],
+    [player, sceneRoot, nodeBase],
   );
 
   const apply = (r: SourceEditResult, what: string, coalesceKey?: string) =>
@@ -384,7 +472,7 @@ function RuleInspector({
     apply(
       setDeclarations(src, sel, entries),
       what,
-      coalesceKey && `${selector}:${what}:${coalesceKey}`,
+      coalesceKey && `${target}:${what}:${coalesceKey}`,
     );
   };
 
@@ -398,7 +486,7 @@ function RuleInspector({
     const shValue = raw === undefined && sh ? lastValue(decls, sh) : undefined;
     const commitRule: Commit = (value, k) =>
       write(
-        selector,
+        target,
         { [raw === undefined ? writeAs : property]: value },
         property,
         k,
@@ -408,6 +496,12 @@ function RuleInspector({
       value: bound ? rootValue : raw,
       tag: bound ?? undefined,
       hint: shValue !== undefined ? `from ${sh}: ${shValue}` : undefined,
+      override: marked.has(property)
+        ? {
+            label: markLabel,
+            reset: () => write(target, { [property]: null }, property),
+          }
+        : undefined,
       bound,
       commitRule,
       // Clearing a bound field unbinds this rule; the variable stays for its other users.
@@ -459,19 +553,21 @@ function RuleInspector({
   ) => {
     const on = m.value !== undefined && m.value !== "none";
     const shorthandOnly = m.value === undefined && m.hint;
+    // A paint that shows through from the symbol or the default state is hidden here with `none`.
+    const inherited = on && lastValue(own, m.property) === undefined;
     return on || shorthandOnly ? (
       <IconButton
         icon={Minus}
         label={`Remove ${label}`}
         onClick={() =>
-          shorthandOnly ? m.commitRule("none") : m.commitRule(null)
+          shorthandOnly || inherited ? m.commitRule("none") : m.commitRule(null)
         }
       />
     ) : (
       <IconButton
         icon={Plus}
         label={`Add ${label}`}
-        onClick={() => write(selector, add, m.property)}
+        onClick={() => write(target, add, m.property)}
       />
     );
   };
@@ -564,12 +660,38 @@ function RuleInspector({
   const layer = (action: LayerAction) =>
     runLayerAction(
       { source: sourceRef.current, player, onEdit, onSelect },
-      selection,
+      { ...selection, selector: base },
       action,
     );
-  const what = shared
-    ? `${base}, used by ${count} element${count === 1 ? "" : "s"}`
-    : base;
+  const what =
+    count > 1 || shared
+      ? `${base}, used by ${count} element${count === 1 ? "" : "s"}`
+      : base;
+
+  /** Writes `repeat` (kept at 1 so the field stays) and keeps a copy selected, since the copies' ids change with the count. */
+  const setCount = (v: string | null, k?: string) => {
+    const n = v === null ? 1 : Number(v);
+    if (!Number.isInteger(n) || n < 1) {
+      toast.error("Couldn't change the count", {
+        description: "Enter a whole number of 1 or more",
+      });
+      return;
+    }
+    const was = Number(repeat);
+    const stem =
+      Number.isInteger(was) && was > 1
+        ? selection.id.replace(/-\d+$/, "")
+        : selection.id;
+    const id = n > 1 ? `${stem}-1` : stem;
+    if (
+      apply(
+        setDeclarations(sourceRef.current, base, { repeat: String(n) }),
+        "count",
+        k && `${base}:count:${k}`,
+      )
+    )
+      onSelect({ selector: `#${id}`, id, key: null });
+  };
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto">
@@ -627,7 +749,7 @@ function RuleInspector({
             />
           ) : (
             <h2 className="truncate font-mono text-[13px] font-semibold">
-              {isStageView ? "Scene" : selector}
+              {isStageView ? "Scene" : symbol ? `@define ${symbol}` : selector}
             </h2>
           )}
           <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -641,13 +763,89 @@ function RuleInspector({
               : "No :root rule yet; the first edit here adds one."}
           </p>
         )}
+        {symbol && (
+          <div className={SYMBOL_BOX}>
+            <p className="flex items-center gap-1.5">
+              <Component className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1">
+                Symbol <code>{symbol}</code> · used by {usedBy} element
+                {usedBy === 1 ? "" : "s"}. Edits change every instance.
+              </span>
+            </p>
+            <div className="flex gap-1">
+              <SmallButton
+                icon={CornerUpLeft}
+                onClick={() => onSelect({ ...selection, symbol: undefined })}
+              >
+                Back to {nodeBase}
+              </SmallButton>
+            </div>
+          </div>
+        )}
+        {!symbol && useName && !isStage && (
+          <div className={SYMBOL_BOX}>
+            <p className="flex items-center gap-1.5">
+              <Component className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1">
+                Instance of <code>{useName}</code>
+              </span>
+            </p>
+            <div className="flex gap-1">
+              <SmallButton
+                icon={Component}
+                onClick={() => onSelect({ ...selection, symbol: useName })}
+              >
+                Go to symbol
+              </SmallButton>
+              <SmallButton
+                icon={RotateCcw}
+                disabled={
+                  overriddenProps(
+                    baseDecls,
+                    symbolDeclarations(source, useName),
+                  ).size === 0
+                    ? "Nothing on this instance overrides the symbol"
+                    : undefined
+                }
+                onClick={() =>
+                  apply(resetOverrides(sourceRef.current, base), "overrides")
+                }
+              >
+                Reset overrides
+              </SmallButton>
+            </div>
+          </div>
+        )}
+        {!symbol && repeat !== undefined && !isStage && (
+          <div className="space-y-1.5 rounded-md border border-border bg-secondary/40 px-2 py-1.5 text-[11px] text-muted-foreground">
+            <p>
+              <span className="text-foreground">
+                {count} {count === 1 ? "copy" : "copies"} of {base}
+              </span>
+              . Edits change every copy. To style one copy, add a rule for its
+              id (such as {nodeBase}) in the code.
+            </p>
+            <div className="w-28">
+              <NumberField
+                model={{
+                  property: "repeat",
+                  value: repeat,
+                  commit: setCount,
+                }}
+                label="#"
+                name="Count (repeat)"
+                min={1}
+              />
+            </div>
+          </div>
+        )}
         {shared && (
           <p className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[11px] text-amber-500">
             <Users className="size-3.5 shrink-0" />
             Editing {base}, used by {count} element{count === 1 ? "" : "s"}
           </p>
         )}
-        {!isStage && (
+        {!isStage && !symbol && (
           <div role="toolbar" aria-label="Layer" className="flex gap-0.5">
             {base.startsWith("#") && (
               <IconButton
@@ -699,6 +897,78 @@ function RuleInspector({
         )}
       </header>
 
+      {(machines.length > 0 || !isStage) && (
+        <Section title="State">
+          {!isStage && (
+            <Picker
+              label="Element"
+              value={
+                view.kind === "hover" || view.kind === "active"
+                  ? view.kind
+                  : "default"
+              }
+              options={(["default", "hover", "active"] as const).map((k) => ({
+                value: k,
+                label: viewLabel({ kind: k, key: "" } as EditView),
+                styled:
+                  k !== "default" &&
+                  getDeclarations(source, `${editBase}:${k}`) !== null,
+              }))}
+              disabled={key ? undefined : "This element isn't on the canvas"}
+              onChange={(v) =>
+                onView(
+                  v === "hover" || v === "active"
+                    ? { kind: v, key: key as string }
+                    : DEFAULT_VIEW,
+                )
+              }
+            />
+          )}
+          {machines.map((m) => (
+            <Picker
+              key={m.machine}
+              label={m.machine}
+              value={
+                view.kind === "machine" && view.machine === m.machine
+                  ? `s:${view.state}`
+                  : "default"
+              }
+              options={[
+                { value: "default", label: "Default" },
+                ...m.states.map((st) => ({
+                  value: `s:${st}`,
+                  label: st === m.initial ? `${st} (initial)` : st,
+                  styled:
+                    !isStage &&
+                    getDeclarations(
+                      source,
+                      viewSelector(editBase, {
+                        kind: "machine",
+                        machine: m.machine,
+                        state: st,
+                      }),
+                    ) !== null,
+                })),
+              ]}
+              onChange={(v) =>
+                onView(
+                  v.startsWith("s:")
+                    ? { kind: "machine", machine: m.machine, state: v.slice(2) }
+                    : DEFAULT_VIEW,
+                )
+              }
+            />
+          ))}
+          {view.kind !== "default" && (
+            <p className="text-[10px] text-muted-foreground">
+              {isStage
+                ? `Showing ${viewLabel(view)}. Select an element to edit its look in this state.`
+                : `Edits go to ${target}. Values set here are marked; canvas moves are off until State is Default.`}
+            </p>
+          )}
+        </Section>
+      )}
+
       {isStage ? (
         <>
           <Section title="Stage">
@@ -735,7 +1005,7 @@ function RuleInspector({
                   value: quoted ? content?.slice(1, -1) : content,
                   commit: (v) =>
                     write(
-                      selector,
+                      target,
                       {
                         content:
                           v !== null && (quoted || content === undefined)
@@ -988,5 +1258,99 @@ function IconButton({
     >
       <Icon className="size-3.5" />
     </button>
+  );
+}
+
+const SYMBOL_BOX =
+  "space-y-1.5 rounded-md border border-violet-400/40 bg-violet-400/5 px-2 py-1.5 text-[11px] text-violet-300";
+
+function SmallButton({
+  icon: Icon,
+  onClick,
+  disabled,
+  children,
+}: {
+  icon: LucideIcon;
+  onClick: () => void;
+  /** Why the action is unavailable; shown as the tooltip. */
+  disabled?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-disabled={disabled ? true : undefined}
+      title={disabled}
+      onClick={disabled ? undefined : onClick}
+      className="flex h-6 items-center gap-1 rounded-md border border-border bg-background/60 px-1.5 text-[11px] text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+    >
+      <Icon className="size-3" />
+      {children}
+    </button>
+  );
+}
+
+/** One state dropdown: the element's Default/Hover/Pressed, or a machine's states. */
+function Picker({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string; styled?: boolean }[];
+  onChange: (value: string) => void;
+  disabled?: string;
+}) {
+  const current = options.find((o) => o.value === value)?.label ?? value;
+  return (
+    <div className="grid grid-cols-[84px_1fr] items-center gap-2">
+      <span
+        className="truncate text-[11px] text-muted-foreground"
+        title={label}
+      >
+        {label}
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild disabled={!!disabled}>
+          <button
+            type="button"
+            aria-label={`${label} state: ${current}`}
+            title={disabled}
+            className={cn(
+              boxClass,
+              "w-full gap-1 px-2 text-left hover:border-ring/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+              value !== "default" && "border-violet-400/60 text-violet-300",
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate">{current}</span>
+            <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-72 min-w-[10rem] overflow-y-auto"
+        >
+          <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+            {options.map((o) => (
+              <DropdownMenuRadioItem
+                key={o.value}
+                value={o.value}
+                className="text-[12px]"
+              >
+                {o.label}
+                {o.styled && (
+                  <span className="ml-auto text-[10px] text-muted-foreground">
+                    styled
+                  </span>
+                )}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

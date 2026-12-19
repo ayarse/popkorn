@@ -216,6 +216,56 @@ stage width and height, `duration`, clipping, background, and the scene's
 custom properties. If the scene has no `:root` rule yet, the first edit adds
 one.
 
+## States, symbols and repeats
+
+### States
+
+The inspector's **State** section picks which look you see and edit.
+
+- **Element** offers Default, Hover and Pressed for the selected element.
+  Hover and Pressed show the element with its `&:hover` or `&:active` styles.
+- Each `@machine` in the scene gets its own picker, listing Default and its
+  states. Picking a state holds the whole canvas in it. It stays visible with
+  nothing selected.
+
+Only one state shows at a time. Default edits the element's own rule. In any
+other state, edits go to that state's block on the rule (`&:hover`,
+`&:active` or `&:state(machine.name)`), which is added on the first edit. Each
+field shows the value in effect in that state. A value set in the state has a
+violet dot; click the dot to remove it, and the default value shows again. A
+block whose last value is removed is removed too. Options with a block already
+on the rule say **styled**.
+
+While a state other than Default is picked, the canvas refuses to move,
+resize or rotate, and says why: set State back to Default to move an element.
+Edits in a state stay static even with auto-key on.
+
+The picked state goes back to Default when you select another element (for
+Hover and Pressed), load another scene, or leave Edit mode.
+
+### Symbols
+
+An element whose rule has `use:` is an instance of a symbol (`@define`). The
+inspector says **Instance of** the symbol, and its selection outline is
+violet. Fields show the symbol's values unless the instance sets its own. An
+edit writes an override on the instance, marked with the violet dot; click
+the dot to go back to the symbol's value. **Reset overrides** removes every
+override at once and keeps what the instance adds of its own.
+
+**Go to symbol** edits the `@define` itself, so a change reaches every
+instance. The header says how many elements use it, and the canvas keeps the
+instance you started from selected. **Back to** returns to the instance.
+
+### Repeats
+
+Selecting any copy of a `repeat` rule edits the rule, so every copy changes.
+The header says how many copies there are, and **Count** changes how many. The
+inspector can't style one copy on its own; a rule for that copy's id (such as
+`#tile-3 { fill: red; }`) written in the code does. A value each copy computes from its index
+(`sibling-index()`, `sibling-count()` or `random()`) is marked **varies** and
+stays editable as text, and dragging such an element on the canvas is refused
+rather than flattening the formula.
+
 ## Timeline, keyframes and auto-key
 
 The timeline at the bottom works in both modes. In Edit mode it lists every
@@ -246,6 +296,17 @@ animation your agent wrote, such as a spin or a bounce, keeps its loop: a move
 or rotate goes to the element's wrapper group instead, as with auto-key off,
 and a resize through scale is refused. The same goes for an animation that
 several elements share.
+
+A scene without `:root { duration }` is as long as its last animation. In Edit
+mode you can make room past that: type a later time in the current-time box,
+or type a new total in the length field next to it (`4s`, `4500ms`, or a
+plain number of seconds). This only changes the view. Nothing is written to
+the scene, and loading another scene resets it. A scene that does set a
+duration keeps it as the limit, and editing the total rewrites it.
+
+Keying past the end of an animation Edit mode made lengthens that animation
+to end at the playhead. Its existing keyframes keep their times. Looping,
+shared or agent-written animations can't be keyed past their end.
 
 ## Undo
 
@@ -317,4 +378,7 @@ Edit mode covers the everyday tweaks. Some things are still to come:
 - **A keyed rotate holds its pivot only at its keyframes.** Between two
   keyframes the element can drift a little off its centre, because the turn
   and the position animate separately.
+- **The first Hover or Pressed edit on an instance replaces the symbol's.** An
+  instance's own `&:hover` block takes the place of the symbol's instead of
+  adding to it.
 - **Desktop only.**
