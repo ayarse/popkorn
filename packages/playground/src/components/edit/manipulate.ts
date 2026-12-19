@@ -118,7 +118,9 @@ export const handlePoint = (b: Box, h: Handle): Pt => ({
   y: b.y + ((h.hy + 1) / 2) * b.height,
 });
 
-/** Scale factors for dragging handle `h` to local `p`, about the opposite handle (or the centre); never flips. */
+const flat = (size: number) => Math.abs(size) < 1e-9;
+
+/** Scale factors for dragging handle `h` to local `p`, about the opposite handle (or the centre); never flips; a flat axis keeps factor 1. */
 export function resizeFactors(
   b: Box,
   h: Handle,
@@ -134,7 +136,7 @@ export function resizeFactors(
   );
   const at = handlePoint(b, h);
   const f = (axis: "x" | "y", size: number, on: number) =>
-    on === 0
+    on === 0 || flat(size)
       ? null
       : Math.max(
           1 / size,
@@ -143,9 +145,9 @@ export function resizeFactors(
   let fx = f("x", b.width, h.hx);
   let fy = f("y", b.height, h.hy);
   if (uniform) {
-    const s = fx === null ? fy! : fy === null ? fx : Math.max(fx, fy);
-    fx = s;
-    fy = s;
+    const s = fx === null ? fy : fy === null ? fx : Math.max(fx, fy);
+    if (!flat(b.width)) fx = s;
+    if (!flat(b.height)) fy = s;
   }
   return { fx: fx ?? 1, fy: fy ?? 1, anchor };
 }
@@ -168,10 +170,12 @@ export interface Measure {
 }
 
 /** From the client quad, the same corners in parent space and the local matrix; null when degenerate. */
+// `parentToClient`: the parent-to-client map, which a flat box (a straight line) can't give.
 export function measureQuad(
   quad: Pt[],
   parentQuad: Pt[],
   local: Affine,
+  parentToClient?: Affine,
 ): Measure | null {
   const inv = invert(local);
   if (!inv) return null;
@@ -182,10 +186,9 @@ export function measureQuad(
     width: loc[1].x - loc[0].x,
     height: loc[3].y - loc[0].y,
   };
-  const toClient = affineFrom3(
-    [loc[0], loc[1], loc[3]],
-    [quad[0], quad[1], quad[3]],
-  );
+  const toClient = parentToClient
+    ? compose(parentToClient, local)
+    : affineFrom3([loc[0], loc[1], loc[3]], [quad[0], quad[1], quad[3]]);
   const toLocal = toClient && invert(toClient);
   return toClient && toLocal ? { box, local, toClient, toLocal } : null;
 }

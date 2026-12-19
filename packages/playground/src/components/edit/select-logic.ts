@@ -38,6 +38,16 @@ export const parentOf = (key: string): string => {
   return chain[chain.length - 2] ?? "@";
 };
 
+/** The scope a plain click, marquee or select-all works in: the primary's parent, or the top level. */
+export const clickScope = (primary: string | null): string =>
+  primary ? parentOf(primary) : "@";
+
+/** Keys of the `count` children of `scope`. */
+export const childKeys = (scope: string, count: number): string[] =>
+  Array.from({ length: count }, (_, i) =>
+    scope === "@" ? `@${i}` : `${scope}.${i}`,
+  );
+
 /** What a click on `hit` selects: a selected node holding it, else its ancestor in the primary's parent scope, else its top-level ancestor; Cmd/Ctrl (`deep`) takes the hit. */
 export function clickTarget(
   hit: string,
@@ -50,7 +60,7 @@ export function clickTarget(
   for (const k of selected)
     if (within(hit, k) && (!held || k.length > held.length)) held = k;
   if (held) return held;
-  const scope = primary ? parentOf(primary) : "@";
+  const scope = clickScope(primary);
   return childOf(hit, scope) ?? childOf(hit, "@") ?? hit;
 }
 

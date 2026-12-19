@@ -60,6 +60,8 @@ shape itself.
   already selected is removed).
 - In the timeline and in the inspector's list, Shift-click or Cmd/Ctrl-click a
   row to add or remove it.
+- **Cmd/Ctrl+A** selects every element at the current level: the top level,
+  or the elements inside the group you are working in.
 
 Several selected elements share one box. Drag inside it or use the arrow keys
 to move them all; Shift, Alt and snapping work as they do for one element, and
@@ -82,6 +84,10 @@ A selected element gets a box with handles:
 - **Rotate:** drag the rotate handle, or drag just outside any corner. Hold
   Shift to snap to 15° steps.
 
+A straight horizontal or vertical line has no height or width, so it shows
+only the handles at its ends: drag one to make the line longer or shorter.
+Shift has no height to keep in proportion, so the line keeps its thickness.
+
 The element itself follows a move, resize or rotate as you drag, and the change
 is written to the source once when you let go. Escape cancels the drag and puts
 it back. A held arrow key moves the element live and writes once when you
@@ -103,7 +109,12 @@ Popkorn writes each change where the element is placed in the source: its
 geometry (`x`, `cx`, ...) or its `transform`. When an element's transform is
 animated, a drag can't write a static position into the animated channel, so
 Edit mode moves its wrapper group instead. If there is no wrapper yet, the
-first drag adds one around the element. An
+first drag adds one around the element. Rotate works the same way: the
+wrapper turns, about the same point the element's handles turn around.
+A path, group or text is resized through its transform's scale, so when that
+transform is animated, resizing it on the canvas needs auto-key (see below);
+with auto-key off, change its size in the inspector. Shapes with a size of
+their own (a rectangle's `width`, a circle's `r`) resize as usual. An
 element that follows a motion path (`offset-path`) can't be dragged; change its
 `offset-distance` instead.
 
@@ -226,7 +237,15 @@ You can also add keyframes from the timeline itself.
 default. Off, an edit changes the element's resting value. On, the values you
 change on the selected element (by dragging, or in the inspector) become
 keyframes at the playhead, which is how you animate by hand: move the playhead,
-change something, repeat.
+change something, repeat. A move, resize or rotate starts from where the
+element is at the playhead, so each one adds a keyframe there and the
+element's resting values stay as they were.
+
+On the canvas, auto-key only adds keyframes to animations it made itself. An
+animation your agent wrote, such as a spin or a bounce, keeps its loop: a move
+or rotate goes to the element's wrapper group instead, as with auto-key off,
+and a resize through scale is refused. The same goes for an animation that
+several elements share.
 
 ## Undo
 
@@ -257,6 +276,7 @@ keep prompting.
 |---|---|
 | V, H, R, O, L, P, T | Select, Hand, Rectangle, Ellipse, Line, Pen, Text tool |
 | Shift-click | Add to or remove from the selection |
+| Cmd/Ctrl + A | Select every element at the current level |
 | Cmd/Ctrl-click | Select the innermost shape |
 | Drag on empty canvas | Select everything the box touches |
 | Double-click | Select one level deeper; on a selected path or text, edit it on the canvas |
@@ -290,9 +310,11 @@ Edit mode covers the everyday tweaks. Some things are still to come:
   their properties can't be edited at once. Select one to do that.
 - **No ungroup.** Group wraps an element in a new group; undo it, or ask your
   agent, to take one apart.
-- **Auto-key keys the selected element's own rule.** A move adds a keyframe at
-  the playhead, also when the position is already animated. Two cases stay
-  static edits: a move of an element whose animation is shared with other
-  elements (its wrapper group moves instead), and any edit with several
-  elements selected.
+- **Auto-key keys the selected element's own rule.** Edits with several
+  elements selected stay static. Auto-key tells its own animations apart by
+  name (`<id>-<property>`, such as `rect-1-transform`), so an animation your
+  agent gave the same name is keyed too.
+- **A keyed rotate holds its pivot only at its keyframes.** Between two
+  keyframes the element can drift a little off its centre, because the turn
+  and the position animate separately.
 - **Desktop only.**

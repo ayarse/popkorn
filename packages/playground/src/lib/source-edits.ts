@@ -819,12 +819,36 @@ interface Analysis {
   /** Why the rule's own transform can't be written, or null. */
   tfBlock: string | null;
   tfAnimated: boolean;
-  shared: Set<string>;
+  /** Animated by keyframes that auto-key must not key into: shared, or not a track Edit mode made for this rule. */
+  foreign: Set<string>;
+  /** Why the static transform can't be written, ignoring that it is animated. */
+  staticBlock: string | null;
   fns: TFn[] | null;
   tfValue: string;
 }
 
 const ANIMATED_TRANSFORM = "its transform is animated by @keyframes";
+
+/** The keyframes name auto-key gives a new track of `property` on the rule `base`, before de-duplication. */
+export const editTrackStem = (base: string, property: string): string =>
+  `${base.replace(/^[#.]/, "")}-${property}`;
+
+/** Whether `name` is a track auto-key made for `property` on `base` (`<id>-<property>`, maybe `-N`). */
+// NOTE: the test is by name only, so an agent-authored track with the same name is keyed too.
+export const isEditTrack = (
+  name: string,
+  base: string,
+  property: string,
+): boolean =>
+  new RegExp(`^${escapeRe(editTrackStem(base, property))}(?:-\\d+)?$`).test(
+    name,
+  );
+
+/** Whether a keyed edit can write the animated transform in place (only Edit mode's own, unshared track animates it). */
+const keyedTransform = (a: Analysis): boolean =>
+  a.tfAnimated &&
+  !a.staticBlock &&
+  !TRANSFORM_PROPS.some((p) => a.foreign.has(p));
 
 function findParent(rules: Rule[], target: Rule): Rule | null {
   for (const r of rules) {
@@ -867,8 +891,7 @@ function analyze(source: string, selector: string): Analysis | string {
     if (d.property === "animation" || d.property === "animation-name")
       for (const t of valueText(source, d).split(/[\s,]+/)) names.add(t);
   const animated = new Set<string>();
-  // Animated by @keyframes that another rule plays too.
-  const shared = new Set<string>();
+  const foreign = new Set<string>();
   for (const k of loc.keyframes)
     if (names.has(k.name)) {
       const uses = source.match(
@@ -880,7 +903,13 @@ function analyze(source: string, selector: string): Analysis | string {
       for (const blk of k.blocks)
         for (const d of blk.declarations) {
           animated.add(d.property);
-          if ((uses?.length ?? 0) > 1) shared.add(d.property);
+          if (
+            (uses?.length ?? 0) > 1 ||
+            ![d.property, written(source, d)].some((p) =>
+              isEditTrack(k.name, ruleSelText(rule), p),
+            )
+          )
+            foreign.add(d.property);
         }
     }
 
@@ -891,19 +920,18 @@ function analyze(source: string, selector: string): Analysis | string {
   const inStates = rule.states.some((st) =>
     st.declarations.some((d) => TRANSFORM_PROPS.includes(d.property)),
   );
-  const tfBlock = tfAnimated
-    ? ANIMATED_TRANSFORM
-    : ["translate", "rotate", "scale"].some(has)
-      ? "it uses the translate/rotate/scale properties; edit them in the inspector"
-      : tfDecls.length > 1
-        ? "it has several transform declarations"
-        : !fns
-          ? "its transform uses var(), input() or calc()"
-          : !fns.every(unitsOk)
-            ? "its transform uses units other than px and deg"
-            : inStates
-              ? "a :hover or :state() block also sets its transform"
-              : null;
+  const staticBlock = ["translate", "rotate", "scale"].some(has)
+    ? "it uses the translate/rotate/scale properties; edit them in the inspector"
+    : tfDecls.length > 1
+      ? "it has several transform declarations"
+      : !fns
+        ? "its transform uses var(), input() or calc()"
+        : !fns.every(unitsOk)
+          ? "its transform uses units other than px and deg"
+          : inStates
+            ? "a :hover or :state() block also sets its transform"
+            : null;
+  const tfBlock = tfAnimated ? ANIMATED_TRANSFORM : staticBlock;
   return {
     rule,
     parent: b.inDefinition ? null : findParent(loc.rules, rule),
@@ -911,7 +939,8 @@ function analyze(source: string, selector: string): Analysis | string {
     last,
     has,
     animated,
-    shared,
+    foreign,
+    staticBlock,
     tfBlock,
     tfAnimated,
     fns,
@@ -964,6 +993,12 @@ function wrapRefusal(source: string, a: Analysis): string | null {
   return null;
 }
 
+/** Why an element whose transform is animated can't be resized from the canvas. */
+const resizeRefusal = (keyed: boolean): string =>
+  keyed
+    ? "its transform is animated by a shared or hand-written animation; change its size in the inspector"
+    : "its transform is animated; turn on auto-key to resize it at the playhead, or change its size in the inspector";
+
 /** A property's value at the playhead as source text, given its static value. */
 type LiveValue = (property: string, staticValue: string) => string | null;
 
@@ -994,14 +1029,11 @@ export function describeMovability(
     return `${p} is ${v}, not a plain number`;
   };
 
+  const inPlace = keyed && keyedTransform(a);
+  // A keyed edit writes the animated transform as if it were static; autoKeyEdit keys it.
+  const tfBlock = inPlace ? null : a.tfBlock;
   let move: Handling;
-  if (
-    keyed &&
-    a.tfBlock === ANIMATED_TRANSFORM &&
-    a.fns?.every(unitsOk) &&
-    !TRANSFORM_PROPS.some((p) => a.shared.has(p))
-  )
-    move = { how: "transform" };
+  if (inPlace) move = { how: "transform" };
   else if (a.tfAnimated) {
     const p = a.parent;
     const pa = p && analyze(source, ruleSelText(p));
@@ -1028,7 +1060,7 @@ export function describeMovability(
     move = bad
       ? { how: "disabled", reason: bad }
       : (a.animated.has(px) || a.animated.has(py)) &&
-          !(keyed && !a.shared.has(px) && !a.shared.has(py))
+          !(keyed && !a.foreign.has(px) && !a.foreign.has(py))
         ? { how: "transform" }
         : { how: "geometry" };
   } else move = { how: "transform" };
@@ -1036,8 +1068,8 @@ export function describeMovability(
   const hasMatrix = !!a.fns?.some((f) => f.name === "matrix");
   const origin = originKind(a);
   const transformOnly = (): Handling =>
-    a.tfBlock
-      ? { how: "disabled", reason: a.tfBlock }
+    tfBlock
+      ? { how: "disabled", reason: tfBlock }
       : hasMatrix
         ? { how: "disabled", reason: "its transform uses matrix()" }
         : origin === "bound"
@@ -1051,12 +1083,14 @@ export function describeMovability(
   if (SIZE[type]) {
     const props = SIZE[type];
     const bad = props.map(plainProp).find((r) => r);
-    const anim = props.find((p) => a.animated.has(p));
+    const anim = props.find(
+      (p) => a.animated.has(p) && !(keyed && !a.foreign.has(p)),
+    );
     scale = bad
       ? { how: "disabled", reason: bad }
       : anim
         ? { how: "disabled", reason: `${anim} is animated by @keyframes` }
-        : origin === "bound" || (origin === "relative" && a.tfBlock)
+        : origin === "bound" || (origin === "relative" && tfBlock)
           ? {
               how: "disabled",
               reason:
@@ -1066,7 +1100,15 @@ export function describeMovability(
             ? { how: "disabled", reason: "its transform uses matrix()" }
             : { how: "geometry" };
   } else {
-    scale = transformOnly();
+    scale =
+      tfBlock === ANIMATED_TRANSFORM
+        ? {
+            how: "disabled",
+            reason: resizeRefusal(
+              keyed || TRANSFORM_PROPS.some((p) => a.foreign.has(p)),
+            ),
+          }
+        : transformOnly();
     const fns = a.fns ?? [];
     if (scale.how === "transform") {
       if (
@@ -1083,7 +1125,10 @@ export function describeMovability(
         scale = { how: "disabled", reason: "its scale is 0" };
     }
   }
-  return { move, scale, rotate: transformOnly() };
+  // Off auto-key, an animated element turns through its wrapper group, as it moves.
+  const rotate =
+    move.how === "wrapper" || move.how === "wrap" ? move : transformOnly();
+  return { move, scale, rotate };
 }
 
 /** Move by (dx, dy), in the parent space of the rule that is written (the wrapper's for `wrapper`). */
@@ -1203,9 +1248,19 @@ export function rotationPivot(
     : frame.o;
 }
 
+/** The transform text a write starts from: the pose at the playhead when keyed in place, else the static value. */
+function tfFrom(
+  a: Analysis,
+  live?: LiveValue,
+): { value: string; block: string | null } {
+  return live && keyedTransform(a)
+    ? { value: live("transform", a.tfValue) || a.tfValue, block: null }
+    : { value: a.tfValue, block: a.tfBlock };
+}
+
 /** Translate entry when it changes; the transform keeps every other function. */
 function translateEntries(
-  a: Analysis,
+  tf: { value: string; block: string | null },
   t: Pt,
   next: Pt,
   extra: Partial<Record<Channel, number>> = {},
@@ -1216,20 +1271,22 @@ function translateEntries(
     set.ty = next.y;
   }
   if (Object.keys(set).length === 0) return {};
-  if (a.tfBlock) return a.tfBlock;
-  const v = setTransformChannels(a.tfValue, set);
+  if (tf.block) return tf.block;
+  const v = setTransformChannels(tf.value, set);
   return v === null ? "transform could not be edited" : { transform: v };
 }
 
 /** Resize by (fx, fy) about a local anchor that stays put: geometry for shape types, scale() otherwise. */
+// `live`: keyed at the playhead, so the frame is the live pose and no origin is added (it would move every other key).
 export function resizeElement(
   source: string,
   selector: string,
   type: string,
   frame: Frame,
   change: { fx: number; fy: number; anchor: Pt },
+  live?: LiveValue,
 ): SourceEditResult {
-  const mv = describeMovability(source, selector, type);
+  const mv = describeMovability(source, selector, type, !!live);
   if (!mv) return fail(`no rule matches selector '${selector}'`);
   if (mv.scale.how !== "geometry" && mv.scale.how !== "transform")
     return fail(
@@ -1239,6 +1296,13 @@ export function resizeElement(
     );
   const base = parseSelectorArg(selector).base;
   const a = analyze(source, base) as Analysis;
+  const from = tfFrom(a, live);
+  const refused = (r: string) =>
+    fail(
+      r === ANIMATED_TRANSFORM
+        ? resizeRefusal(!!live || TRANSFORM_PROPS.some((p) => a.foreign.has(p)))
+        : r,
+    );
   const { fx, fy, anchor: q } = change;
   if (!(fx > 0 && fy > 0)) return fail("flipping is not supported");
   const A = placed(frame, q);
@@ -1277,8 +1341,8 @@ export function resizeElement(
       y: s.y.unit === "%" ? nb.y + (s.y.value / 100) * nb.height : frame.o.y,
     };
     const t2 = sub(sub(A, o2), lin(frame.m, sub(q, o2)));
-    const tf = translateEntries(a, frame.t, t2);
-    if (typeof tf === "string") return fail(tf);
+    const tf = translateEntries(from, frame.t, t2);
+    if (typeof tf === "string") return refused(tf);
     return setDeclarations(source, base, { ...entries, ...tf });
   }
 
@@ -1292,10 +1356,58 @@ export function resizeElement(
     frame.m[2] * g.x,
     frame.m[3] * g.y,
   ];
-  const addOrigin = needsNumericOrigin(a, type);
+  const addOrigin = !live && needsNumericOrigin(a, type);
   const o2 = addOrigin ? centre(frame.box) : frame.o;
   const t2 = sub(sub(A, o2), lin(m2, sub(q, o2)));
-  const tf = translateEntries(a, frame.t, t2, { sx, sy });
+  const tf = translateEntries(from, frame.t, t2, { sx, sy });
+  if (typeof tf === "string") return refused(tf);
+  return setDeclarations(source, base, {
+    ...tf,
+    ...(addOrigin ? { "transform-origin": `${o2.x}px ${o2.y}px` } : {}),
+  });
+}
+
+/** The frame of a group that has no transform yet (a wrapper `wrapInGroup` just made). */
+const IDENTITY_FRAME: Frame = {
+  t: { x: 0, y: 0 },
+  o: { x: 0, y: 0 },
+  m: [1, 0, 0, 1],
+  rotate: 0,
+  scaleX: 1,
+  scaleY: 1,
+  originSpec: { x: { value: 0, unit: "px" }, y: { value: 0, unit: "px" } },
+  box: { x: 0, y: 0, width: 0, height: 0 },
+};
+
+/** Set `base`'s rotate to `degrees` so its local point `q` stays put; adds an origin at `q` when the rule needs a numeric one, else shifts translate. */
+function turnAbout(
+  source: string,
+  base: string,
+  type: string,
+  frame: Frame,
+  degrees: number,
+  q: Pt,
+  live?: LiveValue,
+): SourceEditResult {
+  const a = analyze(source, base);
+  if (typeof a === "string") return fail(a);
+  // NOTE: keyed, translate holds the pivot at the key only; keying a numeric origin too would hold it between keys.
+  const addOrigin = !live && needsNumericOrigin(a, type);
+  const o2 = addOrigin ? { x: round2(q.x), y: round2(q.y) } : frame.o;
+  // Rotate is the outermost linear factor, so the new linear part is R(Δ)·L.
+  const r = ((degrees - frame.rotate) * Math.PI) / 180;
+  const [c, s] = [Math.cos(r), Math.sin(r)];
+  const [m0, m1, m2, m3] = frame.m;
+  const m: Frame["m"] = [
+    c * m0 - s * m2,
+    c * m1 - s * m3,
+    s * m0 + c * m2,
+    s * m1 + c * m3,
+  ];
+  const t2 = sub(sub(placed(frame, q), o2), lin(m, sub(q, o2)));
+  const tf = translateEntries(tfFrom(a, live), frame.t, t2, {
+    rotate: degrees,
+  });
   if (typeof tf === "string") return fail(tf);
   return setDeclarations(source, base, {
     ...tf,
@@ -1303,32 +1415,55 @@ export function resizeElement(
   });
 }
 
-/** Set the rotate channel to `degrees` about the pivot `rotationPivot` reports. */
+/** Rotate about the pivot `rotationPivot` reports: the rule's rotate becomes `degrees`, or for `wrapper`/`wrap` the wrapper's (`wrapper`: its frame). */
+// `live`: keyed at the playhead, so the frame is the live pose and no origin is added (it would move every other key).
 export function rotateElement(
   source: string,
   selector: string,
   type: string,
   frame: Frame,
   degrees: number,
+  live?: LiveValue,
+  wrapper?: Frame,
 ): SourceEditResult {
-  const mv = describeMovability(source, selector, type);
+  const mv = describeMovability(source, selector, type, !!live);
   if (!mv) return fail(`no rule matches selector '${selector}'`);
-  if (mv.rotate.how !== "transform")
-    return fail(
-      mv.rotate.how === "disabled" ? mv.rotate.reason : "not rotatable",
-    );
+  const h = mv.rotate;
   const base = parseSelectorArg(selector).base;
-  const a = analyze(source, base) as Analysis;
-  const addOrigin = needsNumericOrigin(a, type);
-  const o2 = addOrigin ? centre(frame.box) : frame.o;
-  // The pivot's parent position stays put: t' + o' = t + o + L(o' - o).
-  const t2 = sub(placed(frame, o2), o2);
-  const tf = translateEntries(a, frame.t, t2, { rotate: degrees });
-  if (typeof tf === "string") return fail(tf);
-  return setDeclarations(source, base, {
-    ...tf,
-    ...(addOrigin ? { "transform-origin": `${o2.x}px ${o2.y}px` } : {}),
-  });
+  const pivot = rotationPivot(source, base, type, frame);
+  if (h.how === "wrap" && !h.refusal) {
+    const w = wrapInGroup(source, base);
+    if (!w.ok) return w;
+    if (describeMovability(w.source, selector, type)?.rotate.how !== "wrapper")
+      return fail(h.reason);
+    return rotateElement(
+      w.source,
+      selector,
+      type,
+      frame,
+      degrees,
+      undefined,
+      IDENTITY_FRAME,
+    );
+  }
+  if (h.how === "wrapper") {
+    if (!wrapper) return fail("its wrapper group could not be measured");
+    const [m0, m1, m2, m3] = wrapper.m;
+    // The canvas previews the turn inside the wrapper; that matches only a wrapper without skew or uneven scale.
+    if (Math.abs(m0 - m3) > 1e-6 || Math.abs(m1 + m2) > 1e-6)
+      return fail(`${h.selector} is skewed or scaled unevenly`);
+    return turnAbout(
+      source,
+      h.selector,
+      "group",
+      wrapper,
+      degrees,
+      placed(frame, pivot),
+    );
+  }
+  if (h.how !== "transform")
+    return fail(h.how === "disabled" ? h.reason : "not rotatable");
+  return turnAbout(source, base, type, frame, degrees, pivot, live);
 }
 
 /** Wrap the rule in a group carrying an identity translate (and its z-index), for moving an animated element. */

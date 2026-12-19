@@ -256,6 +256,7 @@ import {
   setTransformChannels,
   wrapInGroup,
 } from "./source-edits";
+import { autoKeyEdit } from "./timeline-edits";
 
 function nodeById(src: string, id: string): SceneNode {
   const walk = (n: SceneNode): SceneNode | null =>
@@ -914,5 +915,225 @@ test("duplicateRule then moveElement moves only the copy (geometry and wrapper)"
   expect(moved.startsWith(wrapped.trimEnd())).toBe(true);
   expect(moved).toContain(
     "#w-1 {\n  transform: translate(55px, 65px);\n\n  > #s-1 {",
+  );
+});
+
+// --- auto-key and animated transforms ----------------------------------------
+
+const HEAD = ":root { width: 800px; height: 600px; duration: 5s; }\n";
+
+/** A keyed canvas edit at `timeMs`, as app.tsx composes it: the write from the live pose, then autoKeyEdit. */
+function keyAt(
+  src: string,
+  timeMs: number,
+  edit: (s: string) => ReturnType<typeof resizeElement>,
+): string {
+  const next = ok(edit(src));
+  const r = autoKeyEdit(src, next, "#p", { timeMs, lengthMs: 5000 });
+  if (!r?.ok) throw new Error("not keyed");
+  return r.source;
+}
+
+/** The node's frame at the playhead: the static rule with its transform swapped for the live value. */
+const liveFrame = (src: string, transform: string, box: Box) =>
+  frameOf(
+    nodeById(
+      src.replace(/(#p \{[^}]*transform: )[^;]*/, `$1${transform}`),
+      "p",
+    ),
+    box,
+  );
+
+test("auto-key: resizes at two times key the live pose, static rule and origin untouched", () => {
+  const box = rectBox(0, 0, 10, 10);
+  const live = (t: string) => (p: string) => (p === "transform" ? t : null);
+  let a = `${HEAD}#p { type: path; d: 'M0 0 L10 10'; transform: translate(100px, 100px) scale(2); }`;
+  const s0 = "translate(100px, 100px) scale(2)";
+  a = keyAt(a, 1000, (s) =>
+    resizeElement(
+      s,
+      "#p",
+      "path",
+      liveFrame(s, s0, box),
+      { fx: 1.5, fy: 1, anchor: { x: 0, y: 0 } },
+      live(s0),
+    ),
+  );
+  const s1 = "translate(100px, 100px) scale(3, 2)";
+  expect(a).toMatch(
+    /20%[^{]*\{ transform: translate\(100px, 100px\) scale\(3, 2\); \}/,
+  );
+  // At 3s the pose holds the first key; the anchor (10, 10) stays put through translate.
+  a = keyAt(a, 3000, (s) =>
+    resizeElement(
+      s,
+      "#p",
+      "path",
+      liveFrame(s, s1, box),
+      { fx: 1, fy: 2, anchor: { x: 10, y: 10 } },
+      live(s1),
+    ),
+  );
+  expect(a).toMatch(
+    /60%[^{]*\{ transform: translate\(100px, 80px\) scale\(3, 4\); \}/,
+  );
+  expect(a).not.toContain("-wrap");
+  expect(a).not.toContain("transform-origin");
+  expect(a).toContain(
+    "#p { type: path; d: 'M0 0 L10 10'; transform: translate(100px, 100px) scale(2);",
+  );
+});
+
+test("auto-key: rotates at two times key the live pose about the box centre, no origin added", () => {
+  const box = rectBox(0, 0, 10, 10);
+  const live = (t: string) => (p: string) => (p === "transform" ? t : null);
+  let a = `${HEAD}#p { type: path; d: 'M0 0 L10 10'; transform: translate(100px, 100px); }`;
+  const s0 = "translate(100px, 100px)";
+  a = keyAt(a, 1000, (s) =>
+    rotateElement(s, "#p", "path", liveFrame(s, s0, box), 90, live(s0)),
+  );
+  expect(a).toMatch(
+    /20%[^{]*\{ transform: translate\(110px, 100px\) rotate\(90deg\); \}/,
+  );
+  const s1 = "translate(110px, 100px) rotate(90deg)";
+  const f1 = liveFrame(a, s1, box);
+  expect(rotationPivot(a, "#p", "path", f1)).toEqual({ x: 5, y: 5 });
+  a = keyAt(a, 3000, (s) =>
+    rotateElement(s, "#p", "path", liveFrame(s, s1, box), 180, live(s1)),
+  );
+  expect(a).toMatch(
+    /60%[^{]*\{ transform: translate\(110px, 110px\) rotate\(180deg\); \}/,
+  );
+  expect(a).not.toContain("-wrap");
+  expect(a).not.toContain("transform-origin");
+  expect(a).toContain(
+    "#p { type: path; d: 'M0 0 L10 10'; transform: translate(100px, 100px); animation:",
+  );
+});
+
+const LOOP = `${HEAD}@keyframes bob { to { transform: translate(0px, 20px); } }
+#p { type: path; d: 'M0 0 L10 10'; animation: bob 1s infinite alternate; }`;
+
+test("auto-key: an authored loop is not keyed into; the edit goes to the wrapper", () => {
+  const live = () => "translate(0px, 10px)";
+  const mv = describeMovability(LOOP, "#p", "path", true)!;
+  expect(mv.move.how).toBe("wrap");
+  expect(mv.rotate.how).toBe("wrap");
+  expect(mv.scale).toEqual({
+    how: "disabled",
+    reason:
+      "its transform is animated by a shared or hand-written animation; change its size in the inspector",
+  });
+  const moved = ok(moveElement(LOOP, "#p", "path", 5, 0, live));
+  expect(moved).toContain("#p-wrap {\n  transform: translate(5px, 0px);");
+  expect(moved).toContain(
+    "@keyframes bob { to { transform: translate(0px, 20px); } }",
+  );
+  // A track named the way auto-key names this element's transform track is keyed in place.
+  const own = LOOP.replaceAll("bob", "p-transform-2");
+  expect(describeMovability(own, "#p", "path", true)!.move.how).toBe(
+    "transform",
+  );
+  expect(describeMovability(own, "#p", "path", true)!.rotate.how).toBe(
+    "transform",
+  );
+  expect(describeMovability(own, "#q", "path", true)).toBeNull();
+  const other = LOOP.replaceAll("bob", "q-transform");
+  expect(describeMovability(other, "#p", "path", true)!.move.how).toBe("wrap");
+});
+
+test("rotate without auto-key: an animated element turns its wrapper about its own pivot", () => {
+  const src = `${HEAD}@keyframes spin { to { transform: rotate(360deg); } }
+#s { type: rect; x: 20px; y: 30px; width: 10px; height: 10px; animation: spin 2s infinite; }`;
+  const mv = describeMovability(src, "#s", "rect")!;
+  expect(mv.rotate).toMatchObject({ how: "wrap", refusal: null });
+  expect(mv.scale.how).toBe("geometry");
+  const box = rectBox(20, 30, 10, 10);
+  const frame = frameOf(nodeById(src, "s"), box);
+  const pivot = rotationPivot(src, "#s", "rect", frame);
+  expect(pivot).toEqual({ x: 25, y: 35 });
+  const out = ok(rotateElement(src, "#s", "rect", frame, 30));
+  expect(out).toContain("#s-wrap {");
+  expect(out).toMatch(/#s-wrap \{[^>]*rotate\(30deg\)/);
+  expect(out).toContain(
+    "@keyframes spin { to { transform: rotate(360deg); } }",
+  );
+  near(world(out, "s", pivot), world(src, "s", pivot));
+  const c = world(src, "s", { x: 20, y: 30 });
+  const r = (30 * Math.PI) / 180;
+  const d = { x: c.x - 25, y: c.y - 35 };
+  near(world(out, "s", { x: 20, y: 30 }), {
+    x: 25 + d.x * Math.cos(r) - d.y * Math.sin(r),
+    y: 35 + d.x * Math.sin(r) + d.y * Math.cos(r),
+  });
+  // A second turn reads the wrapper's frame and keeps the same pivot.
+  expect(describeMovability(out, "#s", "rect")!.rotate).toEqual({
+    how: "wrapper",
+    selector: "#s-wrap",
+  });
+  const w = frameOf(nodeById(out, "s-wrap"), rectBox(0, 0, 0, 0));
+  const out2 = ok(rotateElement(out, "#s", "rect", frame, 75, undefined, w));
+  expect(out2).toMatch(/rotate\(75deg\)/);
+  near(world(out2, "s", pivot), world(src, "s", pivot));
+});
+
+test("resize without auto-key: a transform-scaled animated element is refused in plain words", () => {
+  const src = `${HEAD}@keyframes p-transform { to { transform: rotate(360deg); } }
+#p { type: path; d: 'M0 0 L10 10'; animation: p-transform 2s infinite; }`;
+  expect(describeMovability(src, "#p", "path")!.scale).toEqual({
+    how: "disabled",
+    reason:
+      "its transform is animated; turn on auto-key to resize it at the playhead, or change its size in the inspector",
+  });
+  // Auto-key wouldn't help with a hand-written loop, so the wording leaves it out.
+  const spin = src.replaceAll("p-transform", "spin");
+  expect(describeMovability(spin, "#p", "path")!.scale).toMatchObject({
+    reason:
+      "its transform is animated by a shared or hand-written animation; change its size in the inspector",
+  });
+});
+
+test("rotate without auto-key: mid-turn, the wrapper turns about the element's live pivot, origin rounded", () => {
+  const src = `${HEAD}@keyframes spin { to { transform: rotate(360deg); } }
+#s { type: rect; x: 20px; y: 30px; width: 10px; height: 10px; transform: rotate(40deg); animation: spin 2s infinite; }`;
+  const frame = frameOf(nodeById(src, "s"), rectBox(20, 30, 10, 10));
+  expect(frame.rotate).toBe(40);
+  const pivot = rotationPivot(src, "#s", "rect", frame);
+  const out = ok(rotateElement(src, "#s", "rect", frame, 25));
+  expect(out).toMatch(
+    /transform-origin: -?\d+(?:\.\d{1,2})?px -?\d+(?:\.\d{1,2})?px;/,
+  );
+  near(world(out, "s", pivot), world(src, "s", pivot));
+});
+
+test("auto-key: geometry resizes at two times key x/width from the live box, static rule untouched", () => {
+  const head = `${HEAD}#p { type: rect; x: 10px; y: 10px; width: 20px; height: 10px; }`;
+  const at = (s: string, box: Box, fx: number, timeMs: number) => {
+    const n = nodeById(
+      s.replace(
+        /x: 10px; y: 10px; width: 20px/,
+        `x: ${box.x}px; y: 10px; width: ${box.width}px`,
+      ),
+      "p",
+    );
+    return keyAt(s, timeMs, (src) =>
+      resizeElement(
+        src,
+        "#p",
+        "rect",
+        frameOf(n, box),
+        { fx, fy: 1, anchor: { x: box.x, y: 10 } },
+        () => null,
+      ),
+    );
+  };
+  let a = at(head, rectBox(10, 10, 20, 10), 2, 1000);
+  expect(a).toMatch(/20%[^{]*\{ width: 40px; \}/);
+  // At 3s the live box is the first key's 40px wide; doubling it keys 80px, not 40px.
+  a = at(a, rectBox(10, 10, 40, 10), 2, 3000);
+  expect(a).toMatch(/60%[^{]*\{ width: 80px; \}/);
+  expect(a).not.toContain("transform");
+  expect(a).toContain(
+    "#p { type: rect; x: 10px; y: 10px; width: 20px; height: 10px;",
   );
 });

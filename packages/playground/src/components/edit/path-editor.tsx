@@ -343,7 +343,7 @@ export function PathEditor({
     };
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space") c.space = e.type === "keydown";
+      if (e.code === "Space") c.space = e.type === "keydown" && !isTyping(e);
       if (e.type !== "keydown" || isTyping(e) || e.defaultPrevented) return;
       const stop = () => {
         e.preventDefault();
@@ -362,10 +362,16 @@ export function PathEditor({
       }
       const mod = e.metaKey || e.ctrlKey || e.altKey;
       const at = c.sel !== null ? c.flat[c.sel] : undefined;
-      if ((e.key === "Delete" || e.key === "Backspace") && !mod && inArea) {
-        // Never falls through to the canvas layer's delete-the-layer.
+      // Only with a point selected; otherwise the key goes on (the canvas layer won't delete while an editor is open).
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        !mod &&
+        inArea &&
+        c.model &&
+        at &&
+        c.sel !== null
+      ) {
         stop();
-        if (!c.model || !at || c.sel === null) return;
         const next = deletePoint(c.model, at[0], at[1]);
         if (!next) {
           toast.error("A path needs at least two points");

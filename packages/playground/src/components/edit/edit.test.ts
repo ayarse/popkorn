@@ -360,6 +360,53 @@ test("resizeFactors: edge handles scale one axis about the centre; Shift and cla
   });
 });
 
+test("a flat box (a straight line) measures, resizes along its length and rotates", () => {
+  // A horizontal 100-unit line, its parent at 2x in client px.
+  const local: Affine = [1, 0, 0, 1, 20, 30];
+  const parentToClient: Affine = [2, 0, 0, 2, 5, 5];
+  const toC = (p: P) => apply(parentToClient, p);
+  const parentQuad = [
+    { x: 20, y: 30 },
+    { x: 120, y: 30 },
+    { x: 120, y: 30 },
+    { x: 20, y: 30 },
+  ];
+  const quad = parentQuad.map(toC);
+  expect(measureQuad(quad, parentQuad, local)).toBeNull();
+  const m = measureQuad(quad, parentQuad, local, parentToClient);
+  if (!m) throw new Error("degenerate");
+  expect(m.box).toEqual({ x: 0, y: 0, width: 100, height: 0 });
+  // The end handle (a corner of the flat box) stretches the length only, with or without Shift.
+  for (const uniform of [false, true]) {
+    const r = resizeDrag(m, { hx: 1, hy: 1 }, { x: 100, y: 40 }, uniform);
+    expect(r.fx).toBeCloseTo(1.5);
+    expect(r.fy).toBe(1);
+    expect(r.ghost.every((c) => Number.isFinite(c.x + c.y))).toBe(true);
+    expectNear([r.ghost[1]], [toC({ x: 170, y: 30 })]);
+  }
+  const fromCentre = resizeDrag(
+    m,
+    { hx: -1, hy: 0 },
+    { x: -20, y: 0 },
+    true,
+    true,
+  );
+  expect(fromCentre.fx).toBeCloseTo(1.2);
+  expect(fromCentre.fy).toBe(1);
+  // A turn about the line's centre keeps the centre and swings the ends.
+  const r = rotateDrag(
+    m,
+    { x: 50, y: 0 },
+    { x: 170, y: 30 },
+    { x: 70, y: 130 },
+    0,
+    false,
+  );
+  if (!r) throw new Error("no rotate");
+  expect(r.target).toBeCloseTo(90);
+  expectNear([r.ghost[1]], [toC({ x: 70, y: 80 })]);
+});
+
 test("resizeFactors from the centre: the opposite side mirrors", () => {
   const b = { x: 0, y: 0, width: 100, height: 50 };
   expect(

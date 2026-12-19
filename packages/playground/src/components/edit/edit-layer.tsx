@@ -70,11 +70,12 @@ import {
 } from "@/components/edit/scene-keys";
 import {
   boxQuad,
+  childKeys,
+  clickScope,
   clickTarget,
   deeperTarget,
   marqueeSelection,
   moveDelta,
-  parentOf,
   quadsTouch,
   rectQuad,
   toggleIn,
@@ -510,6 +511,8 @@ export function EditLayer({
     onSelectMany,
     marquee: null as Marquee | null,
     pending: null as Pt[] | null,
+    /** A write has not been rebuilt yet, so the nodes still show the old source. */
+    stale: null as object | null,
     nudge: { at: 0, run: 0 },
     /** The preview transforms this layer has set on the player (parent space). */
     preview: null as Preview[] | null,
@@ -590,11 +593,21 @@ export function EditLayer({
       const quad = p.getNodeQuad(key);
       if (!quad) return null;
       const par = quad.map((c) => p.pointToNodeParent(key, c.x, c.y));
-      if (par.some((c) => !c)) return null;
+      // Three probes off the box, so a flat box (a straight line) still maps.
+      const probes: [Pt, Pt, Pt] = [
+        quad[0],
+        { x: quad[0].x + 100, y: quad[0].y },
+        { x: quad[0].x, y: quad[0].y + 100 },
+      ];
+      const pp = probes.map((c) => p.pointToNodeParent(key, c.x, c.y));
+      if (par.some((c) => !c) || pp.some((c) => !c)) return null;
+      const toClient = affineFrom3(pp as [Pt, Pt, Pt], probes);
+      if (!toClient) return null;
       const m = measureQuad(
         quad,
         par as Pt[],
         fromMatrix(computeLocalMatrix(n)),
+        toClient,
       );
       return m && { ...m, node: n, frame: frameOf(n, m.box) };
     } finally {
@@ -752,18 +765,27 @@ export function EditLayer({
         return {
           ghost: null,
           preview: [{ key, m: r.preview }],
-          edit: () => resizeElement(src, sel, ty, frame, r),
+          edit: () => resizeElement(src, sel, ty, frame, r, poseOf(l)),
         };
       }
       const a = p.pointToNodeParent(key, d.x0, d.y0);
       const b = p.pointToNodeParent(key, d.x, d.y);
       const pivot = rotationPivot(src, sel, ty, frame);
-      const r = a && b && rotateDrag(m, pivot, a, b, frame.rotate, d.shift);
-      if (!r) return null;
+      // Through a wrapper the angle is the wrapper's (0 for one the edit makes); the preview stays on the element.
+      const how = l.movability?.rotate.how;
+      const wn =
+        how === "wrapper" && l.sceneRoot
+          ? (nodeAtKey(l.sceneRoot, parentKey(key)) as SceneNode | null)
+          : null;
+      const wrap = wn ? frameOf(wn, m.box) : undefined;
+      const from = wrap ? wrap.rotate : how === "wrap" ? 0 : frame.rotate;
+      const r = a && b && rotateDrag(m, pivot, a, b, from, d.shift);
+      if (!r || (how === "wrapper" && !wrap)) return null;
       return {
         ghost: null,
         preview: [{ key, m: r.preview }],
-        edit: () => rotateElement(src, sel, ty, frame, r.target),
+        edit: () =>
+          rotateElement(src, sel, ty, frame, r.target, poseOf(l), wrap),
       };
     },
     [measure],
@@ -926,6 +948,9 @@ export function EditLayer({
     HANDLES.forEach((hd, i) => {
       const el = handleEls.current[i];
       if (!el) return;
+      // An edge handle that only resizes a flat axis would cover a line's body and do nothing.
+      const flat = (hd.hx === 0 && h < 1e-3) || (hd.hy === 0 && w < 1e-3);
+      el.style.display = flat ? "none" : "";
       const sx = span(hd.hx, w);
       const sy = span(hd.hy, h);
       place(el, sx, sy);
@@ -1013,6 +1038,15 @@ export function EditLayer({
         coalesceKey,
       });
       if (changed && r.ok) l.source = r.source;
+      if (changed && l.player) {
+        const tok = {};
+        l.stale = tok;
+        const fresh = () => {
+          if (l.stale === tok) l.stale = null;
+        };
+        l.player.addEventListener("popkorn:ready", fresh, { once: true });
+        setTimeout(fresh, 2000);
+      }
       if (!changed || !ghost || !l.player) return changed;
       l.pending = ghost;
       const clear = () => {
@@ -1476,10 +1510,10 @@ export function EditLayer({
         });
       if (deep) walk(root, "@");
       else {
-        const scope = l.selKey ? parentOf(l.selKey) : "@";
-        nodeAtKey(root, scope)?.children.forEach((_, i) => {
-          add(scope === "@" ? `@${i}` : `${scope}.${i}`);
-        });
+        const scope = clickScope(l.selKey);
+        childKeys(scope, nodeAtKey(root, scope)?.children.length ?? 0).forEach(
+          add,
+        );
       }
       return out;
     };
@@ -1548,7 +1582,12 @@ export function EditLayer({
           alt: e.altKey,
           mod: e.metaKey || e.ctrlKey,
         });
-        if (!d.started && Math.hypot(d.x - d.x0, d.y - d.y0) > DRAG_SLOP) {
+        // A drag right after a write (a flushed nudge) waits for the rebuild, so it measures the written pose.
+        if (
+          !d.started &&
+          !l.stale &&
+          Math.hypot(d.x - d.x0, d.y - d.y0) > DRAG_SLOP
+        ) {
           d.started = true;
           if (d.kind === "move") d.snap = snapFor();
           if (!area.hasPointerCapture(d.id)) area.setPointerCapture(d.id);
@@ -2016,6 +2055,25 @@ export function EditLayer({
         // Also stops the browser's own page zoom on Cmd/Ctrl +/-.
         e.preventDefault();
         zoomKey(e.code);
+        return;
+      }
+      // Select all: every candidate a plain marquee would take, at the current click depth.
+      if (
+        mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.code === "KeyA" &&
+        l.tool === "select" &&
+        !l.editing &&
+        !l.pen &&
+        l.sceneRoot &&
+        (!focus || focus === document.body || area.contains(focus))
+      ) {
+        e.preventDefault();
+        const root = l.sceneRoot;
+        l.onSelectMany(
+          marqueeCands(false).flatMap((c) => selectionAt(root, c.key) ?? []),
+        );
         return;
       }
       let action: LayerAction | null = null;

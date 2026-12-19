@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Selection } from "./scene-keys";
 import {
+  childKeys,
+  clickScope,
   clickTarget,
   deeperTarget,
   marqueeSelection,
@@ -148,4 +150,10 @@ describe("move delta", () => {
     expect(locked.dy).toBe(0);
     expect(locked.guides.every((g) => g.axis === "x")).toBe(true);
   });
+});
+
+test("select all: the children of the primary's parent, or the top level", () => {
+  expect(childKeys(clickScope(null), 3)).toEqual(["@0", "@1", "@2"]);
+  expect(childKeys(clickScope("@1"), 2)).toEqual(["@0", "@1"]);
+  expect(childKeys(clickScope("@1.0.2"), 2)).toEqual(["@1.0.0", "@1.0.1"]);
 });

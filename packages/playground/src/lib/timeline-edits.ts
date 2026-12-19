@@ -14,6 +14,7 @@ import {
 import {
   applySplices,
   commitValidated,
+  editTrackStem,
   escapeRe,
   fail,
   getDeclarations,
@@ -1373,7 +1374,7 @@ export function addAnimation(
     );
 
   const { base } = parseSelectorArg(selector);
-  const name = freshName(cur.sheet, `${base.replace(/^[#.]/, "")}-${property}`);
+  const name = freshName(cur.sheet, editTrackStem(base, property));
   const pct = round2((timeMs / duration) * 100);
   const start =
     getDeclarations(source, selector)?.find(
