@@ -2826,42 +2826,103 @@ export const examples: Example[] = [
 }
 ` },
   { key: "08-interactive--cursor.css", label: "Interactive: Cursor", source: `/* Author: AI Generated */
-/* Interactive — a firefly follows the cursor (input(cursor.*)) and flares on mouse down;
-   Sprout idles with layered keyframes, tracks the light with clamped eyes, and springs
-   on :hover/:active. */
+/* Interactive — a firefly lights a night meadow, all through input(cursor.*) bindings:
+   direct follow, parallax by depth, a clamped look-at, proximity blooms scrubbed by
+   animation-timeline, grass parting near the light, :hover/:active on Sprout, and a
+   press flare plus a ripple. With no pointer the firefly wanders on its own. */
 
 :root {
   width: 800px;
   height: 600px;
-  background: #0a1622;
-  --cursor-x: input(cursor.x);
-  --cursor-y: input(cursor.y);
+  duration: 12s;
+  background: #070d1c;
+  --t: input(time);
   --down: input(cursor.isDown);
-  /* pupil offset toward the cursor; written c*s - k so calc's \`-\` follows a digit (minifier-safe) */
-  --eye-x: clamp(-6, calc(var(--cursor-x) * 0.03 - 12), 6);
-  --eye-y: clamp(-5, calc(var(--cursor-y) * 0.03 - 9.54), 5);
+  /* 1 while the pointer has never entered (or inputs are frozen at 0,0) */
+  --idle: calc(1 - sign(input(cursor.x) + input(cursor.y)));
+  /* the light: the cursor, or a slow wander when idle */
+  --fx: calc(input(cursor.x) + var(--idle) * (470 + sin(var(--t) / 1900) * 190));
+  --fy: calc(input(cursor.y) + var(--idle) * (250 + sin(var(--t) / 1300) * 70 + cos(var(--t) / 2700) * 40));
+  /* parallax offsets from stage centre */
+  --px: calc(var(--fx) * 1 - 400);
+  --py: calc(var(--fy) * 1 - 300);
+  /* soft-saturating look direction from Sprout's eyes, -1..1 */
+  --dx: calc(var(--fx) * 1 - 300);
+  --dy: calc(var(--fy) * 1 - 385);
+  --look-x: calc(var(--dx) / (abs(var(--dx)) + 160));
+  --look-y: calc(var(--dy) / (abs(var(--dy)) + 160));
+  /* 0 far .. 1 close: the light is near Sprout's face */
+  --near: clamp(0, 1.8 - hypot(var(--dx), var(--dy)) / 120, 1);
+  /* grass only parts when the light flies low */
+  --low: clamp(0, var(--fy) * 0.008 - 3.2, 1);
 }
 
-/* idle: slow squash/stretch breath with a gentle rock */
-@keyframes idle {
-  0%, 100% { transform: translateY(0px)  scale(1, 1)       rotate(-1.6deg); }
-  50%      { transform: translateY(-9px) scale(0.98, 1.05) rotate(1.6deg); }
+/* a press anywhere restarts the ripple */
+@machine press {
+  initial: rest;
+  state rest  { to: burst on pointerdown(:root); }
+  state burst {
+    to: burst on pointerdown(:root);
+    to: rest on complete;
+  }
 }
 
-/* faster bob composited on top of idle (animation-composition: add) */
-@keyframes flutter {
-  0%, 100% { translate: 0px 0px; }
-  50%      { translate: 0px -4px; }
+@keyframes breathe {
+  0%   { transform: scale(1, 1); }
+  50%  { transform: scale(1.025, 0.975); }
+  100% { transform: scale(1, 1); }
 }
 
 @keyframes blink {
-  0%, 92%, 100% { scale: 1 1; }
-  96%           { scale: 1 0.08; }
+  0%   { scale: 1 1; }
+  93%  { scale: 1 1; }
+  96%  { scale: 1.06 0.08; }
+  100% { scale: 1 1; }
 }
 
-@keyframes flicker {
-  0%, 100% { opacity: 0.55; }
-  50%      { opacity: 1; }
+@keyframes sway {
+  0%   { rotate: -7deg; }
+  50%  { rotate: 9deg; }
+  100% { rotate: -7deg; }
+}
+
+@keyframes hover-bob {
+  0%   { translate: 0px 0px; }
+  30%  { translate: 6px -5px; }
+  65%  { translate: -4px 4px; }
+  100% { translate: 0px 0px; }
+}
+
+@keyframes flutter {
+  0%   { scale: 1 1; }
+  100% { scale: 1 0.3; }
+}
+
+@keyframes pulse {
+  0%   { opacity: 0.75; }
+  50%  { opacity: 1; }
+  100% { opacity: 0.75; }
+}
+
+@keyframes ripple {
+  0%   { scale: 0.2; opacity: 0.9; }
+  100% { scale: 1; opacity: 0; }
+}
+
+@keyframes spark {
+  0%   { translate: 10px 0px; scale: 1; opacity: 1; }
+  100% { translate: 70px 0px; scale: 0.2; opacity: 0; }
+}
+
+/* scrubbed by proximity: bud (0) to open flower (1) */
+@keyframes bloom {
+  0%   { scale: 0.42; rotate: 0deg; inner-radius: 17px; }
+  100% { scale: 1; rotate: 40deg; inner-radius: 8px; }
+}
+
+@keyframes bloom-glow {
+  0%   { opacity: 0; scale: 0.4; }
+  100% { opacity: 1; scale: 1; }
 }
 
 #sky {
@@ -2870,7 +2931,310 @@ export const examples: Example[] = [
   y: 0;
   width: 800px;
   height: 600px;
-  fill: linear-gradient(#12314a 0%, #0a1622 70%, #071019 100%);
+  fill: linear-gradient(#0a1430 0%, #13264a 45%, #22406a 72%, #2c4f78 100%);
+}
+
+/* far layer: shifts least */
+#far {
+  transform: translate(calc(var(--px) * -0.02), calc(var(--py) * -0.015));
+
+  > #stars {
+    > #star {
+      type: circle;
+      repeat: 40;
+      cx: calc(mod(sibling-index() * 97, 820) - 10);
+      cy: calc(mod(sibling-index() * 53, 290) + 12);
+      r: calc(0.7 + mod(sibling-index() * 7, 5) * 0.28);
+      fill: #dfe8ff;
+      opacity: calc(0.45 + sin(var(--t) / (400 + mod(sibling-index() * 61, 500)) + sibling-index()) * 0.35);
+    }
+  }
+
+  > #ridge {
+    type: path;
+    d: "M -40 600 L -40 372 C 60 340 140 356 230 338 C 330 318 420 360 520 350 C 620 340 700 310 840 330 L 840 600 Z";
+    fill: linear-gradient(from 0px 320px to 0px 520px, #22406a, #111f3a);
+  }
+}
+
+/* mid layer: hills, flowers and Sprout */
+#mid {
+  transform: translate(calc(var(--px) * -0.045), calc(var(--py) * -0.03));
+
+  > #back-hill {
+    type: path;
+    d: "M -40 600 L -40 420 C 90 392 200 404 300 420 C 420 438 560 396 700 398 C 760 399 800 404 840 410 L 840 600 Z";
+    fill: linear-gradient(from 0px 395px to 0px 560px, #173052, #0c1830);
+  }
+
+  > #hill {
+    type: path;
+    d: "M -40 600 L -40 476 C 100 448 220 468 320 478 C 450 490 560 470 680 456 C 750 449 800 452 840 458 L 840 600 Z";
+    fill: linear-gradient(from 0px 450px to 0px 600px, #1a3a4c, #0a1724);
+  }
+
+  /* flower i stands at x = 445 + 66i; head height 64..108 from a hash */
+  > #stems {
+    > #stem {
+      type: path;
+      repeat: 5;
+      d: "M 0 0 C 4 -34 -5 -68 2 -100";
+      stroke: #2c6b5c;
+      stroke-width: 3px;
+      stroke-linecap: round;
+      translate: calc(445 + sibling-index() * 66) calc(478 - sibling-index() * 4);
+      scale: 1 calc(0.64 + mod(sibling-index() * 37, 5) * 0.11);
+    }
+  }
+
+  > #glows {
+    > #glow {
+      type: circle;
+      repeat: 5;
+      cx: 0;
+      cy: 0;
+      r: 46px;
+      fill: radial-gradient(circle 46px at 0px 0px, #ffd98a66 0%, #ffb86a22 45%, #ff9a6a00 100%);
+      mix-blend-mode: screen;
+      translate: calc(447 + sibling-index() * 66) calc(414 - sibling-index() * 4 - mod(sibling-index() * 37, 5) * 11);
+      animation: bloom-glow 1s linear;
+      animation-timeline: calc(1.7 - hypot(var(--fx) + sibling-index() * -66 - 447, var(--fy) + sibling-index() * 4 + mod(sibling-index() * 37, 5) * 11 - 414) / 110);
+    }
+  }
+
+  > #heads {
+    > #head {
+      type: star;
+      repeat: 5;
+      cx: 0;
+      cy: 0;
+      sides: 5;
+      outer-radius: 20px;
+      inner-radius: 8px;
+      outer-roundness: 70%;
+      fill: radial-gradient(circle 20px at 0px 0px, #fff6cf 0%, #ffc46a 24%, #f07aa2 58%, #8e4fb4 100%);
+      translate: calc(447 + sibling-index() * 66) calc(414 - sibling-index() * 4 - mod(sibling-index() * 37, 5) * 11);
+      animation: bloom 1s linear;
+      animation-timeline: calc(1.7 - hypot(var(--fx) + sibling-index() * -66 - 447, var(--fy) + sibling-index() * 4 + mod(sibling-index() * 37, 5) * 11 - 414) / 110);
+    }
+  }
+
+  > #sprout {
+    transform: translate(300px, 478px);
+
+    /* cast shadow swings away from the light */
+    > #cast {
+      type: ellipse;
+      cx: 0;
+      cy: 0;
+      rx: 78px;
+      ry: 13px;
+      fill: radial-gradient(circle 78px at 0px 0px, #02060dcc 0%, #02060d66 55%, #02060d00 100%);
+      translate: calc(var(--look-x) * -46) 2;
+      scale: calc(1.15 - var(--near) * 0.25) 1;
+    }
+
+    /* the whole body leans toward the light from its feet */
+    > #lean {
+      rotate: calc(var(--look-x) * 7deg);
+
+      /* :hover hops, :active squashes; transition springs both ways */
+      > #body {
+        cursor: pointer;
+        animation: breathe 3.7s ease-in-out infinite;
+        transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+        &:hover {
+          transform: translate(0px, -12px) scale(1.04, 1.05);
+          > #mouth { d: "M -15 -52 C -10 -38 10 -38 15 -52 C 6 -48 -6 -48 -15 -52 Z"; }
+        }
+        &:active {
+          transform: scale(1.14, 0.86);
+        }
+
+        /* arms lift as the light comes close, and cheer on a press */
+        > #arm-l {
+          type: path;
+          d: "M 2 -7 C -10 -6 -22 2 -27 14 C -14 15 -3 9 2 5 Z";
+          fill: #3aa587;
+          translate: -72 -38;
+          rotate: calc(var(--near) * 45deg + var(--down) * 55deg);
+        }
+
+        > #arm-r {
+          type: path;
+          d: "M -2 -7 C 10 -6 22 2 27 14 C 14 15 3 9 -2 5 Z";
+          fill: #3aa587;
+          translate: 72 -38;
+          rotate: calc(var(--near) * -45deg + var(--down) * -55deg);
+        }
+
+        > #shape {
+          type: path;
+          d: "M -76 -8 C -88 -70 -54 -146 4 -146 C 62 -146 90 -72 78 -10 C 74 6 -72 8 -76 -8 Z";
+          fill: linear-gradient(from 0px -146px to 0px 0px, #8ee8c6, #3fae8f 60%, #23705f);
+        }
+
+        /* warm light and cool shade slide across the body toward/away from the firefly */
+        > #shading {
+          clip-path: path("M -76 -8 C -88 -70 -54 -146 4 -146 C 62 -146 90 -72 78 -10 C 74 6 -72 8 -76 -8 Z");
+
+          > #shade {
+            type: ellipse;
+            cx: 0;
+            cy: -70;
+            rx: 90px;
+            ry: 90px;
+            fill: radial-gradient(circle 90px at 0px -70px, #08202ecc 0%, #08202e66 50%, #0b2a3a00 100%);
+            translate: calc(var(--look-x) * -70) calc(var(--look-y) * -50);
+          }
+
+          > #rim {
+            type: ellipse;
+            cx: 0;
+            cy: -80;
+            rx: 70px;
+            ry: 70px;
+            fill: radial-gradient(circle 70px at 0px -80px, #fff4c4ff 0%, #ffe39a77 45%, #ffd68000 100%);
+            mix-blend-mode: screen;
+            translate: calc(var(--look-x) * 62) calc(var(--look-y) * 58);
+            opacity: calc(0.55 + var(--near) * 0.45);
+          }
+        }
+
+        > #belly {
+          type: ellipse;
+          cx: 0;
+          cy: -42;
+          rx: 46px;
+          ry: 32px;
+          fill: radial-gradient(circle 46px at 0px -42px, #e8fff466 0%, #e8fff400 100%);
+        }
+
+        > #sprig {
+          transform: translate(6px, -144px);
+          rotate: calc(var(--look-x) * 12deg);
+
+          > #sprig-sway {
+            animation: sway 2.9s ease-in-out infinite;
+
+            > #stalk {
+              type: path;
+              d: "M 0 0 C -2 -14 4 -24 2 -36";
+              stroke: #3fae8f;
+              stroke-width: 5px;
+              stroke-linecap: round;
+            }
+
+            > #leaf {
+              type: path;
+              d: "M 2 -36 C 8 -52 30 -56 40 -46 C 32 -32 12 -30 2 -36 Z";
+              fill: linear-gradient(from 2px -50px to 40px -36px, #b4f5d6, #4cc29f);
+            }
+          }
+        }
+
+        /* eyes blink on the scale channel; pupils look via a soft-saturated offset */
+        > #eye-l {
+          translate: -30 -88;
+          animation: blink 4.3s ease-in-out infinite;
+
+          > #white-l { type: ellipse; cx: 0; cy: 0; rx: 17px; ry: 21px; fill: #f4fffb; }
+          > #pupil-l {
+            type: ellipse;
+            cx: 0;
+            cy: 0;
+            rx: 10px;
+            ry: 12px;
+            fill: #172f3a;
+            translate: calc(var(--look-x) * 7) calc(var(--look-y) * 8);
+            scale: calc(1 + var(--near) * 0.18 + var(--down) * 0.12);
+          }
+          > #glint-l {
+            type: circle;
+            cx: 3;
+            cy: -4;
+            r: 3.5px;
+            fill: #ffffff;
+            translate: calc(var(--look-x) * 7) calc(var(--look-y) * 8);
+          }
+        }
+
+        > #eye-r {
+          translate: 30 -88;
+          animation: blink 4.3s ease-in-out infinite;
+          animation-delay: 0.04s;
+
+          > #white-r { type: ellipse; cx: 0; cy: 0; rx: 17px; ry: 21px; fill: #f4fffb; }
+          > #pupil-r {
+            type: ellipse;
+            cx: 0;
+            cy: 0;
+            rx: 10px;
+            ry: 12px;
+            fill: #172f3a;
+            translate: calc(var(--look-x) * 7) calc(var(--look-y) * 8);
+            scale: calc(1 + var(--near) * 0.18 + var(--down) * 0.12);
+          }
+          > #glint-r {
+            type: circle;
+            cx: 3;
+            cy: -4;
+            r: 3.5px;
+            fill: #ffffff;
+            translate: calc(var(--look-x) * 7) calc(var(--look-y) * 8);
+          }
+        }
+
+        /* cheeks warm up as the light comes close */
+        > #cheek-l {
+          type: ellipse;
+          cx: -50;
+          cy: -60;
+          rx: 13px;
+          ry: 8px;
+          fill: #ff8fae;
+          opacity: calc(0.3 + var(--near) * 0.5);
+        }
+
+        > #cheek-r {
+          type: ellipse;
+          cx: 50;
+          cy: -60;
+          rx: 13px;
+          ry: 8px;
+          fill: #ff8fae;
+          opacity: calc(0.3 + var(--near) * 0.5);
+        }
+
+        > #mouth {
+          type: path;
+          d: "M -12 -54 C -7 -46 7 -46 12 -54 C 6 -51 -6 -51 -12 -54 Z";
+          fill: #1d3d45;
+          stroke: #1d3d45;
+          stroke-width: 3px;
+          stroke-linejoin: round;
+        }
+      }
+    }
+  }
+}
+
+/* near layer: shifts most; taller blades frame the edges */
+#near {
+  transform: translate(calc(var(--px) * -0.09), calc(var(--py) * -0.05));
+
+  /* blades lean away from a low light, falling off with distance, over an ambient sway */
+  > #grass {
+    > #blade {
+      type: path;
+      repeat: 30;
+      d: "M -5 0 C -4 -40 -2 -72 3 -100 C 3 -68 5 -36 6 0 Z";
+      fill: linear-gradient(from 0px -100px to 0px 0px, #1f4a4a, #07131c);
+      translate: calc(sibling-index() * 29 - 30) 604;
+      scale: calc(0.8 + mod(sibling-index() * 13, 4) * 0.15) calc(0.5 + mod(sibling-index() * 37, 7) * 0.1 + abs(sibling-index() * 1 - 15.5) * 0.045);
+      rotate: calc((sin(var(--t) / 700 + sibling-index() * 1.7) * 4 + (var(--fx) + sibling-index() * -29 + 30) / (abs(var(--fx) + sibling-index() * -29 + 30) + 40) * exp(abs(var(--fx) + sibling-index() * -29 + 30) * -0.011) * var(--low) * -50) * 1deg);
+    }
+  }
 }
 
 #vignette {
@@ -2879,171 +3243,180 @@ export const examples: Example[] = [
   y: 0;
   width: 800px;
   height: 600px;
-  fill: radial-gradient(circle 520px at 400px 300px, #00000000 45%, #050d16 100%);
+  fill: radial-gradient(circle 620px at 400px 300px, #04081200 50%, #04081255 78%, #040812cc 100%);
 }
 
-/* contact shadow under Sprout */
-#shadow {
-  type: ellipse;
-  cx: 400px;
-  cy: 452px;
-  rx: 118px;
-  ry: 20px;
-  fill: radial-gradient(#00000066 0%, #00000000 72%);
-}
-
-/* the body owns :hover/:active; face parts have no pseudo-state, so they never steal the hit */
-#sprout {
-  type: ellipse;
-  cx: 400px;
-  cy: 330px;
-  rx: 108px;
-  ry: 96px;
-  fill: radial-gradient(circle 150px at 356px 272px, #b7f0dd 0%, #5cc6ac 58%, #348d78 100%);
-  transform-origin: 50% 100%;
-  animation: idle 3.8s ease-in-out infinite, flutter 0.95s ease-in-out infinite;
-  animation-composition: replace, add;
-  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
-  &:hover  { transform: translateY(-10px) scale(1.06); }
-  &:active { transform: scale(1.15, 0.8); }
-
-  > #stem {
-    type: path;
-    d: "M 400 238 C 398 214 402 200 400 184";
-    fill: none;
-    stroke: #3f9d84;
-    stroke-width: 6px;
-    stroke-linecap: round;
-  }
-
-  > #leaf {
-    type: ellipse;
-    cx: 413px;
-    cy: 184px;
-    rx: 18px;
-    ry: 11px;
-    fill: #7fd8b0;
-    transform: rotate(-28deg);
-    transform-origin: 400px 184px;
-  }
-
-  > #belly {
-    type: ellipse;
-    cx: 400px;
-    cy: 356px;
-    rx: 74px;
-    ry: 60px;
-    fill: #ddf8ee;
-    opacity: 0.35;
-  }
-
-  /* eyes track via translate; blink animates the separate \`scale\` channel, so both apply */
-  > #eyeL {
-    type: ellipse;
-    cx: 366px;
-    cy: 318px;
-    rx: 15px;
-    ry: 19px;
-    fill: #203a44;
-    transform-origin: 366px 318px;
-    transform: translate(var(--eye-x), var(--eye-y));
-    animation: blink 4.2s ease-in-out infinite;
-  }
-
-  > #eyeR {
-    type: ellipse;
-    cx: 434px;
-    cy: 318px;
-    rx: 15px;
-    ry: 19px;
-    fill: #203a44;
-    transform-origin: 434px 318px;
-    transform: translate(var(--eye-x), var(--eye-y));
-    animation: blink 4.2s ease-in-out infinite;
-  }
-
-  > #glintL {
-    type: circle;
-    cx: 371px;
-    cy: 311px;
-    r: 5px;
-    fill: #ffffff;
-    transform: translate(var(--eye-x), var(--eye-y));
-  }
-
-  > #glintR {
-    type: circle;
-    cx: 439px;
-    cy: 311px;
-    r: 5px;
-    fill: #ffffff;
-    transform: translate(var(--eye-x), var(--eye-y));
-  }
-
-  > #cheekL {
-    type: ellipse;
-    cx: 344px;
-    cy: 348px;
-    rx: 13px;
-    ry: 8px;
-    fill: #ff96ab;
-    opacity: 0.5;
-  }
-
-  > #cheekR {
-    type: ellipse;
-    cx: 456px;
-    cy: 348px;
-    rx: 13px;
-    ry: 8px;
-    fill: #ff96ab;
-    opacity: 0.5;
-  }
-
-  > #mouth {
-    type: path;
-    d: "M 386 344 Q 400 356 414 344";
-    fill: none;
-    stroke: #2c5059;
-    stroke-width: 4px;
-    stroke-linecap: round;
-  }
-}
-
-/* firefly; the flare's opacity is bound to cursor.isDown */
-#fireflyGlow {
-  type: circle;
-  cx: var(--cursor-x);
-  cy: var(--cursor-y);
-  r: 46px;
-  fill: radial-gradient(#ffd97a55 0%, #ffb70300 68%);
-  animation: flicker 2.4s ease-in-out infinite;
-}
-
-#flare {
-  type: circle;
-  cx: var(--cursor-x);
-  cy: var(--cursor-y);
-  r: 132px;
-  fill: radial-gradient(#ffe6a800 40%, #ffdc7aaa 56%, #ffcf4d00 72%);
-  opacity: var(--down);
-}
-
+/* the light itself: everything below sits in the follow at (--fx, --fy) */
 #firefly {
-  type: circle;
-  cx: var(--cursor-x);
-  cy: var(--cursor-y);
-  r: 9px;
-  fill: radial-gradient(#ffffff 0%, #ffd166 55%, #ffab00 100%);
+  transform: translate(var(--fx), var(--fy));
+
+  /* a warm pool that lights whatever it passes over; a press flares it */
+  > #pool {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 300px;
+    fill: radial-gradient(circle 300px at 0px 0px, #ffdf9c99 0%, #ffd2805c 16%, #ffc66c30 38%, #ffba6014 62%, #ffb86006 82%, #ffb86000 100%);
+    mix-blend-mode: screen;
+    scale: calc(1 + var(--down) * 0.3);
+    opacity: calc(0.75 + var(--down) * 0.25);
+  }
+
+  > #ring {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 110px;
+    stroke: #ffe3a0;
+    stroke-width: 2px;
+    opacity: 0;
+    &:state(burst) { animation: ripple 0.9s cubic-bezier(0.2, 0, 0, 1); }
+  }
+
+  > #sparks {
+    > #ray {
+      repeat: 8;
+      rotate: calc(sibling-index() * 45deg + 20deg);
+
+      > #spark {
+        type: circle;
+        cx: 0;
+        cy: 0;
+        r: 3px;
+        fill: #fff0c0;
+        opacity: 0;
+        &:state(burst) { animation: spark 0.7s cubic-bezier(0.2, 0, 0, 1); }
+      }
+    }
+  }
+
+  > #bug {
+    animation: hover-bob 2.3s ease-in-out infinite;
+
+    > #halo {
+      type: circle;
+      cx: 0;
+      cy: 0;
+      r: 34px;
+      fill: radial-gradient(circle 34px at 0px 0px, #fff2c0aa 0%, #ffd36a44 40%, #ffb03000 100%);
+      mix-blend-mode: screen;
+      animation: pulse 1.9s ease-in-out infinite;
+      scale: calc(1 + var(--down) * 0.6);
+    }
+
+    > #wing-l {
+      type: ellipse;
+      cx: -5;
+      cy: -6;
+      rx: 6px;
+      ry: 9px;
+      fill: #dceaff88;
+      rotate: -30deg;
+      animation: flutter 0.09s linear infinite alternate;
+    }
+
+    > #wing-r {
+      type: ellipse;
+      cx: 5;
+      cy: -6;
+      rx: 6px;
+      ry: 9px;
+      fill: #dceaff88;
+      rotate: 30deg;
+      animation: flutter 0.09s linear infinite alternate;
+      animation-delay: 0.03s;
+    }
+
+    > #lamp {
+      type: circle;
+      cx: 0;
+      cy: 3;
+      r: 5px;
+      fill: radial-gradient(circle 5px at 0px 3px, #ffffff 0%, #ffe48a 55%, #ffb000 100%);
+      scale: calc(1 + var(--down) * 0.4);
+    }
+
+    > #bug-head {
+      type: circle;
+      cx: 0;
+      cy: -5;
+      r: 3px;
+      fill: #2a2433;
+    }
+  }
 }
 ` },
   { key: "09-interactive--reaction-bar.css", label: "Interactive: Reaction bar", source: `/* Author: AI Generated */
-/* Reaction bar — six emoji buttons with a staggered float (negative animation-delay),
-   a :hover pop from each center, and per-icon micro-animations. */
+/* Reaction bar — six emoji buttons: a :hover spring lift, a hover @machine per emoji that plays
+   its own performance, and a tap @machine that pops it with a burst. */
 
 :root {
   width: 418px;
   height: 94px;
+}
+
+/* hover graphs: idle <-> hover, eased both ways with \`mix\` */
+@machine like {
+  initial: idle;
+  state idle  { to: hover on hoverstart(#like) mix 160ms ease-out; }
+  state hover { to: idle on hoverend(#like) mix 280ms ease-in-out; }
+}
+@machine love {
+  initial: idle;
+  state idle  { to: hover on hoverstart(#love) mix 160ms ease-out; }
+  state hover { to: idle on hoverend(#love) mix 280ms ease-in-out; }
+}
+@machine lol {
+  initial: idle;
+  state idle  { to: hover on hoverstart(#lol) mix 160ms ease-out; }
+  state hover { to: idle on hoverend(#lol) mix 280ms ease-in-out; }
+}
+@machine wow {
+  initial: idle;
+  state idle  { to: hover on hoverstart(#wow) mix 160ms ease-out; }
+  state hover { to: idle on hoverend(#wow) mix 280ms ease-in-out; }
+}
+@machine sad {
+  initial: idle;
+  state idle  { to: hover on hoverstart(#sad) mix 160ms ease-out; }
+  state hover { to: idle on hoverend(#sad) mix 280ms ease-in-out; }
+}
+@machine angry {
+  initial: idle;
+  state idle  { to: hover on hoverstart(#angry) mix 160ms ease-out; }
+  state hover { to: idle on hoverend(#angry) mix 280ms ease-in-out; }
+}
+
+/* tap graphs run beside the hover ones; a re-tap restarts the pop */
+@machine like-tap {
+  initial: rest;
+  state rest { to: pop on click(#like); }
+  state pop  { to: pop on click(#like); to: rest on complete; }
+}
+@machine love-tap {
+  initial: rest;
+  state rest { to: pop on click(#love); }
+  state pop  { to: pop on click(#love); to: rest on complete; }
+}
+@machine lol-tap {
+  initial: rest;
+  state rest { to: pop on click(#lol); }
+  state pop  { to: pop on click(#lol); to: rest on complete; }
+}
+@machine wow-tap {
+  initial: rest;
+  state rest { to: pop on click(#wow); }
+  state pop  { to: pop on click(#wow); to: rest on complete; }
+}
+@machine sad-tap {
+  initial: rest;
+  state rest { to: pop on click(#sad); }
+  state pop  { to: pop on click(#sad); to: rest on complete; }
+}
+@machine angry-tap {
+  initial: rest;
+  state rest { to: pop on click(#angry); }
+  state pop  { to: pop on click(#angry); to: rest on complete; }
 }
 
 @keyframes bob {
@@ -3051,20 +3424,270 @@ export const examples: Example[] = [
   100% { translate: 0px -6px; }
 }
 
+/* shared pop accents; the leading hold lines them up with each pop's release */
+@keyframes ring {
+  0%   { r: 25.2px; stroke-width: 3px; opacity: 0; animation-timing-function: step-end; }
+  34%  { r: 25.2px; stroke-width: 3px; opacity: 0.9; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { r: 31px; stroke-width: 0.5px; opacity: 0; }
+}
+
+@keyframes burst {
+  0%   { transform: scale(0.7); opacity: 0; animation-timing-function: step-end; }
+  36%  { transform: scale(0.82); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+
+/* like: thumb pumps twice from the wrist, then rests */
+@keyframes like-nod {
+  0%   { transform: rotate(0deg) scale(1); animation-timing-function: ease-out; }
+  10%  { transform: rotate(7deg) scale(0.95); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  28%  { transform: rotate(-16deg) scale(1.1); animation-timing-function: ease-in-out; }
+  42%  { transform: rotate(-6deg) scale(1.03); animation-timing-function: ease-in-out; }
+  54%  { transform: rotate(-12deg) scale(1.08); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  76%  { transform: rotate(0deg) scale(1); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+@keyframes like-pop {
+  0%   { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1); }
+  16%  { transform: translate(0px, 0px) rotate(6deg) scale(1.12, 0.88); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  38%  { transform: translate(0px, -1px) rotate(-10deg) scale(0.95, 1.06); animation-timing-function: cubic-bezier(0.5, 0, 0.5, 1); }
+  58%  { transform: translate(0px, 0px) rotate(4deg) scale(1.05, 0.95); animation-timing-function: ease-in-out; }
+  78%  { transform: translate(0px, 0px) rotate(-1.5deg) scale(1, 1); animation-timing-function: ease-in-out; }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+
+/* love: slow idle heartbeat; hover is a lub-dub double pump */
 @keyframes heartbeat {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.08); }
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.08); }
+  100% { transform: scale(1); }
 }
 
+@keyframes love-pump {
+  0%   { transform: scale(1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  9%   { transform: scale(1.22); animation-timing-function: ease-in-out; }
+  17%  { transform: scale(0.96); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  25%  { transform: scale(1.14); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  46%  { transform: scale(1); }
+  100% { transform: scale(1); }
+}
+
+@keyframes love-swell {
+  0%   { transform: scale(1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  11%  { transform: scale(1.04); animation-timing-function: ease-in-out; }
+  19%  { transform: scale(0.995); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  27%  { transform: scale(1.03); animation-timing-function: ease-out; }
+  48%  { transform: scale(1); }
+  100% { transform: scale(1); }
+}
+
+@keyframes love-pop {
+  0%   { transform: translate(0px, 0px) scale(1, 1); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1); }
+  14%  { transform: translate(0px, 0px) scale(1.1, 0.9); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  34%  { transform: translate(0px, 0px) scale(1.1, 1.1); animation-timing-function: ease-in-out; }
+  50%  { transform: translate(0px, 0px) scale(0.94, 0.94); animation-timing-function: ease-in-out; }
+  66%  { transform: translate(0px, 0px) scale(1.06, 1.06); animation-timing-function: ease-in-out; }
+  82%  { transform: translate(0px, 0px) scale(0.99, 0.99); animation-timing-function: ease-out; }
+  100% { transform: translate(0px, 0px) scale(1, 1); }
+}
+
+/* mini hearts rise from behind the face */
+@keyframes love-puff-l {
+  0%   { transform: translate(104px, 42px) rotate(0deg) scale(0.5); opacity: 1; animation-timing-function: step-end; }
+  30%  { transform: translate(104px, 42px) rotate(0deg) scale(0.5); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  70%  { transform: translate(92px, 18px) rotate(-14deg) scale(1); opacity: 1; animation-timing-function: ease-in; }
+  100% { transform: translate(88px, 11px) rotate(-20deg) scale(0.9); opacity: 0; }
+}
+
+@keyframes love-puff-r {
+  0%   { transform: translate(120px, 44px) rotate(0deg) scale(0.4); opacity: 1; animation-timing-function: step-end; }
+  36%  { transform: translate(120px, 44px) rotate(0deg) scale(0.4); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  74%  { transform: translate(133px, 20px) rotate(16deg) scale(0.85); opacity: 1; animation-timing-function: ease-in; }
+  100% { transform: translate(137px, 13px) rotate(22deg) scale(0.75); opacity: 0; }
+}
+
+/* lol: idle chomp; hover is a decaying belly laugh with squash */
 @keyframes chomp {
-  0%, 100% { transform: scale(1, 1); }
-  50%      { transform: scale(1, 0.85); }
+  0%   { transform: scale(1, 1); }
+  50%  { transform: scale(1, 0.85); }
+  100% { transform: scale(1, 1); }
 }
 
+@keyframes lol-laugh {
+  0%   { transform: rotate(0deg) scale(1, 1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  12%  { transform: rotate(-7deg) scale(1.06, 0.94); animation-timing-function: ease-in-out; }
+  25%  { transform: rotate(5deg) scale(0.97, 1.04); animation-timing-function: ease-in-out; }
+  37%  { transform: rotate(-6deg) scale(1.05, 0.95); animation-timing-function: ease-in-out; }
+  50%  { transform: rotate(4deg) scale(0.98, 1.03); animation-timing-function: ease-in-out; }
+  62%  { transform: rotate(-2.5deg) scale(1.03, 0.97); animation-timing-function: ease-out; }
+  80%  { transform: rotate(0deg) scale(1, 1); }
+  100% { transform: rotate(0deg) scale(1, 1); }
+}
+
+@keyframes lol-squint {
+  0%   { transform: scale(1, 1); }
+  45%  { transform: scale(1.04, 0.7); }
+  100% { transform: scale(1, 1); }
+}
+
+@keyframes lol-pop {
+  0%   { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1); }
+  14%  { transform: translate(0px, 0px) rotate(0deg) scale(1.14, 0.86); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  34%  { transform: translate(0px, -1px) rotate(-8deg) scale(0.95, 1.06); animation-timing-function: ease-in-out; }
+  50%  { transform: translate(0px, 0px) rotate(7deg) scale(1.06, 0.95); animation-timing-function: ease-in-out; }
+  66%  { transform: translate(0px, 0px) rotate(-4deg) scale(1, 1); animation-timing-function: ease-in-out; }
+  82%  { transform: translate(0px, 0px) rotate(2deg) scale(1, 1); animation-timing-function: ease-out; }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+
+/* tears of joy fling out of the eye corners and fall */
+@keyframes lol-joy-l {
+  0%   { transform: translate(158px, 38px) rotate(50deg) scale(0.3); opacity: 0; animation-timing-function: step-end; }
+  30%  { transform: translate(158px, 38px) rotate(50deg) scale(0.5); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  60%  { transform: translate(148px, 30px) rotate(75deg) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  100% { transform: translate(144px, 44px) rotate(110deg) scale(0.8); opacity: 0; }
+}
+
+@keyframes lol-joy-r {
+  0%   { transform: translate(191px, 38px) rotate(-50deg) scale(0.3); opacity: 0; animation-timing-function: step-end; }
+  34%  { transform: translate(191px, 38px) rotate(-50deg) scale(0.5); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  64%  { transform: translate(202px, 29px) rotate(-75deg) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  100% { transform: translate(206px, 43px) rotate(-110deg) scale(0.8); opacity: 0; }
+}
+
+/* wow: mouth and brows spring open, a blink in the hold, then it resets */
+@keyframes wow-gasp {
+  0%   { rx: 6.52px; ry: 9.86px; animation-timing-function: ease-in-out; }
+  8%   { rx: 7.1px; ry: 8.4px; animation-timing-function: cubic-bezier(0.34, 1.8, 0.64, 1); }
+  26%  { rx: 5.6px; ry: 12.4px; animation-timing-function: step-end; }
+  70%  { rx: 5.6px; ry: 12.4px; animation-timing-function: ease-in-out; }
+  88%  { rx: 6.52px; ry: 9.86px; }
+  100% { rx: 6.52px; ry: 9.86px; }
+}
+
+@keyframes wow-brows {
+  0%   { transform: translate(0px, 0px); animation-timing-function: ease-in-out; }
+  8%   { transform: translate(0px, 1px); animation-timing-function: cubic-bezier(0.34, 1.8, 0.64, 1); }
+  24%  { transform: translate(0px, -4px); animation-timing-function: step-end; }
+  70%  { transform: translate(0px, -4px); animation-timing-function: ease-in-out; }
+  88%  { transform: translate(0px, 0px); }
+  100% { transform: translate(0px, 0px); }
+}
+
+@keyframes wow-eyes {
+  0%   { transform: scale(1, 1); animation-timing-function: ease-in-out; }
+  8%   { transform: scale(1, 0.85); animation-timing-function: cubic-bezier(0.34, 1.8, 0.64, 1); }
+  26%  { transform: scale(1.1, 1.18); animation-timing-function: step-end; }
+  54%  { transform: scale(1.1, 1.18); animation-timing-function: ease-in; }
+  58%  { transform: scale(1.1, 0.1); animation-timing-function: ease-out; }
+  64%  { transform: scale(1.1, 1.18); animation-timing-function: step-end; }
+  70%  { transform: scale(1.1, 1.18); animation-timing-function: ease-in-out; }
+  88%  { transform: scale(1, 1); }
+  100% { transform: scale(1, 1); }
+}
+
+@keyframes wow-jolt {
+  0%   { transform: translate(0px, 0px) scale(1, 1); animation-timing-function: ease-in-out; }
+  8%   { transform: translate(0px, 0px) scale(1.05, 0.95); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  20%  { transform: translate(0px, -2px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  40%  { transform: translate(0px, 0px) scale(1, 1); }
+  100% { transform: translate(0px, 0px) scale(1, 1); }
+}
+
+@keyframes wow-pop {
+  0%   { transform: translate(0px, 0px) scale(1, 1); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1); }
+  12%  { transform: translate(0px, 0px) scale(1.08, 0.92); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  30%  { transform: translate(0px, -1px) scale(0.93, 1.07);animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  54%  { transform: translate(0px, 0px) scale(1.1, 0.9); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  76%  { transform: translate(0px, 0px) scale(0.98, 1.02); animation-timing-function: ease-out; }
+  100% { transform: translate(0px, 0px) scale(1, 1); }
+}
+
+/* sad: idle drip; hover wells a tear, lets it fall, the lip quivers and the head droops */
 @keyframes drip {
   0%   { translate: 0px 0px;  opacity: 1; }
   75%  { translate: 0px 10px; opacity: 0; }
   100% { translate: 0px 0px;  opacity: 1; }
+}
+
+@keyframes sad-well {
+  0%   { transform: translate(0px, 0px) scale(0.3, 0.3); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  34%  { transform: translate(0px, 0px) scale(1, 1); opacity: 1; animation-timing-function: step-end; }
+  48%  { transform: translate(0px, 0px) scale(1, 1); opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  76%  { transform: translate(0px, 13px) scale(0.85, 1.12); opacity: 0; animation-timing-function: step-end; }
+  80%  { transform: translate(0px, 0px) scale(0.3, 0.3); opacity: 0; animation-timing-function: ease-out; }
+  100% { transform: translate(0px, 0px) scale(0.3, 0.3); opacity: 1; }
+}
+
+@keyframes sad-quiver {
+  0%   { transform: scale(1, 1); }
+  25%  { transform: scale(1.04, 0.9); }
+  50%  { transform: scale(0.98, 1.06); }
+  75%  { transform: scale(1.03, 0.94); }
+  100% { transform: scale(1, 1); }
+}
+
+@keyframes sad-droop {
+  0%   { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); animation-timing-function: ease-in-out; }
+  36%  { transform: translate(0px, 1.5px) rotate(-4deg) scale(1.03, 0.97); animation-timing-function: ease-in-out; }
+  70%  { transform: translate(0px, 1px) rotate(2.5deg) scale(1.02, 0.98); animation-timing-function: ease-in-out; }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+
+@keyframes sad-pop {
+  0%   { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1); }
+  20%  { transform: translate(0px, 0px) rotate(0deg) scale(1.1, 0.9); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  40%  { transform: translate(0px, -1px) rotate(0deg) scale(0.97, 1.04); animation-timing-function: ease-in-out; }
+  58%  { transform: translate(0px, 1px) rotate(-3deg) scale(1.06, 0.94); animation-timing-function: ease-in-out; }
+  76%  { transform: translate(0px, 0px) rotate(2deg) scale(1, 1); animation-timing-function: ease-in-out; }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+
+/* angry: shudders while the face reddens and the brows knit */
+@keyframes angry-shudder {
+  0%   { transform: translate(0px, 0px); }
+  15%  { transform: translate(-1.4px, 0px); }
+  32%  { transform: translate(1.2px, 0.4px); }
+  50%  { transform: translate(-1px, 0px); }
+  66%  { transform: translate(1.4px, -0.3px); }
+  84%  { transform: translate(-0.6px, 0px); }
+  100% { transform: translate(0px, 0px); }
+}
+
+@keyframes angry-seethe {
+  0%   { transform: scale(1, 1); }
+  50%  { transform: scale(1.04, 0.97); }
+  100% { transform: scale(1, 1); }
+}
+
+@keyframes angry-redden {
+  0%   { fill: linear-gradient(from 366.19px 69.2px to 366.19px 18.8px, #fdda74 0%, #e64850 100%); }
+  100% { fill: linear-gradient(from 366.19px 69.2px to 366.19px 18.8px, #f29a62 0%, #d92d3c 100%); }
+}
+
+@keyframes angry-pop {
+  0%   { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1); }
+  18%  { transform: translate(0px, 0px) rotate(0deg) scale(1.16, 0.84); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  36%  { transform: translate(0px, -1px) rotate(0deg) scale(0.95, 1.05); animation-timing-function: ease-out; }
+  46%  { transform: translate(-2px, 0px) rotate(-5deg) scale(1.04, 0.97); }
+  56%  { transform: translate(2px, 0px) rotate(4deg) scale(1.02, 0.99); }
+  66%  { transform: translate(-1.5px, 0px) rotate(-3deg) scale(1, 1); }
+  78%  { transform: translate(1px, 0px) rotate(1deg) scale(1, 1); animation-timing-function: ease-out; }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+
+/* steam puffs vent from the top of the head */
+@keyframes angry-steam-l {
+  0%   { cx: 351px; cy: 27px; r: 1px; opacity: 0; animation-timing-function: step-end; }
+  36%  { cx: 351px; cy: 27px; r: 1px; opacity: 0.9; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { cx: 341px; cy: 13px; r: 4.5px; opacity: 0; }
+}
+
+@keyframes angry-steam-r {
+  0%   { cx: 381px; cy: 27px; r: 1px; opacity: 0; animation-timing-function: step-end; }
+  42%  { cx: 381px; cy: 27px; r: 1px; opacity: 0.9; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { cx: 392px; cy: 12px; r: 4px; opacity: 0; }
 }
 
 #pill {
@@ -3079,49 +3702,154 @@ export const examples: Example[] = [
   animation: bob 2.6s ease-in-out infinite alternate;
   > #like {
     cursor: pointer;
-    transform-origin: 49.81px 44px;
-    transition: transform 200ms ease-out;
-    &:hover { transform: scale(1.15); }
+    /* lift pivots at the base: springs up on enter, eases down on leave */
+    transform-origin: 49.81px 69.2px;
+    transition: transform 260ms cubic-bezier(0.33, 1, 0.68, 1);
+    &:hover {
+      transform: translate(0px, -1px) scale(1.14);
+      transition: transform 420ms linear(0, 0.3 8%, 0.8 18%, 1.1 30%, 1.14 38%, 1.06 50%, 0.98 64%, 1.005 82%, 1);
+    }
+    &:active { transform: translate(0px, 0px) scale(1.24, 1.06); }
+    /* neighbour hovered: make room */
+    &:state(love.hover) { transform: translate(-4px, 0px) scale(0.94); }
 
-    > #like-circle {
+    > #like-pop {
+      transform-origin: 49.81px 69.2px;
+      &:state(like-tap.pop) { animation: like-pop 0.62s; }
+
+      > #like-circle {
+        type: circle;
+        cx: 49.81px;
+        cy: 44px;
+        r: 25.2px;
+        fill: #4080ff;
+      }
+
+      > #like-icon {
+        type: path;
+        d: 'M35.69 40.1h6.57v14.78h-6.57zM61.76 42.05c.65-.41 1.08-1.13 1.08-1.95 0-1.27-1.03-2.31-2.31-2.31h-7.07c.08-1.47.14-3.83-.11-6.11-.41-3.7-4.31-2.05-4.31-2.05 2.05 4.52-4.31 12.52-4.31 12.52v11.96H57.9a2.305 2.305 0 0 0 1.64-3.93 2.31 2.31 0 0 0 1.99-2.28c0-.63-.26-1.21-.67-1.62A2.31 2.31 0 0 0 62.85 44c0-.82-.43-1.54-1.08-1.95Z';
+        fill: #ffffff;
+        transform-origin: 42.3px 55px;
+        &:state(like.hover) { animation: like-nod 1.3s infinite; }
+      }
+    }
+
+    > #like-ring {
       type: circle;
       cx: 49.81px;
       cy: 44px;
       r: 25.2px;
-      fill: #4080ff;
+      stroke: #4080ff;
+      stroke-width: 3px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(like-tap.pop) { animation: ring 0.62s; }
     }
 
-    > #like-icon {
-      type: path;
-      d: 'M35.69 40.1h6.57v14.78h-6.57zM61.76 42.05c.65-.41 1.08-1.13 1.08-1.95 0-1.27-1.03-2.31-2.31-2.31h-7.07c.08-1.47.14-3.83-.11-6.11-.41-3.7-4.31-2.05-4.31-2.05 2.05 4.52-4.31 12.52-4.31 12.52v11.96H57.9a2.305 2.305 0 0 0 1.64-3.93 2.31 2.31 0 0 0 1.99-2.28c0-.63-.26-1.21-.67-1.62A2.31 2.31 0 0 0 62.85 44c0-.82-.43-1.54-1.08-1.95Z';
-      fill: #ffffff;
+    > #like-burst {
+      transform-origin: 49.81px 44px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(like-tap.pop) { animation: burst 0.62s; }
+      > #like-spark {
+        repeat: 5;
+        type: path;
+        d: 'M49.81 15.5 L49.81 12';
+        stroke: #4080ff;
+        stroke-width: 2.5px;
+        stroke-linecap: round;
+        transform-origin: 49.81px 44px;
+        rotate: calc(sibling-index() * 72deg - 36deg);
+      }
     }
   }
 }
 
-/* love: pink heart, with its own slow heartbeat pulse */
+/* love: pink heart */
 #love-float {
   animation: bob 2.6s ease-in-out infinite alternate -0.4s;
   > #love {
     cursor: pointer;
-    transform-origin: 112.3px 44px;
-    transition: transform 200ms ease-out;
-    &:hover { transform: scale(1.15); }
+    transform-origin: 112.3px 69.2px;
+    transition: transform 260ms cubic-bezier(0.33, 1, 0.68, 1);
+    &:hover {
+      transform: translate(0px, -1px) scale(1.14);
+      transition: transform 420ms linear(0, 0.3 8%, 0.8 18%, 1.1 30%, 1.14 38%, 1.06 50%, 0.98 64%, 1.005 82%, 1);
+    }
+    &:active { transform: translate(0px, 0px) scale(1.24, 1.06); }
+    &:state(like.hover) { transform: translate(4px, 0px) scale(0.94); }
+    &:state(lol.hover)  { transform: translate(-4px, 0px) scale(0.94); }
 
-    > #love-circle {
+    /* painted first so they emerge from behind the face */
+    > #love-puff-a {
+      type: path;
+      d: 'M0 4.5L-4.6 0.8C-6.6-0.9-5.6-4.6-2.8-4.6C-1.3-4.6 0-3 0-3C0-3 1.3-4.6 2.8-4.6C5.6-4.6 6.6-0.9 4.6 0.8Z';
+      fill: #f25268;
+      opacity: 0;
+      pointer-events: none;
+      &:state(love-tap.pop) { animation: love-puff-l 0.7s; }
+    }
+
+    > #love-puff-b {
+      type: path;
+      d: 'M0 4.5L-4.6 0.8C-6.6-0.9-5.6-4.6-2.8-4.6C-1.3-4.6 0-3 0-3C0-3 1.3-4.6 2.8-4.6C5.6-4.6 6.6-0.9 4.6 0.8Z';
+      fill: #f25268;
+      opacity: 0;
+      pointer-events: none;
+      &:state(love-tap.pop) { animation: love-puff-r 0.76s; }
+    }
+
+    > #love-pop {
+      transform-origin: 112.3px 69.2px;
+      &:state(love-tap.pop) { animation: love-pop 0.7s; }
+
+      > #love-circle {
+        type: circle;
+        cx: 112.3px;
+        cy: 44px;
+        r: 25.2px;
+        fill: #f25268;
+        transform-origin: 112.3px 44px;
+        &:state(love.hover) { animation: love-swell 0.95s infinite 30ms; }
+      }
+
+      > #love-icon {
+        type: path;
+        d: 'M112.3 59.01 124.68 49c1.36-1.1 2.46-2.58 3.01-4.32 2.27-7.13-4.19-14.76-11.84-11.76-2.07.81-3.55 3.52-3.55 3.52s-1.48-2.71-3.55-3.52c-7.65-2.99-14.12 4.63-11.84 11.76.55 1.74 1.65 3.21 3.01 4.32z';
+        fill: #ffffff;
+        transform-origin: 112.3px 47px;
+        &:state(love.idle)  { animation: heartbeat 1.4s ease-in-out infinite; }
+        &:state(love.hover) { animation: love-pump 0.95s infinite; }
+      }
+    }
+
+    > #love-ring {
       type: circle;
       cx: 112.3px;
       cy: 44px;
       r: 25.2px;
-      fill: #f25268;
+      stroke: #f25268;
+      stroke-width: 3px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(love-tap.pop) { animation: ring 0.7s; }
     }
 
-    > #love-icon {
-      type: path;
-      d: 'M112.3 59.01 124.68 49c1.36-1.1 2.46-2.58 3.01-4.32 2.27-7.13-4.19-14.76-11.84-11.76-2.07.81-3.55 3.52-3.55 3.52s-1.48-2.71-3.55-3.52c-7.65-2.99-14.12 4.63-11.84 11.76.55 1.74 1.65 3.21 3.01 4.32z';
-      fill: #ffffff;
-      transform-origin: 112.3px 47px;
-      animation: heartbeat 1.4s ease-in-out infinite;
+    > #love-burst {
+      transform-origin: 112.3px 44px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(love-tap.pop) { animation: burst 0.7s; }
+      > #love-spark {
+        repeat: 5;
+        type: path;
+        d: 'M112.3 15.5 L112.3 12';
+        stroke: #f25268;
+        stroke-width: 2.5px;
+        stroke-linecap: round;
+        transform-origin: 112.3px 44px;
+        rotate: calc(sibling-index() * 72deg - 36deg);
+      }
     }
   }
 }
@@ -3131,38 +3859,105 @@ export const examples: Example[] = [
   animation: bob 2.6s ease-in-out infinite alternate -0.8s;
   > #lol {
     cursor: pointer;
-    transform-origin: 174.78px 44px;
-    transition: transform 200ms ease-out;
-    &:hover { transform: scale(1.15); }
+    transform-origin: 174.78px 69.2px;
+    transition: transform 260ms cubic-bezier(0.33, 1, 0.68, 1);
+    &:hover {
+      transform: translate(0px, -1px) scale(1.14);
+      transition: transform 420ms linear(0, 0.3 8%, 0.8 18%, 1.1 30%, 1.14 38%, 1.06 50%, 0.98 64%, 1.005 82%, 1);
+    }
+    &:active { transform: translate(0px, 0px) scale(1.24, 1.06); }
+    &:state(love.hover) { transform: translate(4px, 0px) scale(0.94); }
+    &:state(wow.hover)  { transform: translate(-4px, 0px) scale(0.94); }
 
-    > #lol-circle {
+    > #lol-pop {
+      transform-origin: 174.78px 69.2px;
+      &:state(lol-tap.pop) { animation: lol-pop 0.66s; }
+
+      > #lol-body {
+        transform-origin: 174.78px 69.2px;
+        &:state(lol.hover) { animation: lol-laugh 0.96s infinite; }
+
+        > #lol-circle {
+          type: circle;
+          cx: 174.78px;
+          cy: 44px;
+          r: 25.2px;
+          fill: #fdda74;
+        }
+
+        > #lol-mouth {
+          type: path;
+          d: 'M193.39 44.31c0 10.28-8.33 18.61-18.61 18.61s-18.61-8.33-18.61-18.61z';
+          fill: #3c3c3b;
+          transform-origin: 174.78px 53px;
+          &:state(lol.idle)  { animation: chomp 0.9s ease-in-out infinite; }
+          &:state(lol.hover) { animation: chomp 0.24s ease-in-out infinite; }
+        }
+
+        > #lol-tongue {
+          type: path;
+          d: 'M174.78 51.24c-5.33 0-10.12 2.25-13.51 5.84 3.39 3.59 8.18 5.84 13.51 5.84s10.12-2.25 13.51-5.84c-3.39-3.59-8.18-5.84-13.51-5.84';
+          fill: #f25268;
+          transform-origin: 174.78px 54px;
+          &:state(lol.idle)  { animation: chomp 0.9s ease-in-out infinite -0.15s; }
+          &:state(lol.hover) { animation: chomp 0.24s ease-in-out infinite -0.05s; }
+        }
+
+        > #lol-eyes {
+          type: path;
+          d: 'M157.43 38.87a.99.99 0 0 1-.2-1.96l7.6-1.58-5.76-3.24a.99.99 0 0 1-.38-1.35c.27-.48.87-.65 1.35-.38l8.07 4.53c.36.2.56.61.49 1.01a.99.99 0 0 1-.78.82l-10.19 2.12c-.07.01-.14.02-.2.02ZM192.14 38.87c-.07 0-.14 0-.2-.02l-10.19-2.12c-.4-.08-.71-.41-.78-.82-.06-.41.13-.81.49-1.01l8.07-4.53a.99.99 0 0 1 1.35.38c.27.48.1 1.08-.38 1.35l-5.76 3.24 7.6 1.58c.53.11.88.64.77 1.17-.1.47-.51.79-.97.79Z';
+          fill: #3c3c3b;
+          transform-origin: 174.78px 35px;
+          &:state(lol.hover) { animation: lol-squint 0.48s ease-in-out infinite; }
+        }
+      }
+    }
+
+    > #lol-joy-a {
+      type: path;
+      d: 'M0-4C1.6-1.6 3 0 3 1.8C3 3.5 1.6 4.8 0 4.8C-1.6 4.8-3 3.5-3 1.8C-3 0-1.6-1.6 0-4Z';
+      fill: #4f90fc;
+      opacity: 0;
+      pointer-events: none;
+      &:state(lol-tap.pop) { animation: lol-joy-l 0.66s; }
+    }
+
+    > #lol-joy-b {
+      type: path;
+      d: 'M0-4C1.6-1.6 3 0 3 1.8C3 3.5 1.6 4.8 0 4.8C-1.6 4.8-3 3.5-3 1.8C-3 0-1.6-1.6 0-4Z';
+      fill: #4f90fc;
+      opacity: 0;
+      pointer-events: none;
+      &:state(lol-tap.pop) { animation: lol-joy-r 0.7s; }
+    }
+
+    > #lol-ring {
       type: circle;
       cx: 174.78px;
       cy: 44px;
       r: 25.2px;
-      fill: #fdda74;
+      stroke: #f8c64a;
+      stroke-width: 3px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(lol-tap.pop) { animation: ring 0.66s; }
     }
 
-    > #lol-mouth {
-      type: path;
-      d: 'M193.39 44.31c0 10.28-8.33 18.61-18.61 18.61s-18.61-8.33-18.61-18.61z';
-      fill: #3c3c3b;
-      transform-origin: 174.78px 53px;
-      animation: chomp 0.9s ease-in-out infinite;
-    }
-
-    > #lol-tongue {
-      type: path;
-      d: 'M174.78 51.24c-5.33 0-10.12 2.25-13.51 5.84 3.39 3.59 8.18 5.84 13.51 5.84s10.12-2.25 13.51-5.84c-3.39-3.59-8.18-5.84-13.51-5.84';
-      fill: #f25268;
-      transform-origin: 174.78px 54px;
-      animation: chomp 0.9s ease-in-out infinite -0.15s;
-    }
-
-    > #lol-eyes {
-      type: path;
-      d: 'M157.43 38.87a.99.99 0 0 1-.2-1.96l7.6-1.58-5.76-3.24a.99.99 0 0 1-.38-1.35c.27-.48.87-.65 1.35-.38l8.07 4.53c.36.2.56.61.49 1.01a.99.99 0 0 1-.78.82l-10.19 2.12c-.07.01-.14.02-.2.02ZM192.14 38.87c-.07 0-.14 0-.2-.02l-10.19-2.12c-.4-.08-.71-.41-.78-.82-.06-.41.13-.81.49-1.01l8.07-4.53a.99.99 0 0 1 1.35.38c.27.48.1 1.08-.38 1.35l-5.76 3.24 7.6 1.58c.53.11.88.64.77 1.17-.1.47-.51.79-.97.79Z';
-      fill: #3c3c3b;
+    > #lol-burst {
+      transform-origin: 174.78px 44px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(lol-tap.pop) { animation: burst 0.66s; }
+      > #lol-spark {
+        repeat: 5;
+        type: path;
+        d: 'M174.78 15.5 L174.78 12';
+        stroke: #f8c64a;
+        stroke-width: 2.5px;
+        stroke-linecap: round;
+        transform-origin: 174.78px 44px;
+        rotate: calc(sibling-index() * 72deg - 36deg);
+      }
     }
   }
 }
@@ -3172,63 +3967,174 @@ export const examples: Example[] = [
   animation: bob 2.6s ease-in-out infinite alternate -1.2s;
   > #wow {
     cursor: pointer;
-    transform-origin: 238.58px 44px;
-    transition: transform 200ms ease-out;
-    &:hover { transform: scale(1.15); }
+    transform-origin: 238.58px 69.2px;
+    transition: transform 260ms cubic-bezier(0.33, 1, 0.68, 1);
+    &:hover {
+      transform: translate(0px, -1px) scale(1.14);
+      transition: transform 420ms linear(0, 0.3 8%, 0.8 18%, 1.1 30%, 1.14 38%, 1.06 50%, 0.98 64%, 1.005 82%, 1);
+    }
+    &:active { transform: translate(0px, 0px) scale(1.24, 1.06); }
+    &:state(lol.hover) { transform: translate(4px, 0px) scale(0.94); }
+    &:state(sad.hover) { transform: translate(-4px, 0px) scale(0.94); }
 
-    > #wow-circle {
+    > #wow-pop {
+      transform-origin: 238.58px 69.2px;
+      &:state(wow-tap.pop) { animation: wow-pop 0.6s; }
+
+      > #wow-body {
+        transform-origin: 238.58px 69.2px;
+        &:state(wow.hover) { animation: wow-jolt 1.6s infinite; }
+
+        > #wow-circle {
+          type: circle;
+          cx: 238.58px;
+          cy: 44px;
+          r: 25.2px;
+          fill: #fdda74;
+        }
+
+        > #wow-mouth {
+          type: ellipse;
+          cx: 238.58px;
+          cy: 54.68px;
+          rx: 6.52px;
+          ry: 9.86px;
+          fill: #3c3c3b;
+          &:state(wow.hover) { animation: wow-gasp 1.6s infinite; }
+        }
+
+        > #wow-eyes {
+          type: path;
+          d: 'M229.95 38.07c0 2.66-1.43 4.81-3.18 4.81s-3.18-2.15-3.18-4.81 1.43-4.81 3.18-4.81 3.18 2.15 3.18 4.81M253.58 38.07c0 2.66-1.43 4.81-3.18 4.81s-3.18-2.15-3.18-4.81 1.43-4.81 3.18-4.81 3.18 2.15 3.18 4.81';
+          fill: #3c3c3b;
+          transform-origin: 238.58px 38.07px;
+          &:state(wow.hover) { animation: wow-eyes 1.6s infinite; }
+        }
+
+        > #wow-brows {
+          type: path;
+          d: 'M230.79 28.37c-.25 0-.51-.1-.7-.29-1.5-1.5-4.11-1.5-5.6 0-.39.39-1.01.39-1.4 0s-.39-1.01 0-1.4c1.12-1.12 2.62-1.74 4.2-1.74s3.08.62 4.2 1.74c.39.39.39 1.01 0 1.4-.19.19-.45.29-.7.29M253.02 28.37c-.25 0-.51-.1-.7-.29-1.5-1.5-4.11-1.5-5.6 0a.984.984 0 0 1-1.4 0 .984.984 0 0 1 0-1.4c1.12-1.12 2.61-1.74 4.2-1.74s3.08.62 4.2 1.74c.39.39.39 1.01 0 1.4-.19.19-.45.29-.7.29';
+          fill: #3c3c3b;
+          &:state(wow.hover) { animation: wow-brows 1.6s infinite; }
+        }
+      }
+    }
+
+    > #wow-ring {
       type: circle;
       cx: 238.58px;
       cy: 44px;
       r: 25.2px;
-      fill: #fdda74;
+      stroke: #f8c64a;
+      stroke-width: 3px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(wow-tap.pop) { animation: ring 0.6s; }
     }
 
-    > #wow-mouth {
-      type: ellipse;
-      cx: 238.58px;
-      cy: 54.68px;
-      rx: 6.52px;
-      ry: 9.86px;
-      fill: #3c3c3b;
-    }
-
-    > #wow-eyes {
-      type: path;
-      d: 'M229.95 38.07c0 2.66-1.43 4.81-3.18 4.81s-3.18-2.15-3.18-4.81 1.43-4.81 3.18-4.81 3.18 2.15 3.18 4.81M253.58 38.07c0 2.66-1.43 4.81-3.18 4.81s-3.18-2.15-3.18-4.81 1.43-4.81 3.18-4.81 3.18 2.15 3.18 4.81M230.79 28.37c-.25 0-.51-.1-.7-.29-1.5-1.5-4.11-1.5-5.6 0-.39.39-1.01.39-1.4 0s-.39-1.01 0-1.4c1.12-1.12 2.62-1.74 4.2-1.74s3.08.62 4.2 1.74c.39.39.39 1.01 0 1.4-.19.19-.45.29-.7.29M253.02 28.37c-.25 0-.51-.1-.7-.29-1.5-1.5-4.11-1.5-5.6 0a.984.984 0 0 1-1.4 0 .984.984 0 0 1 0-1.4c1.12-1.12 2.61-1.74 4.2-1.74s3.08.62 4.2 1.74c.39.39.39 1.01 0 1.4-.19.19-.45.29-.7.29';
-      fill: #3c3c3b;
+    > #wow-burst {
+      transform-origin: 238.58px 44px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(wow-tap.pop) { animation: burst 0.6s; }
+      > #wow-spark {
+        repeat: 5;
+        type: path;
+        d: 'M238.58 15.5 L238.58 12';
+        stroke: #f8c64a;
+        stroke-width: 2.5px;
+        stroke-linecap: round;
+        transform-origin: 238.58px 44px;
+        rotate: calc(sibling-index() * 72deg - 36deg);
+      }
     }
   }
 }
 
-/* sad: yellow crying face with a tear that drips and resets */
+/* sad: yellow crying face with a tear */
 #sad-float {
   animation: bob 2.6s ease-in-out infinite alternate -1.6s;
   > #sad {
     cursor: pointer;
-    transform-origin: 301.06px 44px;
-    transition: transform 200ms ease-out;
-    &:hover { transform: scale(1.15); }
+    transform-origin: 301.06px 69.2px;
+    transition: transform 260ms cubic-bezier(0.33, 1, 0.68, 1);
+    &:hover {
+      transform: translate(0px, -1px) scale(1.14);
+      transition: transform 420ms linear(0, 0.3 8%, 0.8 18%, 1.1 30%, 1.14 38%, 1.06 50%, 0.98 64%, 1.005 82%, 1);
+    }
+    &:active { transform: translate(0px, 0px) scale(1.24, 1.06); }
+    &:state(wow.hover)   { transform: translate(4px, 0px) scale(0.94); }
+    &:state(angry.hover) { transform: translate(-4px, 0px) scale(0.94); }
 
-    > #sad-circle {
+    > #sad-pop {
+      transform-origin: 301.06px 69.2px;
+      &:state(sad-tap.pop) { animation: sad-pop 0.74s; }
+
+      > #sad-body {
+        transform-origin: 301.06px 69.2px;
+        &:state(sad.hover) { animation: sad-droop 1.5s ease-in-out infinite; }
+
+        > #sad-circle {
+          type: circle;
+          cx: 301.06px;
+          cy: 44px;
+          r: 25.2px;
+          fill: #fdda74;
+        }
+
+        > #sad-face {
+          type: path;
+          d: 'M292.07 42.36c0 2.13-1.43 3.86-3.18 3.86s-3.18-1.73-3.18-3.86 1.43-3.86 3.18-3.86 3.18 1.73 3.18 3.86M283.66 38.91c-.13 0-.25-.02-.38-.07a.994.994 0 0 1-.54-1.29c.6-1.47 1.74-2.61 3.21-3.23 1.46-.61 3.08-.62 4.55-.01.5.21.75.79.54 1.29a.99.99 0 0 1-1.29.54c-.98-.4-2.06-.4-3.03 0-.98.41-1.74 1.17-2.14 2.15-.16.38-.53.61-.91.61ZM310.06 42.36c0 2.13 1.43 3.86 3.18 3.86s3.18-1.73 3.18-3.86-1.43-3.86-3.18-3.86-3.18 1.73-3.18 3.86M318.47 38.91c-.39 0-.76-.23-.91-.61-.4-.98-1.16-1.74-2.14-2.15s-2.05-.41-3.03 0c-.5.2-1.08-.03-1.29-.54a.98.98 0 0 1 .54-1.29 5.944 5.944 0 0 1 7.76 3.24.982.982 0 0 1-.92 1.36Z';
+          fill: #3c3c3b;
+        }
+
+        > #sad-mouth {
+          type: path;
+          d: 'M308.45 57.66c-.31 0-.61-.14-.8-.4-1.72-2.35-4.37-3.7-7.26-3.7s-5.54 1.35-7.26 3.7a.98.98 0 0 1-1.38.21.98.98 0 0 1-.21-1.38c2.07-2.82 5.38-4.51 8.86-4.51s6.79 1.69 8.86 4.51c.32.44.23 1.06-.21 1.38a.98.98 0 0 1-.58.19Z';
+          fill: #3c3c3b;
+          transform-origin: 300.4px 55px;
+          &:state(sad.hover) { animation: sad-quiver 0.3s linear infinite; }
+        }
+
+        > #sad-tear {
+          type: path;
+          d: 'M317.4 68.5c-3.37 0-5.67-3.4-4.42-6.52l4.42-11.05 4.42 11.05c1.25 3.13-1.05 6.52-4.42 6.52';
+          fill: #4f90fc;
+          /* wells from its tip under the eye */
+          transform-origin: 317.4px 51px;
+          &:state(sad.idle)  { animation: drip 2.2s ease-in infinite; }
+          &:state(sad.hover) { animation: sad-well 1.5s infinite; }
+        }
+      }
+    }
+
+    > #sad-ring {
       type: circle;
       cx: 301.06px;
       cy: 44px;
       r: 25.2px;
-      fill: #fdda74;
+      stroke: #4f90fc;
+      stroke-width: 3px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(sad-tap.pop) { animation: ring 0.74s; }
     }
 
-    > #sad-face {
-      type: path;
-      d: 'M292.07 42.36c0 2.13-1.43 3.86-3.18 3.86s-3.18-1.73-3.18-3.86 1.43-3.86 3.18-3.86 3.18 1.73 3.18 3.86M283.66 38.91c-.13 0-.25-.02-.38-.07a.994.994 0 0 1-.54-1.29c.6-1.47 1.74-2.61 3.21-3.23 1.46-.61 3.08-.62 4.55-.01.5.21.75.79.54 1.29a.99.99 0 0 1-1.29.54c-.98-.4-2.06-.4-3.03 0-.98.41-1.74 1.17-2.14 2.15-.16.38-.53.61-.91.61ZM310.06 42.36c0 2.13 1.43 3.86 3.18 3.86s3.18-1.73 3.18-3.86-1.43-3.86-3.18-3.86-3.18 1.73-3.18 3.86M318.47 38.91c-.39 0-.76-.23-.91-.61-.4-.98-1.16-1.74-2.14-2.15s-2.05-.41-3.03 0c-.5.2-1.08-.03-1.29-.54a.98.98 0 0 1 .54-1.29 5.944 5.944 0 0 1 7.76 3.24.982.982 0 0 1-.92 1.36ZM308.45 57.66c-.31 0-.61-.14-.8-.4-1.72-2.35-4.37-3.7-7.26-3.7s-5.54 1.35-7.26 3.7a.98.98 0 0 1-1.38.21.98.98 0 0 1-.21-1.38c2.07-2.82 5.38-4.51 8.86-4.51s6.79 1.69 8.86 4.51c.32.44.23 1.06-.21 1.38a.98.98 0 0 1-.58.19Z';
-      fill: #3c3c3b;
-    }
-
-    > #sad-tear {
-      type: path;
-      d: 'M317.4 68.5c-3.37 0-5.67-3.4-4.42-6.52l4.42-11.05 4.42 11.05c1.25 3.13-1.05 6.52-4.42 6.52';
-      fill: #4f90fc;
-      animation: drip 2.2s ease-in infinite;
+    > #sad-burst {
+      transform-origin: 301.06px 44px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(sad-tap.pop) { animation: burst 0.74s; }
+      > #sad-spark {
+        repeat: 5;
+        type: path;
+        d: 'M301.06 15.5 L301.06 12';
+        stroke: #4f90fc;
+        stroke-width: 2.5px;
+        stroke-linecap: round;
+        transform-origin: 301.06px 44px;
+        rotate: calc(sibling-index() * 72deg - 36deg);
+      }
     }
   }
 }
@@ -3238,34 +4144,105 @@ export const examples: Example[] = [
   animation: bob 2.6s ease-in-out infinite alternate -2s;
   > #angry {
     cursor: pointer;
-    transform-origin: 366.19px 44px;
-    transition: transform 200ms ease-out;
-    &:hover { transform: scale(1.15); }
+    transform-origin: 366.19px 69.2px;
+    transition: transform 260ms cubic-bezier(0.33, 1, 0.68, 1);
+    &:hover {
+      transform: translate(0px, -1px) scale(1.14);
+      transition: transform 420ms linear(0, 0.3 8%, 0.8 18%, 1.1 30%, 1.14 38%, 1.06 50%, 0.98 64%, 1.005 82%, 1);
+    }
+    &:active { transform: translate(0px, 0px) scale(1.24, 1.06); }
+    &:state(sad.hover) { transform: translate(4px, 0px) scale(0.94); }
 
-    > #angry-circle {
+    > #angry-pop {
+      transform-origin: 366.19px 69.2px;
+      &:state(angry-tap.pop) { animation: angry-pop 0.64s; }
+
+      > #angry-body {
+        transform-origin: 366.19px 69.2px;
+        &:state(angry.hover) { animation: angry-shudder 0.34s linear infinite, angry-seethe 1.2s ease-in-out infinite; }
+
+        > #angry-circle {
+          type: circle;
+          cx: 366.19px;
+          cy: 44px;
+          r: 25.2px;
+          fill: linear-gradient(from 366.19px 69.2px to 366.19px 18.8px, #fdda74 0%, #e64850 100%);
+          &:state(angry.hover) { animation: angry-redden 0.6s ease-out infinite alternate; }
+        }
+
+        > #angry-eyes {
+          type: path;
+          d: 'M374.29 51.27c0 1.72 1.15 3.12 2.57 3.12s2.57-1.4 2.57-3.12-1.15-3.12-2.57-3.12-2.57 1.4-2.57 3.12M357.58 51.27c0 1.72-1.15 3.12-2.57 3.12s-2.57-1.4-2.57-3.12 1.15-3.12 2.57-3.12 2.57 1.4 2.57 3.12';
+          fill: #3c3c3b;
+        }
+
+        > #angry-brows {
+          type: path;
+          d: 'M369.32 49.98c-.52 0-.96-.41-.99-.94a.987.987 0 0 1 .94-1.04c7-.38 13.61-1.63 14.16-2.68 0-.55.44-.95.98-.95s.98.48.98 1.03c0 3.07-8.71 4.19-16.02 4.58zM362.55 49.98h-.05c-7.31-.39-16.02-1.5-16.02-4.58 0-.55.44-.99.99-.99s.99.44.99.99c.53.98 7.15 2.23 14.15 2.6a1 1 0 0 1 .94 1.04.99.99 0 0 1-.99.94Z';
+          fill: #3c3c3b;
+          /* brows knit toward the eyes while hovered */
+          &:state(angry.hover) { transform: translate(0px, 1.2px); }
+        }
+
+        > #angry-mouth {
+          type: path;
+          d: 'M372.14 61.27c-.09 0-.18-.01-.27-.04-5.88-1.67-12.09-.01-12.16 0a.987.987 0 0 1-1.21-.69.995.995 0 0 1 .69-1.22c.28-.07 6.79-1.83 13.22 0 .53.15.83.7.68 1.22-.12.44-.52.72-.95.72Z';
+          fill: #3c3c3b;
+          transform-origin: 366.19px 60px;
+          &:state(angry.hover) { transform: scale(0.8, 1); }
+        }
+      }
+    }
+
+    > #angry-steam-a {
+      type: circle;
+      cx: 351px;
+      cy: 27px;
+      r: 1px;
+      fill: #e64850;
+      opacity: 0;
+      pointer-events: none;
+      &:state(angry-tap.pop) { animation: angry-steam-l 0.64s; }
+    }
+
+    > #angry-steam-b {
+      type: circle;
+      cx: 381px;
+      cy: 27px;
+      r: 1px;
+      fill: #e64850;
+      opacity: 0;
+      pointer-events: none;
+      &:state(angry-tap.pop) { animation: angry-steam-r 0.7s; }
+    }
+
+    > #angry-ring {
       type: circle;
       cx: 366.19px;
       cy: 44px;
       r: 25.2px;
-      fill: linear-gradient(from 366.19px 69.2px to 366.19px 18.8px, #fdda74 0%, #e64850 100%);
+      stroke: #e64850;
+      stroke-width: 3px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(angry-tap.pop) { animation: ring 0.64s; }
     }
 
-    > #angry-eyes {
-      type: path;
-      d: 'M374.29 51.27c0 1.72 1.15 3.12 2.57 3.12s2.57-1.4 2.57-3.12-1.15-3.12-2.57-3.12-2.57 1.4-2.57 3.12M357.58 51.27c0 1.72-1.15 3.12-2.57 3.12s-2.57-1.4-2.57-3.12 1.15-3.12 2.57-3.12 2.57 1.4 2.57 3.12';
-      fill: #3c3c3b;
-    }
-
-    > #angry-brows {
-      type: path;
-      d: 'M369.32 49.98c-.52 0-.96-.41-.99-.94a.987.987 0 0 1 .94-1.04c7-.38 13.61-1.63 14.16-2.68 0-.55.44-.95.98-.95s.98.48.98 1.03c0 3.07-8.71 4.19-16.02 4.58zM362.55 49.98h-.05c-7.31-.39-16.02-1.5-16.02-4.58 0-.55.44-.99.99-.99s.99.44.99.99c.53.98 7.15 2.23 14.15 2.6a1 1 0 0 1 .94 1.04.99.99 0 0 1-.99.94Z';
-      fill: #3c3c3b;
-    }
-
-    > #angry-mouth {
-      type: path;
-      d: 'M372.14 61.27c-.09 0-.18-.01-.27-.04-5.88-1.67-12.09-.01-12.16 0a.987.987 0 0 1-1.21-.69.995.995 0 0 1 .69-1.22c.28-.07 6.79-1.83 13.22 0 .53.15.83.7.68 1.22-.12.44-.52.72-.95.72Z';
-      fill: #3c3c3b;
+    > #angry-burst {
+      transform-origin: 366.19px 44px;
+      opacity: 0;
+      pointer-events: none;
+      &:state(angry-tap.pop) { animation: burst 0.64s; }
+      > #angry-spark {
+        repeat: 5;
+        type: path;
+        d: 'M366.19 15.5 L366.19 12';
+        stroke: #e64850;
+        stroke-width: 2.5px;
+        stroke-linecap: round;
+        transform-origin: 366.19px 44px;
+        rotate: calc(sibling-index() * 72deg - 36deg);
+      }
     }
   }
 }
