@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ExportChoice } from "@/components/export-dialog";
+import { track } from "@/lib/analytics";
 import { downloadBytes } from "@/lib/export-common";
 
 export type ExportFormat = "GIF" | "MP4" | "Lottie";
@@ -105,6 +106,7 @@ export function useExport(source: string) {
               description: `${warnings.join("; ")}. Each works as-is on the Popkorn player.`,
             },
           );
+        track("export", { format, ok: 1 });
         return;
       }
       setExporting({ format, progress: 0 });
@@ -118,9 +120,12 @@ export function useExport(source: string) {
         signal: ac.signal,
       });
       downloadBytes(bytes, filename, mime);
+      track("export", { format, ok: 1 });
     } catch (e: any) {
-      if (e?.name !== "AbortError")
+      if (e?.name !== "AbortError") {
+        track("export", { format, ok: 0 });
         toast.error(`${format} export failed`, { description: e?.message });
+      }
     } finally {
       abortRef.current = null;
       setExporting(null);

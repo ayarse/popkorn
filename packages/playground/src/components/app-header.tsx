@@ -254,6 +254,7 @@ export function AppHeader({
                   onClick={() => {
                     const id = community.id;
                     setReportedId(id);
+                    track("scene_report");
                     reportScene({ data: id }).catch(() => {
                       setReportedId((cur) => (cur === id ? null : cur));
                       toast.error("Couldn't report this scene", {

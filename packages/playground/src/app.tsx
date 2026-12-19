@@ -26,6 +26,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useLottieCompat } from "@/hooks/use-lottie-compat";
 import { useScene } from "@/hooks/use-scene";
 import { useWebMcp } from "@/hooks/use-webmcp";
+import { track, trackOnce } from "@/lib/analytics";
 import { type EditView, viewLabel } from "@/lib/source-edits";
 import { autoKeyEdit } from "@/lib/timeline-edits";
 import { maybeStartTour } from "@/lib/tour";
@@ -113,6 +114,7 @@ function App({
   const [autoKey, setAutoKeyState] = useState(false);
   const setAutoKey = (on: boolean) => {
     setAutoKeyState(on);
+    if (on) track("autokey_on");
     try {
       localStorage.setItem(AUTO_KEY_KEY, on ? "1" : "0");
     } catch {}
@@ -210,6 +212,7 @@ function App({
     scene.replaceSource(r.source, coalesceKey);
   };
   const setMode = (next: Mode) => {
+    if (next !== mode) track("mode_switch", { mode: next });
     setStoredMode(next);
     setPanelTab(next === "edit" ? "inspector" : "copilot");
     try {
@@ -374,7 +377,10 @@ function App({
                 setSelection(s);
               }}
               onSelectMany={setSelected}
-              onEdit={editSource}
+              onEdit={(next, key) => {
+                trackOnce("edit", { source: "canvas" });
+                editSource(next, key);
+              }}
               autoKey={editing && autoKey}
               lockedState={view.kind === "default" ? null : viewLabel(view)}
               exportTarget={scene.exportTarget}
@@ -411,7 +417,10 @@ function App({
             <InspectorPanel
               tabs={<PanelTabs value={panelTab} onChange={setPanelTab} />}
               source={scene.source}
-              onEdit={editSource}
+              onEdit={(next, key) => {
+                trackOnce("edit", { source: "inspector" });
+                editSource(next, key);
+              }}
               keyTime={autoKey ? keyTime : null}
               player={player}
               sceneRoot={sceneRoot}
@@ -433,7 +442,10 @@ function App({
             sceneRoot={sceneRoot}
             source={scene.source}
             sceneKey={scene.sceneKey}
-            onEditSource={scene.replaceSource}
+            onEditSource={(next, key) => {
+              trackOnce("edit", { source: "timeline" });
+              scene.replaceSource(next, key);
+            }}
             selectedKey={selection?.key ?? null}
             selectedKeys={selected.map((s) => s.key)}
             onSelectSelector={(sel, key, toggle) => {

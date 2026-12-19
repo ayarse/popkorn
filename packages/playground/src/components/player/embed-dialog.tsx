@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { track } from "@/lib/analytics";
 import { downloadBytes } from "@/lib/export-common";
 import { fmtPct, humanBytes, pct } from "@/lib/import-size";
 
@@ -39,6 +40,7 @@ export function EmbedDialog({
   const copySnippet = async () => {
     try {
       await navigator.clipboard.writeText(EMBED_SNIPPET);
+      track("embed_copy");
       setCopied(true);
       clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => setCopied(false), 1200);

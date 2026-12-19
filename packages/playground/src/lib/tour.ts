@@ -1,4 +1,5 @@
 import type { DriveStep } from "driver.js";
+import { track } from "@/lib/analytics";
 
 const TOUR_SEEN_KEY = "popkorn-tour-seen";
 
@@ -10,12 +11,19 @@ export async function startTour() {
     import("driver.js"),
     import("driver.js/dist/driver.css"),
   ]);
+  // Last step reached, so the end event says how far the visitor got.
+  let reached = 0;
+  track("tour_start");
   driver({
     showProgress: true,
+    onHighlighted: (_el, _step, { state }) => {
+      reached = (state.activeIndex ?? 0) + 1;
+    },
     popoverClass: "popkorn-tour",
     nextBtnText: "Next",
     doneBtnText: "Done",
-    onDestroyed: () => {
+    onDestroyed: (_el, _step, { config }) => {
+      track("tour_end", { step: reached, of: config.steps?.length ?? 0 });
       try {
         localStorage.setItem(TOUR_SEEN_KEY, "1");
       } catch {

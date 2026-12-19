@@ -21,6 +21,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { CommunityScene } from "@/hooks/use-scene";
+import { track } from "@/lib/analytics";
 import { deleteScene, updateScene } from "@/lib/scenes";
 import { cn } from "@/lib/utils";
 
@@ -78,7 +79,10 @@ export function OwnerActions({
           updateScene({
             data: { id: community.id, css: source, tags: tags.join(" ") },
           })
-            .then(() => setState("saved"))
+            .then(() => {
+              track("scene_update");
+              setState("saved");
+            })
             .catch((e) => {
               setState("failed");
               fail("Couldn't save the scene")(e);
@@ -112,7 +116,10 @@ export function OwnerActions({
               }
               setArmed(false);
               deleteScene({ data: community.id })
-                .then(() => navigate({ to: "/community" }))
+                .then(() => {
+                  track("scene_delete");
+                  return navigate({ to: "/community" });
+                })
                 .catch(fail("Couldn't delete the scene"));
             }}
           >
