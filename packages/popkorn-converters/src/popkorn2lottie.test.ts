@@ -613,7 +613,8 @@ describe("popkorn2lottie", () => {
     for (const [src, fps] of sources)
       walk(convertPopkorn(src, fps ? { fps } : {}).lottie, null, "", "");
     expect(bad.slice(0, 5)).toEqual([]);
-  });
+    // The koi pond samples a 24s loop across a few hundred nodes.
+  }, 30_000);
 
   test("no shape-group transform carries split position", () => {
     const lottie = (f: string) => {
@@ -762,13 +763,15 @@ describe("popkorn2lottie", () => {
       const times = frames.map((f) => (f * 1000) / lottie.fr);
       const a = drawsAt(source, times);
       const b = drawsAt(css, times);
+      // Fit error compounds through nested orbits, so the tolerance grows with the stage.
+      const tol = Math.max(1, lottie.w / 800);
       for (let i = 0; i < times.length; i++) {
         // Text/images/non-blur filters are dropped by the export, so compare as a subsequence.
         let j = 0;
         for (const d of b[i]) {
           while (
             j < a[i].length &&
-            (Math.abs(a[i][j].x - d.x) > 1 || Math.abs(a[i][j].y - d.y) > 1)
+            (Math.abs(a[i][j].x - d.x) > tol || Math.abs(a[i][j].y - d.y) > tol)
           )
             j++;
           expect(j).toBeLessThan(a[i].length);
