@@ -7,7 +7,7 @@ on:
 concurrency: release-${{ github.ref }}
 
 permissions:
-  contents: write # push the Version Packages PR + release tags
+  contents: write # push the Version Packages PR, release tags and GitHub releases
   pull-requests: write # open/update the Version Packages PR
   id-token: write # npm trusted publishing (OIDC), which may always stage
 
@@ -34,5 +34,6 @@ jobs:
           commit-message: "chore: update versions"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # `gh release create` in the publish script
           # Stage-only token, used where a package has no trusted publisher.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

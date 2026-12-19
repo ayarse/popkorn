@@ -72,8 +72,10 @@ try {
       await $`npm stage publish --access public`.cwd(path.replace("/package.json", ""));
       await $`git tag ${tag}`;
       await $`git push origin refs/tags/${tag}`;
-      // changesets/action reads this line to write the GitHub release.
-      console.log(`New tag: ${tag}`);
+      // Release notes are this version's CHANGELOG section, as changesets writes them.
+      const log = await Bun.file(path.replace("package.json", "CHANGELOG.md")).text();
+      const notes = log.split(/^## /m).find((part) => part.startsWith(`${version}\n`))?.slice(version.length).trim();
+      await $`gh release create ${tag} --title ${tag} --notes ${notes || tag} --verify-tag`;
     }
   }
 } finally {
