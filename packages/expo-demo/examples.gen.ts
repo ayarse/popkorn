@@ -145,197 +145,244 @@ export const examples: Example[] = [
 }
 ` },
   { key: "02-basics--bounce-and-cascade.css", label: "Basics: Bounce and cascade", source: `/* Author: AI Generated */
-/* Basics — per-keyframe easing, squash & stretch, and a staggered cascade:
-   a ball bounces in and topples eight dominoes driven by one @keyframes
-   phase-shifted with negative \`animation-delay\`. */
+/* Basics: per-keyframe easing, squash and stretch, and a staggered cascade.
+   A ball bounces in, knocks over a row of tiles stamped by \`repeat\`, and
+   rolls back out; one @keyframes drives every tile's fall and colour, shifted by
+   \`animation-delay\`. */
 
 :root {
   width: 800px;
-  height: 600px;
+  height: 500px;
 }
 
-/* Linear 200px/s sweep across the stage; the last 5% parks it off-stage */
+/* 220px/s in, then a slower roll back out to the left */
 @keyframes travel {
-  0%   { transform: translateX(100px); }
-  95%  { transform: translateX(860px); }
-  100% { transform: translateX(860px); }
+  0%    { transform: translateX(-20px); }
+  24%   { transform: translateX(244px); }
+  60.8% { transform: translateX(-60px); }
+  100%  { transform: translateX(-60px); }
 }
 
-/* Vertical arc: impacts at 10%, 22.5% and 28.75% (first domino); ease in, ease out */
+/* Falls ease in, rises ease out; contacts at 10%, 19% and 24% (the first tile) */
 @keyframes hop {
-  0%     { transform: translateY(-60px); animation-timing-function: cubic-bezier(0.333, 0, 1, 1); }
-  10%    { transform: translateY(418px); animation-timing-function: cubic-bezier(0, 0, 0.667, 1); }
-  16.25% { transform: translateY(308px); animation-timing-function: cubic-bezier(0.333, 0, 1, 1); }
-  22.5%  { transform: translateY(418px); animation-timing-function: cubic-bezier(0, 0, 0.667, 1); }
-  25.6%  { transform: translateY(358px); animation-timing-function: cubic-bezier(0.333, 0, 1, 1); }
-  28.75% { transform: translateY(418px); animation-timing-function: linear; }
-  100%   { transform: translateY(418px); }
+  0%    { transform: translateY(-40px); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  10%   { transform: translateY(416px); animation-timing-function: cubic-bezier(0, 0, 0.5, 1); }
+  14.5% { transform: translateY(300px); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  19%   { transform: translateY(416px); animation-timing-function: cubic-bezier(0, 0, 0.5, 1); }
+  21.5% { transform: translateY(376px); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  24%   { transform: translateY(416px); animation-timing-function: cubic-bezier(0, 0, 0.5, 1); }
+  27%   { transform: translateY(390px); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  30%   { transform: translateY(416px); animation-timing-function: cubic-bezier(0, 0, 0.5, 1); }
+  32%   { transform: translateY(407px); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  34%   { transform: translateY(416px); }
+  100%  { transform: translateY(416px); }
 }
 
-/* Deforms only on contact, less with each landing */
+/* Volume is kept: wider means shorter. The 24% pose is the press against the tile */
 @keyframes squash {
-  0%, 3%        { transform: scaleX(1) scaleY(1); }
-  6%            { transform: scaleX(0.9) scaleY(1.12); }
-  10%           { transform: scaleX(1.3) scaleY(0.7); }
-  14%, 21%      { transform: scaleX(1) scaleY(1); }
-  22.5%         { transform: scaleX(1.2) scaleY(0.82); }
-  24.5%, 27.5%  { transform: scaleX(1) scaleY(1); }
-  28.75%        { transform: scaleX(1.12) scaleY(0.9); }
-  30.5%, 100%   { transform: scaleX(1) scaleY(1); }
+  0%    { transform: scale(0.92, 1.09); }
+  9%    { transform: scale(0.9, 1.12); }
+  10%   { transform: scale(1.28, 0.76); }
+  12.5% { transform: scale(0.95, 1.06); }
+  14.5% { transform: scale(1, 1); }
+  18.2% { transform: scale(0.95, 1.06); }
+  19%   { transform: scale(1.18, 0.84); }
+  20.5% { transform: scale(1, 1); }
+  23.5% { transform: scale(1, 1); }
+  24%   { transform: scale(0.84, 1.16); }
+  26%   { transform: scale(1, 1); }
+  100%  { transform: scale(1, 1); }
 }
 
-/* 760px over a 44px ball is 5.5 turns, so the roll never slips */
+/* One turn per 150.8px (the circumference), so the roll never slips */
 @keyframes spin {
-  0%   { transform: rotate(0deg); }
-  95%  { transform: rotate(1980deg); }
-  100% { transform: rotate(1980deg); }
+  0%    { transform: rotate(0deg); }
+  24%   { transform: rotate(630deg); }
+  60.8% { transform: rotate(-96deg); }
+  100%  { transform: rotate(-96deg); }
 }
 
-/* Ground shadow: tight and faint at the apex, wide and dark on impact */
+/* Small and faint under a high ball, wide and dark on contact */
 @keyframes contactShadow {
-  0%     { transform: scaleX(0.35); opacity: 0;    }
-  10%    { transform: scaleX(1.3);  opacity: 0.45; }
-  16.25% { transform: scaleX(0.6);  opacity: 0.18; }
-  22.5%  { transform: scaleX(1.2);  opacity: 0.4;  }
-  25.6%  { transform: scaleX(0.8);  opacity: 0.26; }
-  28.75% { transform: scaleX(1.1);  opacity: 0.4;  }
-  100%   { transform: scaleX(1.1);  opacity: 0.4;  }
+  0%    { transform: scale(0.3);  opacity: 0;    }
+  10%   { transform: scale(1.25); opacity: 0.34; }
+  14.5% { transform: scale(0.6);  opacity: 0.15; }
+  19%   { transform: scale(1.15); opacity: 0.32; }
+  21.5% { transform: scale(0.85); opacity: 0.24; }
+  24%   { transform: scale(1.1);  opacity: 0.32; }
+  27%   { transform: scale(0.9);  opacity: 0.26; }
+  30%   { transform: scale(1);    opacity: 0.3;  }
+  100%  { transform: scale(1);    opacity: 0.3;  }
 }
 
-/* Wait, fall at 45%, rebound, lie still, stand back up */
+/* Tip onto the neighbour (20deg), ride it down, rest, then spring back upright.
+   The fill flashes on the hit and stays warm while the tile is down */
 @keyframes topple {
-  0%   { transform: rotate(0deg);  animation-timing-function: linear; }
-  45%  { transform: rotate(0deg);  animation-timing-function: cubic-bezier(0.5, 0, 0.85, 0.35); }
-  58%  { transform: rotate(84deg); animation-timing-function: ease-out; }
-  62%  { transform: rotate(79deg); animation-timing-function: ease-in-out; }
-  82%  { transform: rotate(79deg); animation-timing-function: ease-in-out; }
-  94%  { transform: rotate(0deg);  animation-timing-function: linear; }
-  100% { transform: rotate(0deg); }
+  0%    { transform: rotate(0deg);    fill: #7c86f2; }
+  24%   { transform: rotate(0deg);    fill: #7c86f2; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.6); }
+  26.8% { transform: rotate(20deg);   fill: #ffe08a; animation-timing-function: cubic-bezier(0.3, 0, 0.4, 1); }
+  37%   { transform: rotate(68deg);   fill: #ff8f6b; animation-timing-function: ease-in-out; }
+  40%   { transform: rotate(65.5deg); fill: #ff8f6b; animation-timing-function: ease-in-out; }
+  43%   { transform: rotate(68deg);   fill: #ff8f6b; }
+  72%   { transform: rotate(68deg);   fill: #ff8f6b; animation-timing-function: cubic-bezier(0.34, 1.3, 0.64, 1); }
+  80%   { transform: rotate(0deg);    fill: #7c86f2; }
+  100%  { transform: rotate(0deg);    fill: #7c86f2; }
 }
 
-#shelf {
+/* Launched when the last tile lands; a full turn so the loop is seamless */
+@keyframes starPop {
+  0%   { transform: translate(0px, 0px) rotate(0deg) scale(1); }
+  56%  { transform: translate(0px, 0px) rotate(0deg) scale(1);         animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  63%  { transform: translate(0px, -72px) rotate(200deg) scale(1.35);  animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  70%  { transform: translate(0px, 0px) rotate(360deg) scale(1);       animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  71%  { transform: translate(0px, 0px) rotate(360deg) scale(0.86); }
+  75%  { transform: translate(0px, 0px) rotate(360deg) scale(1); }
+  100% { transform: translate(0px, 0px) rotate(360deg) scale(1); }
+}
+
+@keyframes burst {
+  0%   { transform: translateY(-12px) scale(0); opacity: 0; }
+  56%  { transform: translateY(-12px) scale(0); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  62%  { transform: translateY(-44px) scale(1); opacity: 1; animation-timing-function: ease-in; }
+  68%  { transform: translateY(-52px) scale(0); opacity: 0; }
+  100% { transform: translateY(-52px) scale(0); opacity: 0; }
+}
+
+#platform {
   type: rect;
-  x: 140px;
+  x: 50px;
   y: 440px;
-  width: 600px;
-  height: 8px;
-  rx: 4px;
-  fill: #23233f;
+  width: 720px;
+  height: 14px;
+  rx: 7px;
+  fill: #5b6078;
 }
 
-/* Pivots about its base so it topples */
-@define domino {
+#platformEdge {
   type: rect;
-  y: 344px;
-  width: 20px;
-  height: 96px;
-  rx: 3px;
-  transform-origin: center bottom;
+  x: 57px;
+  y: 440px;
+  width: 706px;
+  height: 3px;
+  rx: 1.5px;
+  fill: #8389a6;
 }
 
-/* Tile k is hit at 1.15s + 0.275s·k; delay = that − 1.8s (the 45% fall), minus
-   one 4s period so every tile stays inside the same seamless loop. */
-#d1 {
-  use: domino;
-  x: 330px;
-  fill: linear-gradient(180deg, #4ecdc4 0%, #2f8f88 100%);
-  animation: topple 4s linear infinite -4.65s;
-}
+/* Local origin is the first tile's top-left; the ground is y = 92 */
+#row {
+  transform: translate(270px, 348px);
 
-#d2 {
-  use: domino;
-  x: 385px;
-  fill: linear-gradient(180deg, #60a5fa 0%, #3567b0 100%);
-  animation: topple 4s linear infinite -4.375s;
-}
+  /* The last tile comes to rest against this post */
+  > #post {
+    type: rect;
+    x: 453px;
+    y: 36px;
+    width: 22px;
+    height: 56px;
+    rx: 6px;
+    fill: #3f4460;
+  }
 
-#d3 {
-  use: domino;
-  x: 440px;
-  fill: linear-gradient(180deg, #818cf8 0%, #4c53b0 100%);
-  animation: topple 4s linear infinite -4.10s;
-}
+  > #starSpot {
+    transform: translate(464px, 18px);
 
-#d4 {
-  use: domino;
-  x: 495px;
-  fill: linear-gradient(180deg, #a855f7 0%, #6b2fa8 100%);
-  animation: topple 4s linear infinite -3.825s;
-}
+    /* Each copy points its own way; the dot inside flies outward */
+    > #spark {
+      repeat: 5;
+      rotate: calc(sibling-index() * 72deg);
 
-#d5 {
-  use: domino;
-  x: 550px;
-  fill: linear-gradient(180deg, #f472b6 0%, #a83f7c 100%);
-  animation: topple 4s linear infinite -3.55s;
-}
+      > #sparkDot {
+        type: circle;
+        cx: 0;
+        cy: 0;
+        r: 3.5px;
+        fill: #ffe9a3;
+        animation: burst 5s linear infinite;
+      }
+    }
 
-#d6 {
-  use: domino;
-  x: 605px;
-  fill: linear-gradient(180deg, #fb7185 0%, #b03f52 100%);
-  animation: topple 4s linear infinite -3.275s;
-}
+    > #star {
+      type: star;
+      cx: 0;
+      cy: 0;
+      sides: 5;
+      outer-radius: 15px;
+      inner-radius: 7px;
+      outer-roundness: 30%;
+      fill: #ffd23f;
+      animation: starPop 5s linear infinite;
+    }
+  }
 
-#d7 {
-  use: domino;
-  x: 660px;
-  fill: linear-gradient(180deg, #ffa94d 0%, #c06e26 100%);
-  animation: topple 4s linear infinite -3.00s;
-}
-
-#d8 {
-  use: domino;
-  x: 715px;
-  fill: linear-gradient(180deg, #ffe66d 0%, #bfa32f 100%);
-  animation: topple 4s linear infinite -2.725s;
+  /* Own group so sibling-index() counts only the tiles */
+  > #tiles {
+    /* Tile k is hit 0.14s after tile k - 1; minus one 5s period keeps every phase inside the loop */
+    > #tile {
+      type: rect;
+      repeat: 8;
+      x: calc((sibling-index() - 1) * 50px);
+      y: 0;
+      width: 18px;
+      height: 92px;
+      rx: 5px;
+      fill: #7c86f2;
+      transform-origin: right bottom;
+      animation: topple 5s linear infinite;
+      animation-delay: calc(sibling-index() * 0.14s - 5.14s);
+    }
+  }
 }
 
 /* Travel, arc, squash and spin nest separately so the arc eases while x stays linear */
 #ball {
-  type: group;
-  animation: travel 4s linear infinite;
+  animation: travel 5s linear infinite;
 
-  /* Shares the horizontal travel but stays on the ground */
+  /* Shares the travel but stays on the ground */
   > #ballShadow {
     type: ellipse;
     cx: 0;
-    cy: 444px;
+    cy: 441px;
     rx: 26px;
-    ry: 6px;
+    ry: 5px;
     fill: #000000;
     transform-origin: center;
-    animation: contactShadow 4s linear infinite;
+    animation: contactShadow 5s linear infinite;
   }
 
   > #ballHop {
-    type: group;
-    animation: hop 4s linear infinite;
+    animation: hop 5s linear infinite;
 
+    /* Pivots at the contact point under the ball */
     > #ballSquish {
-      type: group;
-      transform-origin: center bottom;
-      animation: squash 4s linear infinite;
+      transform-origin: 0px 24px;
+      animation: squash 5s linear infinite;
+
+      /* The highlight stays put; only the stripe below spins */
+      > #ballBody {
+        type: circle;
+        cx: 0;
+        cy: 0;
+        r: 24px;
+        fill: radial-gradient(circle 34px at 0px 0px from -9px -10px, #ffd6c2, #ff6b4a 80%);
+      }
 
       > #ballSpin {
-        type: group;
-        transform-origin: center;
-        animation: spin 4s linear infinite;
+        animation: spin 5s linear infinite;
 
-        > #ballBody {
-          type: circle;
-          cx: 0;
-          cy: 0;
-          r: 22px;
-          fill: radial-gradient(#ffffff 0%, #ff8f5e 100%);
+        > #ballStripe {
+          type: path;
+          d: 'M -22.6 -8 C -10 2 10 2 22.6 -8';
+          stroke: #fff3ea;
+          stroke-width: 5px;
+          opacity: 0.85;
         }
 
-        > #ballMark {
+        > #ballDot {
           type: circle;
-          cx: 11px;
-          cy: 0;
-          r: 5px;
-          fill: #c94f2a;
+          cx: 0;
+          cy: 12px;
+          r: 4px;
+          fill: #c8432a;
         }
       }
     }
