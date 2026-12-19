@@ -1,6 +1,6 @@
 {
   "name": "@popkorn/converters",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "Lottie and SVG converters for the Popkorn DSL",
   "license": "MIT",
   "repository": {
