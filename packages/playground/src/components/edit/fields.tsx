@@ -9,6 +9,7 @@ import {
   numberView,
   stepNumber,
   storeNumber,
+  swapTimeUnit,
   unitStep,
 } from "@/components/edit/values";
 import {
@@ -279,6 +280,8 @@ export function NumberField({
   const unitLabel =
     suffix ?? (view && view.unit !== "px" && view.unit ? view.unit : "");
 
+  const swapped = suffix ? null : swapTimeUnit(model.value);
+
   const write = (n: number, coalesceKey?: string) =>
     view && model.commit(storeNumber(clamp(n), view), coalesceKey);
 
@@ -376,10 +379,22 @@ export function NumberField({
         }}
         className={inputClass}
       />
-      {unitLabel && (
-        <span className="pr-1.5 text-[10px] text-muted-foreground">
+      {swapped ? (
+        <button
+          type="button"
+          title={`Switch to ${swapped.replace(/^[-\d.]+/, "")}`}
+          aria-label={`${name ?? model.property} unit: ${unitLabel}. Switch unit`}
+          onClick={() => model.commit(swapped)}
+          className="mr-1 rounded px-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {unitLabel}
-        </span>
+        </button>
+      ) : (
+        unitLabel && (
+          <span className="pr-1.5 text-[10px] text-muted-foreground">
+            {unitLabel}
+          </span>
+        )
       )}
       <TagChip tag={model.tag} />
     </div>

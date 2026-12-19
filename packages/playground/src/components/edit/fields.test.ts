@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { throttleCommit } from "@/components/edit/fields";
+import { swapTimeUnit } from "@/components/edit/values";
 
 test("throttleCommit: prompt first commit, 50ms pacing, trailing flush", () => {
   let t = 0;
@@ -46,4 +47,13 @@ test("throttleCommit: prompt first commit, 50ms pacing, trailing flush", () => {
   schedule("a", "g2");
   frame();
   expect(sent.at(-1)).toEqual(["a", "g2"]);
+});
+
+test("swapTimeUnit converts ms and s, and leaves other values alone", () => {
+  expect(swapTimeUnit("500ms")).toBe("0.5s");
+  expect(swapTimeUnit("1.25s")).toBe("1250ms");
+  expect(swapTimeUnit("-0.3s")).toBe("-300ms");
+  expect(swapTimeUnit("10px")).toBeNull();
+  expect(swapTimeUnit("var(--d)")).toBeNull();
+  expect(swapTimeUnit(undefined)).toBeNull();
 });

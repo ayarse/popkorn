@@ -79,6 +79,14 @@ export function storeNumber(
   return `${fmt(n / view.scale)}${view.unit}`;
 }
 
+/** A time value in the other unit (`500ms` ↔ `0.5s`); null when it is not a plain time. */
+export function swapTimeUnit(value: string | undefined): string | null {
+  const p = value === undefined ? null : parseNumber(value);
+  if (p?.unit === "ms") return `${fmt(p.n / 1000)}s`;
+  if (p?.unit === "s") return `${fmt(p.n * 1000)}ms`;
+  return null;
+}
+
 /** Arrow/scrub step for a unit: seconds move by tenths. */
 export const unitStep = (unit: string) => (unit === "s" ? 0.1 : 1);
 
