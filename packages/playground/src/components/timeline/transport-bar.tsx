@@ -141,6 +141,7 @@ export function TransportBar({
               variant="ghost"
               size="sm"
               aria-pressed={autoKey}
+              data-tour="autokey"
               onClick={() => onAutoKeyChange?.(!autoKey)}
               className={cn(
                 "h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground",

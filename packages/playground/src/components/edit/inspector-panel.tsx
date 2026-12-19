@@ -168,7 +168,10 @@ export function InspectorPanel({
 }) {
   const sel = selection ?? STAGE;
   return (
-    <div className="flex w-[360px] shrink-0 flex-col border-l border-border bg-popover text-popover-foreground">
+    <div
+      data-tour="inspector"
+      className="flex w-[360px] shrink-0 flex-col border-l border-border bg-popover text-popover-foreground"
+    >
       {tabs}
       {selected.length > 1 ? (
         <SetInspector

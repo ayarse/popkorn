@@ -3,8 +3,8 @@ import type { DriveStep } from "driver.js";
 const TOUR_SEEN_KEY = "popkorn-tour-seen";
 
 /** Launch the onboarding tour over the current layout. Steps whose target
- *  isn't on screen are dropped — mobile has no timeline, so pointing at one
- *  would leave the popover hanging over nothing. driver.js loads on first use. */
+ *  isn't on screen are dropped (Edit-only targets in Prompt mode, the timeline
+ *  on mobile), so no popover hangs over nothing. driver.js loads on first use. */
 export async function startTour() {
   const [{ driver }] = await Promise.all([
     import("driver.js"),
@@ -29,17 +29,7 @@ export async function startTour() {
           popover: {
             title: "Canvas",
             description:
-              "Your animation, rendered live. Play, scrub, or export to Lottie, MP4, GIF, or the Popkorn player.",
-            side: "left",
-            align: "start",
-          },
-        },
-        {
-          element: '[data-tour="copilot"]',
-          popover: {
-            title: "Copilot",
-            description:
-              "Connect your AI agent to describe a new animation or ask for edits to one you imported.",
+              "Your animation, playing live. Scrub it, pick a background, or export to Lottie, MP4, GIF or the Popkorn player.",
             side: "left",
             align: "start",
           },
@@ -49,19 +39,39 @@ export async function startTour() {
           popover: {
             title: "Prompt and Edit",
             description:
-              "Prompt to let your agent make the animation; switch to Edit to select elements on the canvas and fine-tune them by hand.",
+              "Two ways to work. Prompt hands the scene to your AI agent. Edit lets you select things on the canvas and change them yourself.",
             side: "bottom",
             align: "end",
           },
         },
         {
-          element: '[data-tour="import"]',
+          element: '[data-tour="copilot"]',
           popover: {
-            title: "Import",
+            title: "Copilot",
             description:
-              "Drop in an existing Lottie JSON or SVG to edit it with AI and export it back out.",
+              "Connect your own AI agent here, with no account or API key. Then describe a new animation, or ask for changes to the one on the canvas.",
+            side: "left",
+            align: "start",
+          },
+        },
+        {
+          element: '[data-tour="tools"]',
+          popover: {
+            title: "Edit tools",
+            description:
+              "Select, pan, draw shapes and paths, or add text. Click selects, double-click goes one level in, and dragging moves, resizes or rotates.",
             side: "bottom",
-            align: "end",
+            align: "center",
+          },
+        },
+        {
+          element: '[data-tour="inspector"]',
+          popover: {
+            title: "Inspector",
+            description:
+              "Every property of the selected element: size, fill, stroke, effects and animation. The State picker shows and edits hover, pressed and state-machine looks.",
+            side: "left",
+            align: "start",
           },
         },
         {
@@ -69,16 +79,36 @@ export async function startTour() {
           popover: {
             title: "Timeline",
             description:
-              "An After Effects-style timeline. Expand it to scrub and tweak keyframes.",
+              "Open it to scrub, drag keyframes and add new ones. The length field at the right of the time sets how long the scene runs.",
             side: "top",
             align: "start",
+          },
+        },
+        {
+          element: '[data-tour="autokey"]',
+          popover: {
+            title: "Auto-key",
+            description:
+              "While this is on, changing an element on the canvas or in the Inspector records a keyframe at the playhead, so you animate by posing.",
+            side: "top",
+            align: "start",
+          },
+        },
+        {
+          element: '[data-tour="import"]',
+          popover: {
+            title: "Import",
+            description:
+              "Bring in a Lottie JSON or SVG file, then edit it with your agent or by hand and export it again.",
+            side: "bottom",
+            align: "end",
           },
         },
         {
           element: '[data-tour="examples"]',
           popover: {
             title: "Examples",
-            description: "Browse ready-made scenes to start from or remix.",
+            description: "Ready-made scenes to open, take apart and remix.",
             side: "bottom",
             align: "start",
           },
@@ -87,7 +117,7 @@ export async function startTour() {
           element: '[data-tour="publish"]',
           popover: {
             title: "Publish",
-            description: "Share your animation with the community gallery.",
+            description: "Share your animation in the community gallery.",
             side: "bottom",
             align: "end",
           },
@@ -95,9 +125,9 @@ export async function startTour() {
         {
           element: '[data-tour="source"]',
           popover: {
-            title: "Scene code (optional)",
+            title: "Scene code",
             description:
-              "The readable code behind this animation. Open it any time to inspect or hand-edit.",
+              "The readable code behind the animation. Every edit you or your agent make is written here, and you can edit it directly too.",
             side: "right",
             align: "start",
           },

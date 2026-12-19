@@ -2441,7 +2441,10 @@ export function EditLayer({
           />
         </div>
       )}
-      <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2">
+      <div
+        data-tour="tools"
+        className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2"
+      >
         <ToolDock
           tools={TOOLS}
           value={tool}
