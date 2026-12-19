@@ -48,6 +48,11 @@ export const Pill = memo(function Pill({
   const left = clampedStart * ctx.ppm;
   const width = Math.max(6, (endMs - clampedStart) * ctx.ppm);
   const clampedNeg = span.start < 0;
+  const duration = drag ? drag.duration : anim.duration;
+  // First cycle's end from the bar's left edge; repeats are drawn dimmed after it.
+  const cycleEnd = (span.start + duration - clampedStart) * ctx.ppm;
+  const cyclePx = duration * ctx.ppm;
+  const repeats = anim.iterationCount !== 1 && cycleEnd < width - 1;
   const badge = stateBadge(anim);
 
   const begin = (mode: PillDrag["mode"]) => (e: React.PointerEvent) => {
@@ -121,8 +126,6 @@ export const Pill = memo(function Pill({
       className={cn(
         "absolute top-1/2 flex h-4 -translate-y-1/2 items-center overflow-hidden rounded-md text-[10px]",
         !active && "opacity-40 saturate-50",
-        span.faded &&
-          "[mask-image:linear-gradient(to_right,black_72%,transparent)]",
       )}
       style={{
         left,
@@ -142,6 +145,22 @@ export const Pill = memo(function Pill({
       {clampedNeg && (
         <span className="absolute inset-y-0 left-0 w-2 [background:repeating-linear-gradient(45deg,transparent,transparent_2px,rgba(255,255,255,0.35)_2px,rgba(255,255,255,0.35)_4px)]" />
       )}
+      {span.cut && (
+        <span className="absolute inset-y-0 right-0 w-2 [background:repeating-linear-gradient(45deg,transparent,transparent_2px,rgba(255,255,255,0.35)_2px,rgba(255,255,255,0.35)_4px)]" />
+      )}
+      {repeats && (
+        <span
+          className="pointer-events-none absolute inset-y-0 right-0 bg-black/40"
+          style={{
+            left: cycleEnd,
+            // A divider at each loop point; cycles too narrow to tell apart merge.
+            backgroundImage:
+              cyclePx >= 6
+                ? `repeating-linear-gradient(to right, rgba(255,255,255,0.5) 0 1px, transparent 1px ${cyclePx}px)`
+                : undefined,
+          }}
+        />
+      )}
       {/* Left trim cap. */}
       <span
         className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/30"
@@ -151,15 +170,21 @@ export const Pill = memo(function Pill({
       />
       <span className="pointer-events-none flex min-w-0 items-center gap-1 px-2 text-white/95">
         <span className="truncate">{anim.name}</span>
+        {anim.iterationCount === Infinity && (
+          <span className="shrink-0" title="Loops forever">
+            ∞
+          </span>
+        )}
         {badge && (
           <span className="shrink-0 rounded-sm bg-black/25 px-1 text-[9px]">
             {badge}
           </span>
         )}
       </span>
-      {/* Right trim cap. */}
+      {/* Right trim cap, on the first cycle's end. */}
       <span
-        className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/30"
+        className="absolute inset-y-0 w-1.5 cursor-ew-resize hover:bg-white/30"
+        style={repeats && cycleEnd >= 6 ? { left: cycleEnd - 6 } : { right: 0 }}
         onPointerDown={begin("right")}
         onPointerMove={move}
         onPointerUp={end}

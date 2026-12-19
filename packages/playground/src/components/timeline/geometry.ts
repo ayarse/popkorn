@@ -202,8 +202,8 @@ export function animSpan(
   return {
     start,
     end: Math.max(start, rawEnd),
-    // Faded right edge when clipped by the scene/display end (∞ or overrun).
-    faded: !finite || rawEnd > displayEnd,
+    // A finite run the display end cuts short.
+    cut: finite && rawEnd > displayEnd,
   };
 }
 

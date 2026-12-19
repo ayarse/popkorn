@@ -60,18 +60,19 @@ describe("timeline geometry", () => {
     expect(r.delay + r.duration).toBe(1200);
   });
 
-  test("animSpan caps infinite iterations at the display end, faded", () => {
+  test("animSpan caps infinite iterations at the display end", () => {
     const inf = { delay: 100, duration: 500, iterationCount: Infinity };
     expect(animSpan(inf, 0, 3000)).toEqual({
       start: 100,
       end: 3000,
-      faded: true,
+      cut: false,
     });
+    expect(animSpan({ ...inf, iterationCount: 9 }, 0, 3000).cut).toBe(true);
     const fin = { delay: 100, duration: 500, iterationCount: 2 };
     expect(animSpan(fin, 50, 3000)).toEqual({
       start: 150,
       end: 1150,
-      faded: false,
+      cut: false,
     });
   });
 
