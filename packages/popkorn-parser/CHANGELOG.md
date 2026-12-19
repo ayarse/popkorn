@@ -1,5 +1,12 @@
 # @popkorn/parser
 
+## 0.2.9
+
+### Patch Changes
+
+- 45c42db: `rad`, `grad` and `turn` angles now resolve to degrees in transforms, `offset-rotate`, `hue-rotate()`, `hsl()` hues and gradient angles, in static values, `@keyframes` and `var()` bindings. The player exports `getPropHandler`, and the parser exports `toCanonical`.
+- 68aae44: A Lottie parity pass: `:root { duration }` sets the scene length, a group with opacity composites as one image, masks take a list of layers folded by `mask-composite`, and the Lottie importer is corrected to match.
+
 ## 0.2.8
 
 No changes in this release.

@@ -1,5 +1,28 @@
 # @popkorn/converters
 
+## 0.2.9
+
+### Patch Changes
+
+- 68aae44: `cubic-bezier()` easing falls back to bisection where the solver did not converge, and the Lottie importer floors layer in and out points to the millisecond.
+- 68aae44: Lottie export keeps holds as hold keyframes, fits eased segments to bezier keys instead of sampling them, and now carries blend modes, drop shadows and mask lists.
+- 68aae44: A Lottie parity pass: `:root { duration }` sets the scene length, a group with opacity composites as one image, masks take a list of layers folded by `mask-composite`, and the Lottie importer is corrected to match.
+- Updated dependencies [45c42db]
+- Updated dependencies [68aae44]
+- Updated dependencies [45c42db]
+- Updated dependencies [68aae44]
+- Updated dependencies [68aae44]
+- Updated dependencies [68aae44]
+- Updated dependencies [f64142d]
+- Updated dependencies [1166541]
+- Updated dependencies [c74dd30]
+- Updated dependencies [00251cd]
+- Updated dependencies [bf80b4e]
+- Updated dependencies [339c96b]
+- Updated dependencies [e84b1b8]
+  - @popkorn/parser@0.2.9
+  - @popkorn/player@0.2.9
+
 ## 0.2.8
 
 ### Patch Changes
