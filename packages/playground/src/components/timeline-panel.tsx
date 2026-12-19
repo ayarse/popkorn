@@ -37,6 +37,7 @@ import {
   readKeyframe,
   retimeAnimation,
   setKeyframeEasing,
+  setSceneDuration,
   type TimelineEditResult,
   upsertKeyframeAt,
   WORKING_LENGTH_MS,
@@ -47,7 +48,7 @@ export interface TimelineControl {
   /** Playhead time (ms). */
   getTime(): number;
   subscribe(fn: () => void): () => void;
-  /** Shown timeline length (ms): the scene's, or the working length of a still scene. */
+  /** The scene's length (ms), or the working length of a still scene; a lengthened view doesn't count. */
   getLength(): number;
   /** Keep the play position and paused state across the edit about to commit. */
   hold(): void;
@@ -101,8 +102,14 @@ export function TimelinePanel({
   const [expanded, setExpanded] = useState(false);
   const [editErr, setEditErr] = useState<string | null>(null);
   const [selectedKf, setSelectedKf] = useState<KfRef | null>(null);
+  // Without `:root { duration }` the length is inferred; Edit mode may lengthen the view past it.
+  const authored = sceneRoot?.sceneDuration != null;
   // A still scene gets a working length in edit mode so the playhead can hold a time to key at.
-  const tl = usePlayerTimeline(player, editing ? WORKING_LENGTH_MS : 0);
+  const tl = usePlayerTimeline(
+    player,
+    editing ? WORKING_LENGTH_MS : 0,
+    editing && !authored,
+  );
   const { zoom, setZoom, ppm, viewportW, scrollRef, scrollEl } =
     useTimelineZoom();
   const laneRef = useRef<HTMLDivElement>(null); // x-origin of the lanes
@@ -112,16 +119,16 @@ export function TimelinePanel({
   // Key of the row last clicked, so selecting from the timeline doesn't scroll it.
   const clickedKey = useRef<string | null>(null);
 
-  const { seek, holdPlayback, displayEnd, clock, reveal } = tl;
+  const { seek, setLength, holdPlayback, displayEnd, clock, reveal } = tl;
   useImperativeHandle(
     controlRef,
     () => ({
       getTime: () => clock.get(),
       subscribe: clock.subscribe,
-      getLength: () => displayEnd,
+      getLength: () => tl.sceneEnd,
       hold: holdPlayback,
     }),
-    [clock, holdPlayback, displayEnd],
+    [clock, holdPlayback, tl.sceneEnd],
   );
   const disabled = !player || displayEnd <= 0;
   const durationPx = displayEnd * ppm;
@@ -151,6 +158,14 @@ export function TimelinePanel({
     [disabled, scrub],
   );
 
+  // A loaded scene starts a fresh undo history; its view starts at its own length.
+  // NOTE: inferred from the history reset; an explicit scene key from app.tsx would be exact.
+  const fresh = !canUndo && !canRedo;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset per source change on a fresh history
+  useEffect(() => {
+    if (fresh) setLength(0);
+  }, [source]);
+
   const report = useCallback((msg: string) => {
     setEditErr(msg);
     window.setTimeout(
@@ -171,6 +186,28 @@ export function TimelinePanel({
       return true;
     },
     [holdPlayback, onEditSource, report],
+  );
+
+  // Typing a later time lengthens the view of a scene with no authored duration.
+  const seekTyped = useCallback(
+    (ms: number) => {
+      if (editing && !authored && ms > displayEnd) setLength(ms);
+      seek(ms);
+    },
+    [editing, authored, displayEnd, setLength, seek],
+  );
+  const changeLength = useCallback(
+    (ms: number) => {
+      if (authored)
+        return void commit(
+          setSceneDuration(sourceRef.current, ms),
+          "Scene duration",
+        );
+      setLength(ms);
+      // Re-clamp a playhead the shorter view cut off.
+      if (clock.get() > ms) seek(clock.get());
+    },
+    [authored, commit, setLength, clock, seek],
   );
 
   // Tracks refresh after every rebuild, so this follows each committed edit.
@@ -268,7 +305,7 @@ export function TimelinePanel({
                 property,
                 value,
                 timeMs,
-                displayEnd,
+                tl.sceneEnd,
               );
               if (!commit(r, "Add keyframe") || !r.ok) return;
               const name = findAnimationFor(r.source, selector, property);
@@ -293,6 +330,7 @@ export function TimelinePanel({
       sceneRoot,
       clock,
       reveal,
+      tl.sceneEnd,
     ],
   );
 
@@ -310,7 +348,8 @@ export function TimelinePanel({
         onTogglePlay={tl.togglePlay}
         clock={tl.clock}
         displayEnd={displayEnd}
-        onSeek={seek}
+        onSeek={seekTyped}
+        onSetLength={editing ? changeLength : undefined}
         editErr={editErr}
         zoom={zoom}
         onZoom={setZoom}

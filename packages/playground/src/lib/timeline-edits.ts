@@ -19,6 +19,7 @@ import {
   fail,
   getDeclarations,
   indentAt,
+  isEditTrack,
   parseCurrent,
   parseSelectorArg,
   resolveDeclarations,
@@ -1315,7 +1316,19 @@ export function upsertKeyframe(
   const timing = timingFor(cur.sheet, selector, animationName);
   if (typeof timing === "string") return fail(timing);
   const at = offsetAtTime(timing, Math.round(timeMs));
-  if ("error" in at) return fail(at.error);
+  if ("error" in at)
+    return (
+      growTrack(
+        source,
+        cur.sheet,
+        selector,
+        animationName,
+        property,
+        timing,
+        Math.round(timeMs),
+        value,
+      ) ?? fail(at.error)
+    );
   return upsertKeyframeAt(
     source,
     animationName,
@@ -1326,10 +1339,91 @@ export function upsertKeyframe(
   );
 }
 
+/** Key past the end of Edit mode's own track (one run, normal, unshared): stretch it to end at `timeMs`, old keys keeping their times; null when it isn't one. */
+// NOTE: stops keep 2-decimal percentages, so past a 20s track a rescaled key can drift over 1ms.
+function growTrack(
+  source: string,
+  sheet: StyleSheet,
+  selector: string,
+  name: string,
+  property: string,
+  t: AnimTiming,
+  timeMs: number,
+  value: string,
+): TimelineEditResult | null {
+  const { base, state } = parseSelectorArg(selector);
+  const kf = sheet.keyframes.find((k) => k.name === name);
+  const own = kf?.blocks.some((b) =>
+    b.declarations.some((d) =>
+      [d.property, written(source, d)].some((p) => isEditTrack(name, base, p)),
+    ),
+  );
+  if (
+    !own ||
+    timeMs - t.delay <= t.duration ||
+    t.iterationCount !== 1 ||
+    t.direction !== "normal" ||
+    keyframesUsers(source, name).length > 1
+  )
+    return null;
+  // A `:state()` clock is unbounded; the scene's duration only bounds the main timeline.
+  const sceneEnd = state ? undefined : sheet.canvas?.duration;
+  if (sceneEnd !== undefined && timeMs > sceneEnd + 0.5)
+    return fail("the playhead is past the scene's duration");
+  const retimed = retimeAnimation(source, selector, name, {
+    duration: timeMs - t.delay,
+  });
+  if (!retimed.ok) return retimed;
+  const cur = parseCurrent(retimed.source);
+  if (typeof cur === "string") return fail(cur);
+  // The duration as written (a seconds value rounds to 10ms).
+  const now = timingFor(cur.sheet, selector, name);
+  const grown = cur.sheet.keyframes.find((k) => k.name === name);
+  if (typeof now === "string" || !grown)
+    return fail("could not lengthen the track");
+  const k = t.duration / now.duration;
+  // Each stop keeps its time; a stop at 100% stays as the hold to the new end.
+  const splices = grown.blocks.map((b): Splice => {
+    const at = b.selectors.filter((s) => !approxPct(s, 100));
+    const ends = b.selectors.length > at.length;
+    const sels = at.map((s) => round2(s * k));
+    if (ends) sels.push(...(at.length ? [] : [round2(100 * k)]), 100);
+    return {
+      start: b.selectorSpan.start,
+      end: b.selectorSpan.end,
+      text: sels.map((s) => `${s}%`).join(", "),
+    };
+  });
+  const rescaled = commitValidated(
+    applySplices(retimed.source, splices),
+    cur.errs,
+  );
+  if (!rescaled.ok) return rescaled;
+  return upsertKeyframeAt(rescaled.source, name, property, 1, value);
+}
+
 // --- addAnimation -------------------------------------------------------------
 
 /** Working length (ms) a scene with no length of its own is edited and keyed over. */
 export const WORKING_LENGTH_MS = 3000;
+
+/** Rewrite the authored `:root { duration }` to `ms`, in the unit it is written in. */
+export function setSceneDuration(
+  source: string,
+  ms: number,
+): TimelineEditResult {
+  if (!(ms > 0)) return fail("the duration must be above 0");
+  const was = getDeclarations(source, ":root")?.find(
+    (d) => d.property === "duration",
+  );
+  if (!was) return fail("the scene has no duration of its own");
+  return setDeclaration(
+    source,
+    ":root",
+    "duration",
+    formatTime(Math.round(ms), unitOf(was.value)),
+  );
+}
 
 /** Options for a new animation: `lengthMs` is the scene's current length (no `:root { duration }`); `from` keys a property with no static value, and allows t = 0. */
 export interface AddAnimationOpts {

@@ -32,6 +32,7 @@ export function TransportBar({
   clock,
   displayEnd,
   onSeek,
+  onSetLength,
   editErr,
   zoom,
   onZoom,
@@ -52,6 +53,8 @@ export function TransportBar({
   clock: Clock;
   displayEnd: number;
   onSeek: (ms: number) => void;
+  /** Makes the total length editable (Edit mode). */
+  onSetLength?: (ms: number) => void;
   editErr: string | null;
   zoom: number;
   onZoom: (zoom: number) => void;
@@ -124,7 +127,11 @@ export function TransportBar({
       <div className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground">
         <TimeInput clock={clock} disabled={disabled} onSeek={onSeek} />
         <span>ms</span>
-        <TimeReadout clock={clock} displayEnd={displayEnd} />
+        <TimeReadout
+          clock={clock}
+          displayEnd={displayEnd}
+          onSetLength={disabled ? undefined : onSetLength}
+        />
       </div>
 
       {autoKey !== undefined && (

@@ -211,6 +211,8 @@ export interface LayerNode {
   children: LayerNode[];
   animations: readonly unknown[];
   stateStyles: readonly { animations: readonly unknown[] }[];
+  /** Root only: the authored `:root { duration }` (ms), null when inferred. */
+  sceneDuration?: number | null;
 }
 
 /** A timeline row; `key` is the scene node's child-index path when known. */

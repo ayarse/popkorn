@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { fmtTick, pxPerMs, snapMs, tickStep, ticks } from "./scale";
+import {
+  fmtTick,
+  parseTimeMs,
+  pxPerMs,
+  snapMs,
+  tickStep,
+  ticks,
+} from "./scale";
 
 describe("timeline scale", () => {
   test("pxPerMs scales linearly with zoom", () => {
@@ -31,5 +38,14 @@ describe("timeline scale", () => {
     expect(snapMs(1234)).toBe(1230);
     expect(snapMs(1236)).toBe(1240);
     expect(snapMs(-7)).toBe(-10);
+  });
+
+  test("parseTimeMs reads s and ms, bare numbers in the given unit", () => {
+    expect(parseTimeMs("1.5s", "ms")).toBe(1500);
+    expect(parseTimeMs(" 250ms ", "s")).toBe(250);
+    expect(parseTimeMs("4", "s")).toBe(4000);
+    expect(parseTimeMs("4", "ms")).toBe(4);
+    expect(parseTimeMs("-1s", "s")).toBeNull();
+    expect(parseTimeMs("abc", "s")).toBeNull();
   });
 });

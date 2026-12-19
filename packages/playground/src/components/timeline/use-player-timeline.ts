@@ -50,11 +50,13 @@ function computeDisplayEnd(
  * Subscribes to the player's clock, transport, machine states and track
  * snapshot. Time lives in a `Clock` (per-frame, never React state) so only the
  * playhead re-paints each frame. `fallbackEnd` is the extent shown for a scene
- * with no length of its own (a still scene being edited); nothing is written.
+ * with no length of its own (a still scene being edited); with `growable` the
+ * view can be lengthened past the scene's end (`setLength`). Nothing is written.
  */
 export function usePlayerTimeline(
   player: PopkornPlayer | null,
   fallbackEnd = 0,
+  growable = false,
 ) {
   const [clock] = useState(createClock);
   const [duration, setDuration] = useState(0);
@@ -74,6 +76,10 @@ export function usePlayerTimeline(
   const hasMachinesRef = useRef(false);
   const fallbackRef = useRef(fallbackEnd);
   fallbackRef.current = fallbackEnd;
+  // View-only length set past the scene's own end; never written to the source.
+  const [extent, setExtent] = useState(0);
+  const grownRef = useRef(0);
+  grownRef.current = growable ? extent : 0;
 
   // Display extent: past the scene duration when delayed/looping/state anims
   // run longer. An unbounded scene reports Infinity — seed at 0 and let
@@ -82,12 +88,13 @@ export function usePlayerTimeline(
     () => computeDisplayEnd(duration, tracks, machineStates),
     [duration, tracks, machineStates],
   );
-  const displayEnd = ownEnd || fallbackEnd;
+  const displayEnd = Math.max(ownEnd, grownRef.current) || fallbackEnd;
   displayEndRef.current = displayEnd;
   hasMachinesRef.current = machineStates.length > 0;
 
   useEffect(() => {
     held.current = null;
+    setExtent(0);
     if (!player) {
       displayEndRef.current = 0;
       hasMachinesRef.current = false;
@@ -106,7 +113,9 @@ export function usePlayerTimeline(
       const t = player.getTimelineTracks();
       const d = player.duration;
       const ms = player.getMachineStates();
-      const end = computeDisplayEnd(d, t, ms) || fallbackRef.current;
+      const end =
+        Math.max(computeDisplayEnd(d, t, ms), grownRef.current) ||
+        fallbackRef.current;
       displayEndRef.current = end;
       hasMachinesRef.current = ms.length > 0;
       setTracks(t);
@@ -152,7 +161,9 @@ export function usePlayerTimeline(
         player.paused,
         hasMachinesRef.current,
       );
-      if (d.duration !== 0) clock.set(shown);
+      // Paused in a view lengthened past the scene's end, the clock keeps its time (the player holds its last frame).
+      const past = player.paused && d.duration > 0 && clock.get() > d.duration;
+      if (d.duration !== 0 && !past) clock.set(shown);
       setDuration(d.duration);
       setPaused(player.paused);
     };
@@ -187,13 +198,23 @@ export function usePlayerTimeline(
   const seek = useCallback(
     (ms: number) => {
       if (!player) return;
-      const clamped = Math.max(0, Math.min(displayEnd, ms));
+      const clamped = Math.max(0, Math.min(displayEndRef.current, ms));
       player.pause();
       player.seek(clamped);
       clock.set(clamped);
       setPaused(true);
     },
-    [player, displayEnd, clock],
+    [player, clock],
+  );
+
+  /** Set the view's length (0 drops it); never below the scene's own end. */
+  const setLength = useCallback(
+    (ms: number) => {
+      setExtent(ms);
+      grownRef.current = growable ? ms : 0;
+      displayEndRef.current = Math.max(ownEnd, grownRef.current) || fallbackEnd;
+    },
+    [growable, ownEnd, fallbackEnd],
   );
 
   const togglePlay = () => {
@@ -231,12 +252,15 @@ export function usePlayerTimeline(
     tracks,
     machineStates,
     displayEnd,
+    /** The scene's own length (the working length when still), without the view's lengthening. */
+    sceneEnd: ownEnd || fallbackEnd,
     openLayers,
     openAnims,
     toggleLayer,
     toggleAnim,
     reveal,
     seek,
+    setLength,
     togglePlay,
     holdPlayback,
   };

@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { LABEL_W } from "./geometry";
-import { fmtSeconds } from "./scale";
+import { fmtSeconds, parseTimeMs } from "./scale";
 import type { Clock } from "./use-player-timeline";
 
 // The only per-frame subscribers: each writes the DOM through a ref on every
@@ -59,23 +59,78 @@ export const PlayheadLine = memo(function PlayheadLine({
   );
 });
 
-/** `1.24s / 3.00s` readout. */
+/** `1.24s / 3.00s` readout; with `onSetLength` the total is an editable field. */
 export const TimeReadout = memo(function TimeReadout({
   clock,
   displayEnd,
+  onSetLength,
 }: {
   clock: Clock;
   displayEnd: number;
+  onSetLength?: (ms: number) => void;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   useClockEffect(clock, (ms) => {
     if (ref.current)
-      ref.current.textContent = `${fmtSeconds(ms)} / ${fmtSeconds(displayEnd)}`;
+      ref.current.textContent = onSetLength
+        ? `${fmtSeconds(ms)} /`
+        : `${fmtSeconds(ms)} / ${fmtSeconds(displayEnd)}`;
   });
-  return <span ref={ref} className="ml-1 text-muted-foreground/60" />;
+  return (
+    <>
+      <span ref={ref} className="ml-1 text-muted-foreground/60" />
+      {onSetLength && (
+        <LengthInput displayEnd={displayEnd} onSetLength={onSetLength} />
+      )}
+    </>
+  );
 });
 
-/** Editable current time (ms); follows the clock unless focused. */
+/** Editable timeline length (`4s`, `4500ms`, or bare seconds); Enter commits, Escape cancels. */
+function LengthInput({
+  displayEnd,
+  onSetLength,
+}: {
+  displayEnd: number;
+  onSetLength: (ms: number) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const editing = useRef(false);
+  const show = () => {
+    if (ref.current && !editing.current)
+      ref.current.value = fmtSeconds(displayEnd);
+  };
+  useLayoutEffect(show);
+  return (
+    <input
+      ref={ref}
+      aria-label="Timeline length (s or ms)"
+      title="Timeline length"
+      defaultValue={fmtSeconds(displayEnd)}
+      onFocus={() => {
+        editing.current = true;
+      }}
+      onBlur={(e) => {
+        if (!editing.current) return;
+        editing.current = false;
+        const ms = parseTimeMs(e.currentTarget.value, "s");
+        if (ms !== null && ms > 0) onSetLength(ms);
+        show();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") {
+          editing.current = false;
+          show();
+          e.currentTarget.blur();
+        }
+      }}
+      className="w-14 rounded border border-border/60 bg-secondary/30 px-1 py-0.5 text-right focus:border-primary focus:outline-none"
+    />
+  );
+}
+
+/** Editable current time (ms, or `1.5s`); follows the clock unless focused. */
 export const TimeInput = memo(function TimeInput({
   clock,
   disabled,
@@ -104,8 +159,8 @@ export const TimeInput = memo(function TimeInput({
       onBlur={(e) => {
         if (!editing.current) return;
         editing.current = false;
-        const ms = Number.parseFloat(e.currentTarget.value);
-        if (Number.isFinite(ms)) onSeek(ms);
+        const ms = parseTimeMs(e.currentTarget.value, "ms");
+        if (ms !== null) onSeek(ms);
         show(clock.get());
       }}
       onKeyDown={(e) => {

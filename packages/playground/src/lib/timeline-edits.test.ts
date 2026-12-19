@@ -19,6 +19,7 @@ import {
   retimeAnimation,
   setAnimationTimingFunction,
   setKeyframeEasing,
+  setSceneDuration,
   upsertKeyframe,
   upsertKeyframeAt,
 } from "./timeline-edits";
@@ -744,4 +745,93 @@ test("auto-key: moves at two times key the same rule, no wrapper and no mixed ch
   expect(m.ok && m.source).toContain(
     "@keyframes spin { to { transform: rotate(360deg); } }",
   );
+});
+
+// --- keying past a track's end -------------------------------------------------
+
+// Absolute time (ms) of `property`'s key at each stop of `@keyframes name`, given its duration.
+function keyTimes(src: string, name: string, durMs: number): number[] {
+  const body = src.slice(src.indexOf(`@keyframes ${name}`));
+  return [...body.matchAll(/([\d.]+)%/g)]
+    .map((m) => (Number(m[1]) / 100) * durMs)
+    .filter((t, i, a) => a.indexOf(t) === i);
+}
+
+const plain = "#r { type: rect; width: 10px; height: 10px; }";
+
+test("keying past an own track's end stretches it; old keys keep their times", () => {
+  let s = ok(
+    addAnimation(plain, "#r", "opacity", 1000, "0.5", { lengthMs: 2000 }),
+  );
+  s = ok(upsertKeyframe(s, "#r", "r-opacity", "opacity", 1500, "0.2"));
+  s = ok(upsertKeyframe(s, "#r", "r-opacity", "opacity", 3400, "0.9"));
+  expect(s).toContain("animation: r-opacity 3.4s linear;");
+  for (const t of [1000, 1500, 3400])
+    expect(
+      keyTimes(s, "r-opacity", 3400).some((x) => Math.abs(x - t) <= 1),
+    ).toBe(true);
+  expect(readKeyframe(s, "r-opacity", "opacity", 1)?.value).toBe("0.9");
+  s = ok(upsertKeyframe(s, "#r", "r-opacity", "opacity", 5000, "0.1"));
+  expect(s).toContain("animation: r-opacity 5s linear;");
+  const times = keyTimes(s, "r-opacity", 5000);
+  for (const t of [1000, 1500, 3400, 5000])
+    expect(times.some((x) => Math.abs(x - t) <= 1)).toBe(true);
+  expect(readKeyframe(s, "r-opacity", "opacity", 0.3)?.value).toBe("0.2");
+  expect(readKeyframe(s, "r-opacity", "opacity", 0.68)?.value).toBe("0.9");
+  expect(readKeyframe(s, "r-opacity", "opacity", 1)?.value).toBe("0.1");
+});
+
+test("keying past the end of a shared or looping track is refused", () => {
+  const shared = `#a { type: rect; animation: a-x 1s linear; }
+#b { type: rect; animation: a-x 1s linear; }
+@keyframes a-x { 0% { x: 0; } 100% { x: 10; } }`;
+  const r = upsertKeyframe(shared, "#a", "a-x", "x", 2000, "20");
+  expect(!r.ok && r.error).toBe("the playhead is past this animation's end");
+  const loop = `#a { type: rect; animation: a-x 1s linear 2; }
+@keyframes a-x { 0% { x: 0; } 100% { x: 10; } }`;
+  const l = upsertKeyframe(loop, "#a", "a-x", "x", 2500, "20");
+  expect(!l.ok && l.error).toBe("the playhead is past this animation's end");
+  const authored = `#a { type: rect; animation: slide 1s linear; }
+@keyframes slide { 0% { x: 0; } 100% { x: 10; } }`;
+  expect(upsertKeyframe(authored, "#a", "slide", "x", 2000, "20").ok).toBe(
+    false,
+  );
+});
+
+test("an infinite own track keys any time inside its cycle, never stretches", () => {
+  const src = `#a { type: rect; animation: a-x 1s linear infinite; }
+@keyframes a-x { 0% { x: 0; } 100% { x: 10; } }`;
+  const s = ok(upsertKeyframe(src, "#a", "a-x", "x", 2500, "20"));
+  expect(s).toContain("a-x 1s linear infinite");
+  expect(s).toContain("50% { x: 20; }");
+});
+
+test("auto-key past an own track's end stretches it in one edit", () => {
+  let s = ok(
+    addAnimation(plain, "#r", "opacity", 1000, "0.5", { lengthMs: 2000 }),
+  );
+  const next = s.replace("height: 10px;", "height: 10px; opacity: 0.3;");
+  const r = autoKeyEdit(s, next, "#r", { timeMs: 4000, lengthMs: 4000 });
+  if (!r?.ok) throw new Error("not keyed");
+  s = r.source;
+  expect(s).toContain("animation: r-opacity 4s linear;");
+  expect(readKeyframe(s, "r-opacity", "opacity", 0.25)?.value).toBe("0.5");
+  expect(readKeyframe(s, "r-opacity", "opacity", 1)?.value).toBe("0.3");
+  // The timeline's add-keyframe menu takes the same path.
+  s = ok(addKeyframe(s, "#r", "opacity", "0.7", 6000));
+  expect(s).toContain("animation: r-opacity 6s linear;");
+  expect(readKeyframe(s, "r-opacity", "opacity", 4 / 6)?.value).toBe("0.3");
+});
+
+test("with an authored duration, a track stretches up to it but not past it", () => {
+  const src = `:root { width: 100px; height: 100px; duration: 4s; }
+#r { type: rect; width: 10px; height: 10px; animation: r-opacity 2s linear; }
+@keyframes r-opacity { 50%, 100% { opacity: 0.5; } }`;
+  const s = ok(upsertKeyframe(src, "#r", "r-opacity", "opacity", 3000, "0"));
+  expect(s).toContain("animation: r-opacity 3s linear;");
+  expect(readKeyframe(s, "r-opacity", "opacity", 1 / 3)?.value).toBe("0.5");
+  const r = upsertKeyframe(src, "#r", "r-opacity", "opacity", 4500, "0");
+  expect(!r.ok && r.error).toBe("the playhead is past the scene's duration");
+  expect(ok(setSceneDuration(src, 6500))).toContain("duration: 6.5s;");
+  expect(setSceneDuration(plain, 1000).ok).toBe(false);
 });

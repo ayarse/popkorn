@@ -49,6 +49,14 @@ export function fmtSeconds(ms: number): string {
   return `${(Math.max(0, ms) / 1000).toFixed(2)}s`;
 }
 
+/** A typed time (`1.5s`, `1500ms`, or a bare number in `bare` units) in ms; null when it isn't one. */
+export function parseTimeMs(text: string, bare: "s" | "ms"): number | null {
+  const m = /^\s*(\d*\.?\d+)\s*(ms|s)?\s*$/.exec(text);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return (m[2] ?? bare) === "s" ? n * 1000 : n;
+}
+
 /** Format a ruler tick mark compactly (`0s`, `1s`, `1.5s`, or `250ms`). */
 export function fmtTick(ms: number, step: number): string {
   if (ms === 0) return "0s";
