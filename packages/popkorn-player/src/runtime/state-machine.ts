@@ -89,6 +89,28 @@ export class StateMachineRunner {
     return this.instances.find((i) => i.def.name === machine)?.current;
   }
 
+  /** Put `machine` in `state` (null = initial) at `entryTime` with no mix; false for an unknown machine or state. */
+  hold(machine: string, state: string | null, entryTime: number): boolean {
+    const inst = this.instances.find((i) => i.def.name === machine);
+    const name = state ?? inst?.def.initial;
+    if (!inst || name === "*" || !inst.def.states.some((s) => s.name === name))
+      return false;
+    inst.current = name as string;
+    inst.entryTime = entryTime;
+    inst.prevState = null;
+    inst.completeAt = this.computeCompleteAt(machine, inst.current, entryTime);
+    return true;
+  }
+
+  /** Each machine's state names (no `*`) and initial, in document order. */
+  machines(): { machine: string; states: string[]; initial: string }[] {
+    return this.instances.map((i) => ({
+      machine: i.def.name,
+      states: i.def.states.filter((s) => s.name !== "*").map((s) => s.name),
+      initial: i.def.initial,
+    }));
+  }
+
   /** Copy-safe snapshot of each machine's state and entry time, for timeline UIs. */
   snapshot(): { machine: string; state: string; entryTime: number }[] {
     return this.instances.map((i) => ({

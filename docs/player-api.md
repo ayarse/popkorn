@@ -39,7 +39,7 @@ point the `src` attribute at a file to fetch.
 | `controls`   | boolean | Show the built-in play/pause/scrub bar.              |
 | `autoplay`   | boolean | Whether playback auto-starts (default true; set `autoplay="false"` to opt out). |
 | `fit`        | string  | How the scene fits the host: `contain` (default), `cover`, `fill`, or `none`. |
-| `interactive` | boolean | Whether the pointer drives the scene (default true; set `interactive="false"` to suspend `:hover`, `:active`, machine pointer input and cursor changes). |
+| `interactive` | boolean | Whether the pointer drives the scene (default true). With `interactive="false"` the scene holds still for editing. `:hover`, `:active` and cursor changes are off. Every `input()` reads its rest value: cursor and scroll read 0 and the cursor is up, while `input(time)` and `media.*` stay live. Every `@machine` goes back to its `initial` state and stays there, and machine events sent meanwhile are dropped. Hit-testing still works. Turning it back on resumes live input at the last real pointer and scroll position, and machines start from `initial` at the current time. |
 
 ### Properties
 
@@ -81,6 +81,9 @@ point the `src` attribute at a file to fetch.
 | `hitTestAt(clientX, clientY, options?)` | The topmost shape under a client point as `{ id, key, selector, path }`, or `null`. `options.tolerance` (client px) also picks strokes and outlines. |
 | `setPreviewTransform(ref, matrix)` | Draw the node moved by a 2D affine `[a, b, c, d, e, f]` in its parent space, without touching the scene; `null` clears it. Returns `false` for an unknown ref or a malformed matrix. |
 | `clearPreviewTransforms()`   | Clear every preview transform. |
+| `getMachines()`              | Every `@machine` as `{ machine, states, initial }`, in document order. `states` lists the state names in document order, without `*`. |
+| `setPreviewState(machine, state)` | While `interactive` is false, hold a machine in `state`; `null` goes back to `initial`. Returns `false` for an unknown machine or state, or while interactive. |
+| `setPreviewPointerState(ref, kind)` | While `interactive` is false, show a node with its `:hover` or `:active` styles (`kind` is `"hover"` or `"active"`); `null` clears. Returns `false` for an unknown ref or while interactive. |
 
 ### Events
 
@@ -191,6 +194,22 @@ drops every preview.
 const start = player.pointToNodeParent(key, down.clientX, down.clientY);
 const now = player.pointToNodeParent(key, e.clientX, e.clientY);
 player.setPreviewTransform(key, [1, 0, 0, 1, now.x - start.x, now.y - start.y]);
+```
+
+`setPreviewState` and `setPreviewPointerState` let an editor show other
+states of an interactive scene while `interactive` is false. A previewed state
+counts as entered at scene time 0, so `seek(t)` shows it `t` ms after entry,
+the same frame every time. Its `:state()` styles and animations apply as usual.
+A pointer preview snaps to the `:hover` or `:active` styles with no
+transition. Both survive a new `source` while the machine, state or node still
+exists, and are dropped when it doesn't. Setting `interactive` back to true
+clears both. No `popkorn:statechange` fires for a preview.
+
+```js
+player.interactive = false;
+for (const { machine, states } of player.getMachines()) console.log(machine, states);
+player.setPreviewState("lamp", "on");
+player.setPreviewPointerState("button", "hover");
 ```
 
 For interactive scenes, the player also dispatches `popkorn:statechange` and

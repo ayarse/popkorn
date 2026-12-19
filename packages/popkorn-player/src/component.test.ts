@@ -238,3 +238,57 @@ test("pointToNodeLocal maps client px into the node's own space, through ancesto
     e.done();
   }
 });
+
+test("preview state and pointer survive a rebuild while their targets exist", () => {
+  const src = `
+    :root { width: 200px; height: 200px; }
+    @machine m { initial: a; state a {} state b {} }
+    #box { type: rect; width: 10px; height: 10px; fill: #fff; &:hover { fill: #f00; } }
+  `;
+  const e = editorPlayer(src);
+  const p = e.player as unknown as {
+    getAttribute(n: string): string | null;
+    previewStates: Map<string, string>;
+    previewPointer: unknown;
+    renderLoop: RenderLoop;
+    reapplyPreviews(): void;
+  };
+  p.getAttribute = (n) => (n === "interactive" ? "false" : null);
+  p.previewStates = new Map();
+  p.previewPointer = null;
+  try {
+    e.loop.setInteractive(false);
+    expect(e.player.getMachines()).toEqual([
+      { machine: "m", states: ["a", "b"], initial: "a" },
+    ]);
+    expect(e.player.setPreviewState("m", "zz")).toBe(false);
+    expect(e.player.setPreviewState("m", "b")).toBe(true);
+    expect(e.player.setPreviewPointerState("nope", "hover")).toBe(false);
+    expect(e.player.setPreviewPointerState("box", "hover")).toBe(true);
+
+    // Rebuild with the same targets: both re-applied.
+    const rebuild = (source: string) => {
+      const loop = new RenderLoop({} as unknown as Renderer);
+      loop.setScene(buildSceneGraph(parse(source)));
+      loop.setInteractive(false);
+      p.renderLoop = loop;
+      p.reapplyPreviews();
+      return loop;
+    };
+    let loop = rebuild(src);
+    expect(loop.getStateMachineRunner().currentState("m")).toBe("b");
+    expect(loop.getScene()!.children[0].interactionState).toBe("hover");
+
+    // Targets gone: both dropped.
+    loop = rebuild(`
+      :root { width: 200px; height: 200px; }
+      @machine m { initial: a; state a {} }
+      #other { type: rect; width: 10px; height: 10px; }
+    `);
+    expect(loop.getStateMachineRunner().currentState("m")).toBe("a");
+    expect(p.previewStates.size).toBe(0);
+    expect(p.previewPointer).toBeNull();
+  } finally {
+    e.done();
+  }
+});

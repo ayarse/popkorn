@@ -440,3 +440,199 @@ test(":state() overrides text content, and leaving the state reverts it", () => 
   loop.seek(800);
   expect(text()).toBe("off");
 });
+
+// --- Non-interactive: inputs frozen, machines held in `initial` ---------------
+
+// Runs `fn` with rAF queued, so `frame(ms)` drives exactly one live frame.
+function withLiveFrames(fn: (frame: (ms: number) => void) => void) {
+  const g = globalThis as unknown as {
+    requestAnimationFrame?: (cb: (t: number) => void) => number;
+    cancelAnimationFrame?: (id: number) => void;
+  };
+  const prevRaf = g.requestAnimationFrame;
+  const prevCancel = g.cancelAnimationFrame;
+  const q: ((t: number) => void)[] = [];
+  g.requestAnimationFrame = (cb) => q.push(cb);
+  g.cancelAnimationFrame = () => {};
+  try {
+    fn((ms) => q.shift()?.(ms));
+  } finally {
+    g.requestAnimationFrame = prevRaf;
+    g.cancelAnimationFrame = prevCancel;
+  }
+}
+
+test("non-interactive: input() reads the rest values, live again after", () => {
+  const src = `
+    :root { width: 200px; height: 200px; --mx: input(cursor.x); --sp: input(scroll.progress); }
+    #dot { type: circle; r: 5; cx: var(--mx); cy: calc(input(cursor.y) + 1); opacity: var(--sp); }
+  `;
+  const { root, loop } = loopFor(src);
+  const st = loop.getInputTracker().getState();
+  st.cursor.x = 120;
+  st.cursor.y = 80;
+  st.scroll.progress = 0.5;
+  const dot = () => find(root, "dot");
+  loop.seek(0);
+  expect(cx(root, "dot")).toBe(120);
+
+  loop.setInteractive(false);
+  loop.seek(0);
+  expect(cx(root, "dot")).toBe(0);
+  expect((dot().shapeData as CircleData).cy).toBe(1);
+  expect(dot().opacity).toBe(0);
+  st.cursor.x = 150; // pointer keeps moving underneath
+  loop.seek(0);
+  expect(cx(root, "dot")).toBe(0);
+
+  loop.setInteractive(true);
+  loop.seek(0);
+  expect(cx(root, "dot")).toBe(150);
+  expect((dot().shapeData as CircleData).cy).toBe(81);
+});
+
+test("non-interactive: a machine with pointer and timed transitions stays in initial", () => {
+  const src = `
+    :root { width: 100px; height: 100px; }
+    @machine m {
+      initial: a;
+      state a {
+        to: b on click(#box);
+        to: c when style(state-time > 100ms);
+        to: d on event(go);
+      }
+      state b {} state c {} state d {}
+    }
+    @machine n { initial: intro; state intro { to: idle on complete; } state idle {} }
+    #box { type: rect; width: 100px; height: 100px; fill: #fff; &:state(intro) { animation: fade 50ms; } }
+    @keyframes fade { 0% { opacity: 0 } 100% { opacity: 1 } }
+  `;
+  withLiveFrames((frame) => {
+    const { loop } = loopFor(src);
+    const runner = loop.getStateMachineRunner();
+    loop.setInteractive(false);
+    loop.start();
+    const cursor = loop.getInputTracker().getState().cursor;
+    cursor.x = 50;
+    cursor.y = 50;
+    cursor.pressed = true;
+    loop.enqueueMachineEvent("go");
+    for (let t = 16; t < 1000; t += 16) frame(t);
+    expect(runner.currentState("m")).toBe("a");
+    expect(runner.currentState("n")).toBe("intro");
+    loop.stop();
+  });
+});
+
+test("non-interactive: entering it puts a moved machine back to initial", () => {
+  const { root, loop } = loopFor(loopScene);
+  const runner = loop.getStateMachineRunner();
+  runner.enqueueEvent("go");
+  runner.evaluate(500, {
+    variableResolver: loop.getVariableResolver(),
+    pointerEvents: [],
+  });
+  expect(runner.currentState("m")).toBe("b");
+
+  loop.setInteractive(false);
+  expect(runner.currentState("m")).toBe("a");
+  loop.seek(1000);
+  expect(cx(root, "dot")).toBeCloseTo(0); // b's slide no longer applies
+
+  // Back to interactive: resumes from `initial`, re-entered at the current time.
+  loop.setInteractive(true);
+  expect(runner.currentState("m")).toBe("a");
+  expect(runner.snapshot()[0].entryTime).toBeGreaterThanOrEqual(1000);
+});
+
+test("non-interactive: seek is deterministic and independent of prior machine state", () => {
+  const src = `
+    :root { width: 100px; height: 100px; --mx: input(cursor.x); }
+    @machine m { initial: a; state a { to: b on event(go); } state b {} }
+    #dot { type: circle; r: 5; cy: var(--mx); &:state(a) { animation: slide 1000ms linear infinite; } }
+    @keyframes slide { 0% { cx: 0 } 100% { cx: 100 } }
+  `;
+  // Played: machine moved to b, pointer moved, then switched to editing.
+  const played = loopFor(src);
+  const runner = played.loop.getStateMachineRunner();
+  runner.enqueueEvent("go");
+  runner.evaluate(300, {
+    variableResolver: played.loop.getVariableResolver(),
+    pointerEvents: [],
+  });
+  played.loop.getInputTracker().getState().cursor.x = 70;
+  played.loop.setInteractive(false);
+
+  const fresh = loopFor(src);
+  fresh.loop.setInteractive(false);
+
+  const frameAt = (l: typeof played, t: number) => {
+    l.loop.seek(t);
+    const c = find(l.root, "dot").shapeData as CircleData;
+    return [c.cx, c.cy];
+  };
+  const a = frameAt(played, 1250);
+  frameAt(played, 0);
+  expect(frameAt(played, 1250)).toEqual(a);
+  expect(frameAt(fresh, 1250)).toEqual(a);
+  expect(a[0]).toBeCloseTo(25);
+  expect(a[1]).toBe(0);
+});
+
+// --- Non-interactive editor previews -----------------------------------------
+
+test("preview state: held while non-interactive, entered at 0, reset when interactive", () => {
+  const { root, loop } = loopFor(loopScene);
+  const runner = loop.getStateMachineRunner();
+  expect(runner.machines()).toEqual([
+    { machine: "m", states: ["a", "b"], initial: "a" },
+  ]);
+  expect(loop.setPreviewState("m", "b")).toBe(false); // interactive: ignored
+  loop.setInteractive(false);
+  expect(loop.setPreviewState("nope", "b")).toBe(false);
+  expect(loop.setPreviewState("m", "nope")).toBe(false);
+  expect(loop.setPreviewState("m", "b")).toBe(true);
+  expect(runner.currentState("m")).toBe("b");
+  loop.seek(400);
+  expect(cx(root, "dot")).toBeCloseTo(40); // 400ms after entry at 0
+  loop.seek(0);
+  loop.seek(400);
+  expect(cx(root, "dot")).toBeCloseTo(40);
+  expect(loop.setPreviewState("m", null)).toBe(true);
+  expect(runner.currentState("m")).toBe("a");
+
+  loop.setPreviewState("m", "b");
+  loop.setInteractive(true);
+  expect(runner.currentState("m")).toBe("a");
+});
+
+test("preview pointer: pins :hover/:active styles with no tween, clears and survives frames", () => {
+  const src = `
+    :root { width: 100px; height: 100px; }
+    #box {
+      type: rect; width: 50px; height: 50px; fill: #ffffff; transition: fill 500ms;
+      &:hover { fill: #ff0000; }
+      &:active { fill: #0000ff; }
+    }
+  `;
+  withLiveFrames((frame) => {
+    const { root, loop } = loopFor(src);
+    const box = find(root, "box");
+    expect(loop.setPreviewPointer(box, "hover")).toBe(false); // interactive
+    loop.setInteractive(false);
+    loop.start();
+    expect(loop.setPreviewPointer(box, "hover")).toBe(true);
+    frame(16);
+    expect(box.fill).toBe("#ff0000");
+    loop.setPreviewPointer(box, "active");
+    frame(32);
+    expect(box.fill).toBe("#0000ff");
+    loop.setPreviewPointer(null, "hover");
+    frame(48);
+    expect(box.fill).toBe("#ffffff");
+    loop.setPreviewPointer(box, "hover");
+    loop.setInteractive(true); // clears the pin
+    expect(box.interactionState).toBe("normal");
+    loop.stop();
+  });
+});

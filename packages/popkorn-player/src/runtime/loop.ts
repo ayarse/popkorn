@@ -59,7 +59,7 @@ import type {
 } from "../scene/types.js";
 import { subtreeToken } from "./content-hash.js";
 import { hitTestClick, hitTestShape, type Point } from "./hit-test.js";
-import { InputTracker, inputPathOf } from "./inputs.js";
+import { type InputState, InputTracker, inputPathOf } from "./inputs.js";
 import {
   applyStateStyles,
   blendProp,
@@ -98,8 +98,6 @@ type GroupPass = "auto" | "inline" | "isolated";
 /** Mask content pass flags (constant, so the composite path doesn't allocate them). */
 const MASK_CONTENT: RenderOpts = { paintSource: true, skipMask: true };
 const MASK_SOURCE: RenderOpts = { paintSource: true };
-
-const NO_POINTER_EVENTS: PointerTriggerEvent[] = [];
 
 /** A filtered node's per-frame composite plan, keyed by the transform/flags it was derived under. */
 interface FilterPlan {
@@ -140,8 +138,14 @@ export class RenderLoop {
   // Click target at the last pointerdown edge, matched on release to synthesize `popkorn:click`.
   private downClick: ReturnType<typeof hitTestClick> = null;
   private clickCallback: ((detail: ClickDetail) => void) | null = null;
-  // False suspends :hover/:active and machine pointer events; edge state still tracks.
+  // False suspends :hover/:active, holds machines in `initial` and freezes input(); edge state still tracks.
   private interactive = true;
+  // What input() reads while non-interactive: the pre-event defaults; only `time` follows the timeline.
+  private readonly restInput: InputState = {
+    cursor: { x: 0, y: 0, isDown: false, pressed: false },
+    scroll: { x: 0, y: 0, progress: 0 },
+    time: 0,
+  };
   // Root transform (scene → device px); identity = no fit.
   private viewport: Matrix3x3 = IDENTITY_MATRIX;
   // Warn once when a `filter` can't be applied by the renderer; then draw unfiltered.
@@ -228,9 +232,28 @@ export class RenderLoop {
     this.clickCallback = cb;
   }
 
-  /** Toggle pointer-driven scene behaviour; the timeline and `hitTestShapeAt` are unaffected. */
+  /** Toggle pointer-driven scene behaviour; off resets machines to `initial` (entry 0), on re-enters it at the current time. */
   setInteractive(enabled: boolean): void {
+    if (enabled === this.interactive) return;
     this.interactive = enabled;
+    this.interactionManager.pin(null);
+    if (this.sceneRoot)
+      this.machineRunner.setScene(
+        this.sceneRoot,
+        enabled ? this.scheduler.time() : 0,
+      );
+  }
+
+  /** Non-interactive only: hold `machine` in `state` (null = initial), entered at scene time 0. */
+  setPreviewState(machine: string, state: string | null): boolean {
+    return !this.interactive && this.machineRunner.hold(machine, state, 0);
+  }
+
+  /** Non-interactive only: show `node` (null clears) with its :hover or :active styles, snapped. */
+  setPreviewPointer(node: SceneNode | null, kind: "hover" | "active"): boolean {
+    if (this.interactive) return false;
+    this.interactionManager.pin(node, kind);
+    return true;
   }
 
   /** Topmost shape at a scene point, uncredited; the artboard clip gates it like pointer input. `tolerance` is scene units. */
@@ -253,7 +276,8 @@ export class RenderLoop {
 
   /** Enqueue an external `on event(name)` occurrence for the next live frame. */
   enqueueMachineEvent(name: string): void {
-    this.machineRunner.enqueueEvent(name);
+    // Dropped while non-interactive so nothing fires on resume.
+    if (this.interactive) this.machineRunner.enqueueEvent(name);
   }
 
   setBackgroundColor(color: string | null): void {
@@ -405,16 +429,19 @@ export class RenderLoop {
 
       // input(time) reads timeline time, so seek/pause/export drive it too.
       this.inputTracker.update(t);
-      this.variableResolver.updateInputState(this.inputTracker.getState());
+      this.restInput.time = t;
+      this.variableResolver.updateInputState(
+        this.interactive ? this.inputTracker.getState() : this.restInput,
+      );
 
       // Machines evaluate before the walk with `t` as time base; pointer edges also drive `popkorn:click`.
       if (live) {
         const events = this.detectPointerEvents();
-        if (this.machineRunner.hasMachines()) {
+        // Suspended: edge state still tracks (hover is released), machines hold their state.
+        if (this.interactive && this.machineRunner.hasMachines()) {
           const outputs = this.machineRunner.evaluate(t, {
             variableResolver: this.variableResolver,
-            // Suspended: edge state still tracks (hover is released), machines just see none.
-            pointerEvents: this.interactive ? events : NO_POINTER_EVENTS,
+            pointerEvents: events,
           });
           if (this.machineEventCallback)
             for (const o of outputs) this.machineEventCallback(o);

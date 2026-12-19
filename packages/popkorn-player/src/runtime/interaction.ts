@@ -293,9 +293,11 @@ export class InteractionManager {
   private sceneRoot: SceneNode | null = null;
   private hasInteractive = false;
   private transitions = new WeakMap<SceneNode, ActiveTransition>();
+  private pinned: SceneNode | null = null;
 
   setScene(root: SceneNode): void {
     this.sceneRoot = root;
+    this.pinned = null;
     this.hoveredNode = null;
     this.activeNode = null;
     this.transitions = new WeakMap();
@@ -452,6 +454,22 @@ export class InteractionManager {
         ? (parent.activeStyles?.transitions ?? parent.hoverStyles?.transitions)
         : parent.hoverStyles?.transitions;
     return block ?? [];
+  }
+
+  /** Editor preview: snap `node` (null clears) into `state` with no tween; `release()` leaves it alone. */
+  pin(node: SceneNode | null, state: InteractionState = "normal"): void {
+    if (this.pinned) this.snapState(this.pinned, "normal");
+    this.pinned = node;
+    if (node) this.snapState(node, state);
+  }
+
+  private snapState(node: SceneNode, state: InteractionState): void {
+    node.interactionState = state;
+    this.transitions.delete(node);
+    for (const child of node.stateChildren) {
+      child.interactionState = state;
+      this.transitions.delete(child);
+    }
   }
 
   /** Drop hover and active back to normal (pointer input suspended). */

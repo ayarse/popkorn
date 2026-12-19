@@ -48,6 +48,10 @@ export class PopkornPlayer extends HTMLElementBase {
   private resizeObserver: ResizeObserver | null = null;
   private _resizeRaf: number | null = null;
   private _lastSize: { bw: number; bh: number; dpr: number } | null = null;
+  // Editor previews while non-interactive; re-applied after a rebuild, dropped when stale.
+  private previewStates = new Map<string, string>();
+  private previewPointer: { ref: string; kind: "hover" | "active" } | null =
+    null;
 
   private controlsEl: HTMLDivElement;
   private playBtn: HTMLButtonElement;
@@ -239,6 +243,10 @@ export class PopkornPlayer extends HTMLElementBase {
         this.syncSize();
         break;
       case "interactive":
+        if (this.interactive) {
+          this.previewStates.clear();
+          this.previewPointer = null;
+        }
         this.renderLoop?.setInteractive(this.interactive);
         break;
       case "renderer": {
@@ -363,7 +371,7 @@ export class PopkornPlayer extends HTMLElementBase {
     this.setAttribute("fit", value);
   }
 
-  /** Default TRUE: only `interactive="false"` suspends :hover/:active, machine pointer input and cursor changes. */
+  /** Default TRUE: `interactive="false"` suspends :hover/:active and cursor changes, freezes input() at rest values and holds machines in `initial`. */
   get interactive(): boolean {
     return this.getAttribute("interactive") !== "false";
   }
@@ -462,6 +470,50 @@ export class PopkornPlayer extends HTMLElementBase {
   /** Each machine's current state and entry time (ms); refresh on `statechange`. */
   getMachineStates(): { machine: string; state: string; entryTime: number }[] {
     return this.renderLoop?.getStateMachineRunner().snapshot() ?? [];
+  }
+
+  /** Every machine's state names and initial state, in document order, for a state picker. */
+  getMachines(): { machine: string; states: string[]; initial: string }[] {
+    return this.renderLoop?.getStateMachineRunner().machines() ?? [];
+  }
+
+  /** Non-interactive only: hold `machine` in `state` (null = initial), entered at scene time 0; survives rebuilds. */
+  setPreviewState(machine: string, state: string | null): boolean {
+    if (!this.renderLoop?.setPreviewState(machine, state)) return false;
+    if (state === null) this.previewStates.delete(machine);
+    else this.previewStates.set(machine, state);
+    this.renderLoop.redraw();
+    return true;
+  }
+
+  /** Non-interactive only: show a node (id or `@` key) with its `:hover`/`:active` styles; null clears. */
+  setPreviewPointerState(
+    ref: string | null,
+    kind: "hover" | "active" | null,
+  ): boolean {
+    const loop = this.renderLoop;
+    if (!loop || this.interactive) return false;
+    if (ref === null || kind === null) {
+      loop.setPreviewPointer(null, "hover");
+      this.previewPointer = null;
+    } else {
+      const node = this.resolveRef(ref);
+      if (!node || !loop.setPreviewPointer(node, kind)) return false;
+      this.previewPointer = { ref, kind };
+    }
+    loop.redraw();
+    return true;
+  }
+
+  private reapplyPreviews(): void {
+    const loop = this.renderLoop!;
+    for (const [machine, state] of this.previewStates)
+      if (!loop.setPreviewState(machine, state))
+        this.previewStates.delete(machine);
+    const pp = this.previewPointer;
+    const node = pp && this.resolveRef(pp.ref);
+    if (pp && !(node && loop.setPreviewPointer(node, pp.kind)))
+      this.previewPointer = null;
   }
 
   // --- Editor geometry: viewport client px in and out; a ref is a "@…" node key or an id ---
@@ -626,6 +678,7 @@ export class PopkornPlayer extends HTMLElementBase {
       this.renderLoop.setClip(ast.canvas?.overflow !== "visible");
       this.renderLoop.setLoop(this.boolAttr("loop"));
       this.renderLoop.setInteractive(this.interactive);
+      this.reapplyPreviews();
       this.renderLoop.setFrameCallback((t) => this.onFrame(t));
       // Non-looping end -> `complete` once; looping/machine scenes never fire it.
       this.renderLoop.setCompleteCallback(() => {
