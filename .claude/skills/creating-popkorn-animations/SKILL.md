@@ -87,44 +87,48 @@ Pipeline: `source → parse() → StyleSheet AST → buildSceneGraph() → Rende
 
 ## Motion craft: make it feel designed
 
-Stiff motion comes from defaults: one transform per element, evenly spaced
-keyframes, `ease-in-out` everywhere, everything on one shared clock, rigid
-shapes. Plan like an animator before writing keyframes:
+**Pick the register from the subject before any keyframes.** It decides how
+much the scene is allowed to move.
 
-1. **Beats, not one repeated move.** Split the cycle into anticipation →
-   action → follow-through → settle → hold, each with its own time range.
-   Land the main event around a quarter to a third in, and leave a short rest
-   so the loop breathes. Everything else reacts to that event.
-2. **Hierarchy and overlap.** The parent moves first. Children echo it later
-   and smaller: the same keyframes with a 0.03–0.1s `animation-delay`, or their
-   own lagging swing. Loose parts (ornaments, ears, tails, hair, bells) trail
-   the parent and overshoot it: a small `rotate` spring around their attach
-   point, or a tiny looping `offset-path`.
-3. **Easing carries the physics.** Set `animation-timing-function` per
-   keyframe: fast-out launches `cubic-bezier(0.2, 0, 0, 1)`, falls
-   `cubic-bezier(0.5, 0, 1, 1)`, and overshoot or wind-up inside the curve
-   (y outside 0–1: `cubic-bezier(0.34, 1.56, 0.64, 1)` overshoots,
-   `cubic-bezier(0.36, -0.6, 0.7, 0)` winds up first) instead of extra
-   keyframes. Space keyframes unevenly; a segment's length matches the move's
-   size and weight.
-4. **Squash and stretch keep volume**: `scale(1.12, 0.88)`, never
-   `scale(1.12, 1)`. Pivot at the contact point (feet, base), not the center.
-5. **Soft things deform.** Cloth, hems, blobs, mouths: animate `d` between
-   poses drawn as copies of one path (same command list, moved points). A
-   rigidly rotated soft shape reads as cardboard.
-6. **Reveal with masks, not paint order.** Something peeking from behind a
-   cover gets `mask: #cover alpha-invert` (or a `clip-path`), so it is hidden
-   exactly where the cover is at every angle.
-7. **No two alike.** Vary amplitude, delay and period per element
-   (`random(per-element, …)`, `sibling-index()` staggers, co-prime idle
-   periods like 3s and 3.7s). Synchronized identical motion reads mechanical.
-8. **Accents on the beat.** Secondary motion punctuates the main event: a
-   blink, a mouth change, a squash on landing, sparkles popping
-   (scale 0 → 1 → 0 with a spin, 0.5–0.7s, staggered).
-9. **Faces act.** Blink by collapsing eye height, keep pupils inside the eye
-   with `mask`, morph the mouth between expressions, glance at the action.
+| Register | Subjects | Overshoot, squash | Variation |
+|---|---|---|---|
+| **Quiet** | logos, brand marks, product and UI icons, loaders, charts, diagrams, anything serious; also when the subject doesn't say | none | similar elements share one easing and duration |
+| **Playful** | characters, mascots, stickers, illustrated objects and scenes, celebrations, toys and games | yes, on the lead | every element differs |
 
-Drawing like an illustrator:
+A style named in the request ("bouncy logo", "calm mascot") overrides the subject.
+
+Both registers:
+
+- **Cast before timing.** Name one lead. Everything else is support,
+  decoration or static. Support travels a third to half as far as the lead,
+  and either builds up to it or echoes it 0.1–0.2s later. Decoration moves
+  least. Decide what stays still, and when a scene feels busy, remove motion.
+- **Hold.** Rest at least 0.3s after each beat and before a loop repeats. The
+  last frame is a composed still, not wherever the motion ran out.
+- **Arrive from nearly there.** Entrances start at `scale(0.9)` to
+  `scale(0.96)` or a short slide, usually with a fade, never from `scale(0)`.
+  Exits are shorter and smaller than entrances.
+- **Stagger tightly.** 0.03–0.08s between siblings, the whole group landed
+  within about 0.5s.
+- **Ease by job.** Arriving `cubic-bezier(0.23, 1, 0.32, 1)`, leaving
+  `cubic-bezier(0.5, 0, 1, 1)`, moving between two on-stage spots
+  `cubic-bezier(0.77, 0, 0.175, 1)`, swinging back and forth
+  `cubic-bezier(0.37, 0, 0.63, 1)`. `linear` is for constant spins only.
+- **Loops close.** When loops have different periods, set
+  `:root { duration }` and give each a period that divides it (1s, 2s and 4s
+  in a 4s scene). An export runs for one scene length, so any other period is
+  cut mid-cycle and hitches at the seam. Offset a loop with a negative
+  `animation-delay`: a positive one shows the base pose first and is cut
+  short at the seam, unless the cycle ends in a rest longer than the delay.
+  The first and last frames match.
+- **Soft things deform.** Cloth, hems, blobs, mouths: animate `d` between
+  poses drawn as copies of one path (same command list, moved points). A
+  rigidly rotated soft shape reads as cardboard.
+- **Reveal with masks, not paint order.** Something peeking from behind a
+  cover gets `mask: #cover alpha-invert` (or a `clip-path`), so it is hidden
+  exactly where the cover is at every angle.
+
+### Drawing an illustration
 
 - Silhouettes are custom `path`s with tapered, slightly asymmetric Béziers.
   Keep `rect`/`circle` for things that really are geometric.
@@ -136,10 +140,77 @@ Drawing like an illustrator:
 - Patterns (stripes, dots) are shapes clipped to their container with
   `clip-path: path('…')` in the container's local coordinates.
 
-The core moves in one piece (a hop with wind-up, squash on landing, a
+### Quiet register
+
+- No overshoot (curve y stays within 0–1), no squash, no bounce.
+- Brand geometry keeps its shape: no skew, no non-uniform scale.
+- One idea carried through: a stroke draw-on, a mask wipe, a staggered build
+  or a morph. Not all four.
+- Lines draw on with `trim-end: 0%` → `100%` on a stroke; the fill fades in
+  after.
+- Decoration only fades.
+- A finished mark holds still. No idle float or pulse unless asked.
+
+A check badge: the tick leads, the ring supports and hands off 0.1s before
+it finishes, the disc only fades, then a 1.5s hold.
+
+```css
+:root { width: 240px; height: 240px; duration: 2.4s; }
+@keyframes arrive { 0% { transform: scale(0.94); } 100% { transform: scale(1); } }
+@keyframes draw { 0% { trim-end: 0%; } 100% { trim-end: 100%; } }
+@keyframes fade-in { 0% { opacity: 0; } 100% { opacity: 1; } }
+#badge {
+  transform: translate(120px, 120px);
+  > #badge-arrive {
+    animation: arrive 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+    > #disc { type: circle; cx: 0; cy: 0; r: 64; fill: #e6eefb; opacity: 0; animation: fade-in 0.3s ease-out 0.45s; }
+    > #ring { type: circle; cx: 0; cy: 0; r: 64; fill: none; stroke: #1b2a41; stroke-width: 6; stroke-linecap: round; trim-end: 0%; animation: draw 0.6s cubic-bezier(0.23, 1, 0.32, 1); }
+    > #tick { type: path; d: 'M -26 2 L -8 20 L 28 -18'; fill: none; stroke: #1b2a41; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; trim-end: 0%; animation: draw 0.35s cubic-bezier(0.23, 1, 0.32, 1) 0.5s; }
+  }
+}
+```
+
+### Playful register
+
+Stiff motion comes from defaults: one transform per element, evenly spaced
+keyframes, `ease-in-out` everywhere, everything on one shared clock, rigid
+shapes. Plan like an animator before writing keyframes:
+
+1. **Beats, not one repeated move.** Split the cycle into anticipation →
+   action → follow-through → settle → hold, each with its own time range.
+   Land the main event around a quarter to a third in, and leave a short rest
+   so the loop breathes. Everything else reacts to that event.
+2. **Hierarchy and overlap.** The parent moves first. Children echo it later
+   and smaller: the same keyframes 0.03–0.1s later (an `animation-delay`
+   shorter than the cycle's closing rest), or their own lagging swing. Loose
+   parts (ornaments, ears, tails, hair, bells) trail
+   the parent and overshoot it: a small `rotate` spring around their attach
+   point, or a tiny looping `offset-path`.
+3. **Easing carries the physics.** Set `animation-timing-function` per
+   keyframe: fast-out launches `cubic-bezier(0.2, 0, 0, 1)`, falls
+   `cubic-bezier(0.5, 0, 1, 1)`, and overshoot or wind-up inside the curve
+   (y outside 0–1: `cubic-bezier(0.34, 1.56, 0.64, 1)` overshoots,
+   `cubic-bezier(0.36, -0.6, 0.7, 0)` winds up first) instead of extra
+   keyframes. Space keyframes unevenly; a segment's length matches the move's
+   size and weight.
+4. **Squash and stretch keep volume**: `scale(1.12, 0.88)`, never
+   `scale(1.12, 1)`. Pivot at the contact point (feet, base), not the center.
+5. **No two alike.** Vary amplitude, delay and period per element
+   (`random(per-element, …)`, `sibling-index()` staggers, idle periods that
+   differ but still divide the scene `duration`, like 2s and 3s in a 6s
+   scene). Synchronized identical motion reads mechanical.
+6. **Accents on the beat.** Secondary motion punctuates the main event: a
+   blink, a mouth change, a squash on landing, sparkles popping
+   (fade in while scaling 0.5 → 1 with a spin, fade out, 0.5–0.7s,
+   staggered).
+7. **Faces act.** Blink by collapsing eye height, keep pupils inside the eye
+   with `mask`, morph the mouth between expressions, glance at the action.
+
+The playful moves in one piece (a hop with wind-up, squash on landing, a
 lagging hat, and a mouth that morphs):
 
 ```css
+:root { width: 480px; height: 400px; duration: 2.4s; }
 @keyframes hop {
   0% { transform: translate(0px, 0px) scale(1, 1); animation-timing-function: cubic-bezier(0.36, -0.6, 0.7, 0); }
   18% { transform: translate(0px, 0px) scale(1.14, 0.86); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
@@ -155,6 +226,7 @@ lagging hat, and a mouth that morphs):
   50% { transform: rotate(10deg); }
   66% { transform: rotate(-12deg); }
   82% { transform: rotate(4deg); }
+  94% { transform: rotate(0deg); }
   100% { transform: rotate(0deg); }
 }
 @keyframes grin {
