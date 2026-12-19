@@ -347,7 +347,7 @@ export function PlayerPanel({
         )}
         {/* Event badge — flashes the latest player DOM event (click / machine).
             Non-interactive so it never intercepts the pointer. */}
-        {eventBadge && (
+        {eventBadge && !editing && (
           <Badge
             variant="glass"
             shape="tag"
