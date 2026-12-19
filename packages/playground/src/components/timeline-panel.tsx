@@ -57,6 +57,20 @@ export interface TimelineControl {
   hold(): void;
 }
 
+const HEIGHT_KEY = "popkorn.timeline.height";
+const DEFAULT_HEIGHT = 280;
+const MIN_HEIGHT = 80;
+
+/** The saved rows-area height (px), or the default. */
+function readHeight(): number {
+  try {
+    const h = Number(localStorage.getItem(HEIGHT_KEY));
+    return h >= MIN_HEIGHT ? h : DEFAULT_HEIGHT;
+  } catch {
+    return DEFAULT_HEIGHT;
+  }
+}
+
 /**
  * Figma-Motion/After-Effects–style editor timeline docked under the
  * editor|player|copilot row. A slim always-visible bar over an expandable body:
@@ -105,6 +119,18 @@ export function TimelinePanel({
   controlRef?: RefObject<TimelineControl | null>;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [height, setHeight] = useState(readHeight);
+  const resize = useRef<{ y: number; h: number } | null>(null);
+  const saveHeight = (h: number) => {
+    // Leaves the canvas at least 30% of the window.
+    const next = Math.round(
+      Math.max(MIN_HEIGHT, Math.min(window.innerHeight * 0.7, h)),
+    );
+    setHeight(next);
+    try {
+      localStorage.setItem(HEIGHT_KEY, String(next));
+    } catch {}
+  };
   const [editErr, setEditErr] = useState<string | null>(null);
   const [selectedKf, setSelectedKf] = useState<KfRef | null>(null);
   // Without `:root { duration }` the length is inferred; Edit mode may lengthen the view past it.
@@ -384,8 +410,37 @@ export function TimelinePanel({
   return (
     <div
       data-tour="timeline"
-      className="shrink-0 border-t border-border bg-background"
+      className="relative shrink-0 border-t border-border bg-background"
     >
+      {expanded && (
+        // biome-ignore lint/a11y/useSemanticElements: an <hr> can't take focus or drags.
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize timeline"
+          aria-valuenow={height}
+          tabIndex={0}
+          title="Drag to resize, double-click to reset"
+          className="absolute inset-x-0 -top-1 z-20 h-2 cursor-ns-resize hover:bg-primary/40 focus-visible:bg-primary/40 focus-visible:outline-none"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            resize.current = { y: e.clientY, h: height };
+          }}
+          onPointerMove={(e) => {
+            const r = resize.current;
+            if (r) saveHeight(r.h + r.y - e.clientY);
+          }}
+          onPointerUp={() => {
+            resize.current = null;
+          }}
+          onDoubleClick={() => saveHeight(DEFAULT_HEIGHT)}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+            e.preventDefault();
+            saveHeight(height + (e.key === "ArrowUp" ? 24 : -24));
+          }}
+        />
+      )}
       <TransportBar
         expanded={expanded}
         onToggleExpanded={() => setExpanded((v) => !v)}
@@ -413,8 +468,8 @@ export function TimelinePanel({
       {expanded && (
         <div
           ref={scrollRef}
-          className="max-h-[280px] overflow-auto pb-2"
-          style={{ overscrollBehaviorX: "contain" }}
+          className="overflow-auto pb-2"
+          style={{ maxHeight: height, overscrollBehaviorX: "contain" }}
         >
           {disabled ? (
             <div className="py-4 text-center text-xs text-muted-foreground/50">
