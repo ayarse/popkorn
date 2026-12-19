@@ -2306,7 +2306,7 @@ export const examples: Example[] = [
 
 @keyframes school {
   0% { translate: 420px 0px; animation-timing-function: linear; }
-  20% { translate: -140px -70px; }
+  20% { translate: -140px -70px; animation-timing-function: step-end; }
   21%, 78% { translate: 1036px 50px; animation-timing-function: linear; }
   100% { translate: 420px 0px; }
 }
