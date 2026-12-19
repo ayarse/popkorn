@@ -1,5 +1,12 @@
 # @popkorn/player
 
+## 0.2.10
+
+### Patch Changes
+
+- ffdb0b2: `<popkorn-player>` `hitTestAt()` with a `tolerance` no longer picks the unpainted interior of a stroke-only shape, so what shows through it can be selected.
+- @popkorn/parser@0.2.10
+
 ## 0.2.9
 
 ### Patch Changes

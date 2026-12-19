@@ -1,6 +1,6 @@
 {
   "name": "@popkorn/parser",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "Parser for the Popkorn DSL",
   "license": "MIT",
   "repository": {
