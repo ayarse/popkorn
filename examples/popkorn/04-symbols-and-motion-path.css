@@ -1,258 +1,401 @@
 /* Author: AI Generated */
-/* Symbols and motion path — one `--circuit` route shared by track, cars and posts:
-   animated `offset-distance` drives the cars, a static one spaces the posts. */
+/* Symbols and motion paths: koi circle a pond on one `--current` route.
+   `@define` draws a koi once and each `use:` recolours, resizes and retimes it;
+   the same route paints the current, carries every swimmer on `offset-path`
+   and spaces the lily pads with a static `offset-distance` stamped by `repeat`. */
 
 :root {
   width: 800px;
   height: 600px;
-  background: #0b0e14;
+  duration: 24s;
 
-  /* Structural props fold :root vars at build time: dedup, not a live binding */
-  --circuit: "M 380 490 C 310 483 250 470 190 470 C 120 470 90 400 120 340 C 150 280 260 300 300 250 C 340 200 340 130 400 110 C 470 88 560 120 620 160 C 700 215 720 330 660 410 C 610 478 480 500 380 490 Z";
+  /* Structural props fold :root vars at build time: one literal, reused everywhere */
+  --pond: "M 120 88 C 230 28 420 56 560 50 C 704 44 772 140 762 262 C 752 382 782 474 690 534 C 590 598 420 556 290 568 C 160 580 48 522 40 400 C 32 288 16 148 120 88 Z";
+  --current: "M 400 132 C 540 114 676 142 680 270 C 684 390 600 466 470 458 C 382 452 340 398 268 428 C 190 460 118 416 124 320 C 130 212 250 152 400 132 Z";
 }
 
-/* The same path, filled instead of stroked */
-#infield {
+/* ---------- pond ---------- */
+
+#water {
   type: path;
-  d: var(--circuit);
-  fill: #0f1420;
+  d: var(--pond);
+  fill: linear-gradient(from 120px 60px to 680px 560px, #3a8f84, #17575a 55%, #0e3b40);
 }
 
-/* Kerb: fatter strokes under the asphalt; the dashed red over white makes the stripes */
-#kerb-white {
-  type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #d8dee9;
-  stroke-width: 72px;
-  stroke-linejoin: round;
-}
+/* Pebbles spread by co-prime strides of sibling-index(), clipped to the pond outline */
+#floor {
+  clip-path: path(var(--pond));
 
-#kerb-red {
-  type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #b23a3a;
-  stroke-width: 72px;
-  stroke-linejoin: round;
-  stroke-dasharray: 22px 22px;
-}
-
-/* Track width 56px sets every other measurement in the scene */
-#asphalt {
-  type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #262b36;
-  stroke-width: 56px;
-  stroke-linejoin: round;
-}
-
-/* Racing line: hairline and dashed */
-#racing-line {
-  type: path;
-  d: var(--circuit);
-  fill: none;
-  stroke: #3d4557;
-  stroke-width: 2px;
-  stroke-dasharray: 16px 22px;
-}
-
-/* Checkerboard from one repeated dashed row with alternating dash phase; the group
-   sits at distance 0 on the circuit, squared to the asphalt by `offset-rotate`. */
-#start-line {
-  offset-path: path(var(--circuit));
-  offset-distance: 0%;
-  offset-rotate: auto;
-
-  > #row {
-    type: path;
-    d: "M -21 0 L 21 0";
-    stroke: #dbe4f0;
-    stroke-width: 14px;
-    stroke-dasharray: 14px 14px;
-    repeat: 4;
-    transform: translate(0, calc(sibling-index() * 14 - 35));
-    stroke-dashoffset: calc(mod(sibling-index(), 2) * 14px);
-  }
-}
-
-@keyframes blink {
-  0%, 100% { opacity: 0.3; }
-  50%      { opacity: 1;   }
-}
-
-/* Marshal post: offset-path used purely for placement; local -y points outside
-   the loop under `offset-rotate: auto`, so y: -50 stands it clear of the kerb. */
-@define marshal {
-  type: rect;
-  x: -1.5px;
-  y: -50px;
-  width: 3px;
-  height: 14px;
-  rx: 1px;
-  fill: #3d4557;
-  offset-path: path(var(--circuit));
-  offset-rotate: auto;
-  animation: blink 1.6s ease-in-out infinite;
-
-  > #lamp {
-    type: circle;
-    cx: 0px;
-    cy: -52px;
-    r: 4px;
-    fill: #fbbf24;
-    filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.7));
-  }
-}
-
-/* Spread evenly by arc length; own group because sibling-count() counts all siblings */
-#marshals {
-  > #post {
-    use: marshal;
-    repeat: 14;
-    offset-distance: calc((sibling-index() - 1) / sibling-count() * 100%);
-    animation-delay: calc(sibling-index() * -0.11s);
-  }
-}
-
-/* offset-distance is by arc length, so speed holds steady through the bends */
-@keyframes lap {
-  from { offset-distance: 0%;   }
-  to   { offset-distance: 100%; }
-}
-
-/* Car drawn nose-first along +x; the symbol node is the shell so `fill` overrides
-   per use-site (use-site children append, they can't override the parts). */
-@define car {
-  type: path;
-  d: "M 25 0 L 22 -2.5 L 10 -3.5 L 6 -10 L -8 -11 L -19 -10 L -22 -5 L -22 5 L -19 10 L -8 11 L 6 10 L 10 3.5 L 22 2.5 Z";
-  fill: #f43f5e;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
-  offset-path: path(var(--circuit));
-  offset-rotate: auto;
-  animation: lap 9s linear infinite;
-
-  > #front-wing {
-    type: rect;
-    x: 20px;
-    y: -10px;
-    width: 4px;
-    height: 20px;
-    rx: 1px;
-    fill: #2b3446;
-  }
-
-  > #rear-wing {
-    type: rect;
-    x: -25px;
-    y: -9px;
-    width: 4px;
-    height: 18px;
-    rx: 1px;
-    fill: #2b3446;
-  }
-
-  > #tyre-fl {
-    type: rect;
-    x: 5px;
-    y: -13px;
-    width: 9px;
-    height: 5px;
-    rx: 2px;
-    fill: #0d1017;
-  }
-
-  > #tyre-fr {
-    type: rect;
-    x: 5px;
-    y: 8px;
-    width: 9px;
-    height: 5px;
-    rx: 2px;
-    fill: #0d1017;
-  }
-
-  > #tyre-rl {
-    type: rect;
-    x: -16px;
-    y: -14px;
-    width: 10px;
-    height: 6px;
-    rx: 2px;
-    fill: #0d1017;
-  }
-
-  > #tyre-rr {
-    type: rect;
-    x: -16px;
-    y: 8px;
-    width: 10px;
-    height: 6px;
-    rx: 2px;
-    fill: #0d1017;
-  }
-
-  > #cockpit {
+  > #pebble {
     type: ellipse;
-    cx: -2px;
-    cy: 0px;
-    rx: 5px;
-    ry: 3px;
-    fill: #0b0e14;
-    opacity: 0.9;
+    repeat: 46;
+    cx: calc(50px + mod(sibling-index() * 263px, 700px));
+    cy: calc(60px + mod(sibling-index() * 151px, 500px));
+    rx: calc(4px + mod(sibling-index() * 5px, 8px));
+    ry: calc(3px + mod(sibling-index() * 3px, 5px));
+    rotate: calc(sibling-index() * 67deg);
+    fill: rgba(214, 236, 222, 0.07);
   }
 }
 
-/* Negative delay is the grid slot; slightly different durations make the pack shuffle */
-#car1 {
-  use: car;
-  fill: #f43f5e;
-  animation-duration: 8.4s;
-  animation-delay: -0.4s;
+/* The route itself: a faint channel plus streaks that drift with the flow */
+@keyframes flow {
+  from { stroke-dashoffset: 0px; }
+  to   { stroke-dashoffset: -96px; }
 }
 
-#car2 {
-  use: car;
-  fill: #38bdf8;
-  animation-duration: 8.9s;
-  animation-delay: -1.9s;
+#channel {
+  type: path;
+  d: var(--current);
+  stroke: rgba(190, 235, 220, 0.06);
+  stroke-width: 118px;
+  stroke-linejoin: round;
 }
 
-#car3 {
-  use: car;
-  fill: #a3e635;
-  animation-duration: 9.4s;
-  animation-delay: -3.6s;
+#streaks {
+  type: path;
+  d: var(--current);
+  stroke: rgba(214, 245, 232, 0.28);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-dasharray: 10px 38px;
+  animation: flow 4s linear infinite;
 }
 
-#car4 {
-  use: car;
-  fill: #a78bfa;
-  animation-duration: 9.1s;
-  animation-delay: -5.2s;
+/* ---------- koi ---------- */
+
+/* Strokes of the tail: each quarter lap kicks fast and glides out slow */
+@keyframes swim {
+  0%   { offset-distance: 0%;   animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  25%  { offset-distance: 25%;  animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  50%  { offset-distance: 50%;  animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  75%  { offset-distance: 75%;  animation-timing-function: cubic-bezier(0.25, 0.5, 0.55, 0.9); }
+  100% { offset-distance: 100%; }
 }
 
-#title {
-  type: text;
-  content: "SYMBOL CIRCUIT";
-  x: 450px;
-  y: 344px;
-  font-size: 26px;
-  font-family: sans-serif;
-  font-weight: bold;
-  letter-spacing: 5px;
-  text-anchor: middle;
-  fill: #232b3a;
+/* Body morphs between two bends; same command list in both poses */
+@keyframes flex {
+  0%   { d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -11 -33 -9 L -33 -3 C -22 5 -6 13 10 13 C 22 13 32 8 32 0 Z"; }
+  50%  { d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -5 -33 3 L -33 9 C -22 11 -6 13 10 13 C 22 13 32 8 32 0 Z"; }
+  100% { d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -11 -33 -9 L -33 -3 C -22 5 -6 13 10 13 C 22 13 32 8 32 0 Z"; }
 }
 
-#subtitle {
-  type: text;
-  content: "one @define · one route · many riders";
-  x: 450px;
-  y: 372px;
-  font-size: 14px;
-  font-family: sans-serif;
-  text-anchor: middle;
-  fill: #1c2330;
+/* The tail rides the body's end and swings past it */
+@keyframes wag {
+  0%   { transform: translate(-33px, -6px) rotate(24deg); }
+  50%  { transform: translate(-33px, 6px) rotate(-24deg); }
+  100% { transform: translate(-33px, -6px) rotate(24deg); }
+}
+
+@keyframes paddle {
+  0%   { transform: rotate(0deg); }
+  50%  { transform: rotate(-28deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* Drawn nose-first along +x around its own origin; the root is the body so `fill` overrides per use */
+@define koi {
+  type: path;
+  d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -11 -33 -9 L -33 -3 C -22 5 -6 13 10 13 C 22 13 32 8 32 0 Z";
+  fill: #f4efe6;
+  animation: flex 1.2s ease-in-out infinite;
+
+  > #tail {
+    animation: wag 1.2s ease-in-out infinite;
+    animation-delay: -1.05s;
+
+    > #fan {
+      type: path;
+      d: "M 1 -3 C -8 -6 -16 -16 -27 -15 C -22 -7 -20 -3 -22 0 C -20 3 -22 7 -27 15 C -16 16 -8 6 1 3 Z";
+      fill: rgba(255, 246, 232, 0.62);
+    }
+  }
+
+  > #fin-l {
+    transform: translate(12px, -10px);
+
+    > #fin-l-shape {
+      type: path;
+      d: "M 0 0 C -3 -7 -11 -14 -17 -12 C -15 -6 -8 -1 0 0 Z";
+      fill: rgba(255, 246, 232, 0.6);
+      animation: paddle 1.2s ease-in-out infinite;
+    }
+  }
+
+  /* Mirrored by scale(1, -1), so the same paddle folds it back too */
+  > #fin-r {
+    transform: translate(12px, 10px) scale(1, -1);
+
+    > #fin-r-shape {
+      type: path;
+      d: "M 0 0 C -3 -7 -11 -14 -17 -12 C -15 -6 -8 -1 0 0 Z";
+      fill: rgba(255, 246, 232, 0.6);
+      animation: paddle 1.2s ease-in-out infinite;
+      animation-delay: -0.6s;
+    }
+  }
+
+  > #eye-l { type: circle; cx: 24px; cy: -6px; r: 1.6px; fill: #142024; }
+  > #eye-r { type: circle; cx: 24px; cy: 6px; r: 1.6px; fill: #142024; }
+}
+
+/* The route lives here; per use: lap time, phase, and lane (local +y is the inside of the loop) */
+@define swimmer {
+  offset-path: path(var(--current));
+  offset-rotate: auto;
+  animation: swim 24s linear infinite;
+}
+
+/* One drop-shadow on the whole school keeps the light fixed while the koi turn */
+#school {
+  filter: drop-shadow(5px 8px 3px rgba(4, 28, 32, 0.45));
+
+  /* Outer lane: two big slow kohaku and ogon, half a lap apart */
+  > #koi-1 {
+    use: swimmer;
+    transform: translate(0px, -38px) scale(1.2);
+
+    > #kohaku {
+      use: koi;
+      fill: #f4efe6;
+
+      > #hi-head { type: path; d: "M 30 -2 C 28 -9 21 -11 15 -10 C 17 -4 17 4 15 10 C 22 11 29 7 30 2 Z"; fill: #e0533a; }
+      > #hi-back { type: path; d: "M 6 -12 C -4 -12 -12 -9 -16 -6 C -10 -1 -2 3 4 -1 C 8 -5 9 -9 6 -12 Z"; fill: #e0533a; }
+    }
+  }
+
+  > #koi-2 {
+    use: swimmer;
+    transform: translate(0px, -38px) scale(1.1);
+    animation-delay: -12s;
+
+    > #ogon { use: koi; fill: #f1b13f; }
+  }
+
+  /* Middle lane: twice as fast; time-scale quickens its whole stroke */
+  > #koi-3 {
+    use: swimmer;
+    transform: translate(0px, 0px) scale(0.95);
+    animation-duration: 12s;
+    animation-delay: -4s;
+
+    > #showa {
+      use: koi;
+      fill: #232b2e;
+      time-scale: 1.5;
+
+      > #beni { type: path; d: "M 31 -1 C 29 -8 20 -12 12 -11 C 6 -6 8 6 14 11 C 22 11 30 6 31 -1 Z"; fill: #ea6a3c; }
+      > #shiro { type: path; d: "M 2 12 C -6 10 -12 6 -14 2 C -8 3 -2 6 2 12 Z"; fill: #f4efe6; }
+    }
+  }
+
+  /* Inner lane: two small quick koi on the shortest track */
+  > #koi-4 {
+    use: swimmer;
+    transform: translate(0px, 34px) scale(0.75);
+    animation-duration: 8s;
+    animation-delay: -1s;
+
+    > #benigoi {
+      use: koi;
+      fill: #ea6a3c;
+      time-scale: 2;
+
+      > #tancho { type: circle; cx: 21px; cy: 0px; r: 5px; fill: #f4efe6; }
+    }
+  }
+
+  > #koi-5 {
+    use: swimmer;
+    transform: translate(0px, 34px) scale(0.7);
+    animation-duration: 8s;
+    animation-delay: -5s;
+
+    > #shiro-utsuri {
+      use: koi;
+      fill: #f4efe6;
+      time-scale: 2;
+
+      > #sumi-1 { type: path; d: "M 14 -12 C 6 -12 0 -8 -2 -3 C 4 -4 10 -7 14 -12 Z"; fill: #232b2e; }
+      > #sumi-2 { type: path; d: "M -6 12 C -14 10 -20 6 -22 2 C -16 3 -10 6 -6 12 Z"; fill: #232b2e; }
+    }
+  }
+}
+
+/* The rim's shade on the water, from a light at top left */
+#rim-shade {
+  clip-path: path(var(--pond));
+
+  > #shade {
+    type: path;
+    d: var(--pond);
+    transform: translate(9px, 12px);
+    stroke: rgba(6, 30, 34, 0.42);
+    stroke-width: 30px;
+    filter: blur(5px);
+  }
+}
+
+/* ---------- surface ---------- */
+
+@keyframes ripple {
+  0%   { transform: scale(0.1); opacity: 0;   animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  10%  { transform: scale(0.4); opacity: 0.6; animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
+  60%  { transform: scale(1);   opacity: 0;   }
+  100% { transform: scale(1);   opacity: 0;   }
+}
+
+#ripples {
+  > #ring {
+    type: circle;
+    repeat: 3;
+    cx: calc(250px + sibling-index() * 70px);
+    cy: calc(220px + mod(sibling-index(), 2) * 90px);
+    r: 28px;
+    transform-origin: center;
+    stroke: rgba(226, 248, 238, 0.5);
+    stroke-width: 1.2px;
+    animation: ripple 6s linear infinite;
+    animation-delay: calc(sibling-index() * -2.3s);
+  }
+}
+
+@keyframes bob {
+  0%   { transform: rotate(-3deg) scale(0); }
+  50%  { transform: rotate(3deg) scale(0.04); }
+  100% { transform: rotate(-3deg) scale(0); }
+}
+
+/* Lily pad: a notched disc around its own centre */
+@define pad {
+  type: path;
+  d: "M 0 0 L 20.5 -8 A 22 22 0 1 0 20.5 8 Z";
+  fill: #86b062;
+  animation: bob 6s ease-in-out infinite;
+  animation-composition: add;
+
+  > #veins {
+    type: path;
+    d: "M 0 0 L -19 -10 M 0 0 L -21 3 M 0 0 L -10 18 M 0 0 L -5 -20 M 0 0 L 11 -17 M 0 0 L 12 17";
+    stroke: rgba(54, 94, 46, 0.55);
+    stroke-width: 1.2px;
+    stroke-linecap: round;
+  }
+}
+
+/* Pads float higher than the koi swim, so their shadow lands farther away */
+#pads {
+  filter: drop-shadow(8px 12px 3px rgba(4, 28, 32, 0.4));
+
+  /* Spaced by a static offset-distance on the shared route; sin() scatters them across the lanes */
+  > #pad {
+    use: pad;
+    repeat: 7;
+    offset-path: path(var(--current));
+    offset-rotate: auto;
+    offset-distance: calc((sibling-index() - 0.6) / sibling-count() * 100%);
+    translate: 0px calc(sin(sibling-index() * 2.4) * 70px);
+    rotate: calc(sibling-index() * 137deg);
+    scale: calc(0.75 + mod(sibling-index(), 3) * 0.18);
+    animation-delay: calc(sibling-index() * -0.9s);
+  }
+
+  /* A lotus island inside the loop: the same symbol, bigger and recoloured */
+  > #isle {
+    transform: translate(398px, 300px);
+
+    > #isle-1 { use: pad; translate: -30px 10px; rotate: 200deg; scale: 1.7; fill: #6f9d52; }
+    > #isle-2 { use: pad; translate: 34px -14px; rotate: 40deg; scale: 1.35; fill: #86b062; animation-delay: -2s; }
+    > #isle-3 { use: pad; translate: 20px 38px; rotate: 290deg; scale: 0.9; fill: #9cc274; animation-delay: -4s; }
+
+    > #lotus {
+      transform: translate(-26px, 6px);
+      animation: breathe 6s ease-in-out infinite;
+
+      /* Two petal rings from one repeated rule each, turned by sibling-index() */
+      > #petal-out {
+        type: path;
+        repeat: 8;
+        d: "M 0 0 C -7 -6 -7 -16 0 -23 C 7 -16 7 -6 0 0 Z";
+        rotate: calc(sibling-index() * 45deg);
+        fill: #f2a7b6;
+      }
+
+      > #petal-in {
+        type: path;
+        repeat: 6;
+        d: "M 0 0 C -5 -5 -5 -12 0 -16 C 5 -12 5 -5 0 0 Z";
+        rotate: calc(sibling-index() * 60deg + 22deg);
+        fill: #fbd3da;
+      }
+
+      > #seed { type: circle; cx: 0px; cy: 0px; r: 4.5px; fill: #f3c64f; }
+    }
+  }
+}
+
+@keyframes breathe {
+  0%   { transform: translate(-26px, 6px) scale(1); }
+  50%  { transform: translate(-26px, 6px) scale(1.06); }
+  100% { transform: translate(-26px, 6px) scale(1); }
+}
+
+/* ---------- rim and reeds ---------- */
+
+#rim {
+  type: path;
+  d: var(--pond);
+  stroke: #d8cfb8;
+  stroke-width: 20px;
+  filter: drop-shadow(3px 5px 4px rgba(20, 30, 30, 0.3));
+}
+
+/* Zero-length dashes with round caps lay a row of stones on the rim */
+#stones {
+  type: path;
+  d: var(--pond);
+  stroke: #e8e1cd;
+  stroke-width: 15px;
+  stroke-linecap: round;
+  stroke-dasharray: 0px 24px;
+}
+
+@keyframes sway {
+  0%   { transform: rotate(-2.5deg); }
+  50%  { transform: rotate(2.5deg); }
+  100% { transform: rotate(-2.5deg); }
+}
+
+/* A blade rooted at its origin; sway adds onto each blade's fanned-out angle */
+@define reed {
+  type: path;
+  d: "M -3 0 C -4 -34 -1 -66 7 -98 C 4 -64 4 -32 3 0 Z";
+  fill: #4f7d45;
+  animation: sway 4s ease-in-out infinite;
+  animation-composition: add;
+}
+
+#reeds-a {
+  transform: translate(70px, 120px);
+
+  > #blade {
+    use: reed;
+    repeat: 6;
+    rotate: calc((sibling-index() - 3.5) * 11deg);
+    scale: calc(0.7 + mod(sibling-index() * 3, 4) * 0.12);
+    animation-delay: calc(sibling-index() * -0.35s);
+  }
+}
+
+#reeds-b {
+  transform: translate(724px, 520px) scale(-1.1, 1.1);
+
+  > #blade-b {
+    use: reed;
+    repeat: 5;
+    fill: #5f8d50;
+    rotate: calc((sibling-index() - 3) * 12deg);
+    scale: calc(0.75 + mod(sibling-index() * 2, 3) * 0.14);
+    animation-delay: calc(sibling-index() * -0.5s);
+  }
 }
