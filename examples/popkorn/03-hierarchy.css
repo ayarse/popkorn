@@ -1,177 +1,525 @@
 /* Author: AI Generated */
-/* Hierarchy — a solar system in three-quarter view, built from nested frames.
-   #plane squashes every orbit into an ellipse; each planet climbs back out:
-   orbit (rotate) → carrier (translate) → upright (un-rotate) → depth (scale with
-   distance) → round (un-squash). Whatever hangs between those levels inherits
-   exactly the motions above it: the Moon orbits in the tilted plane, Earth's
-   surface spins, and each night side stays turned away from the Sun. */
+/* Hierarchy: nested groups, each adding one motion that every child inherits.
+   #plane squashes the orbits into a three-quarter view, and each planet climbs
+   back out of it: orbit (turn) → carrier (radius) → upright (undo the turn) →
+   depth (grow on the near side) → round (undo the squash). Surfaces, shadows,
+   rings and the Moon hang at whichever level should move them, and
+   `time-offset` on an orbit shifts the phase of its whole subtree. */
 
 :root {
-  width: 800px;
-  height: 600px;
-  background: #04050d;
+  width: 1200px;
+  height: 720px;
+  background: #0b0a1c;
+  duration: 24s;
 }
 
+/* Periods: 4, 6, 8, 12 and 24s all divide the 24s loop */
 @keyframes orbit {
   0%   { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
 }
 
-/* Near side of the orbit (25%) grows and brightens, far side (75%) recedes */
+/* Near side of the orbit (25%) is closer to the camera, far side (75%) is farther */
 @keyframes depth {
-  0%   { transform: scale(1);   opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
-  25%  { transform: scale(1.2); opacity: 1;    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
-  50%  { transform: scale(1);   opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
-  75%  { transform: scale(0.8); opacity: 0.65; animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
-  100% { transform: scale(1);   opacity: 0.85; }
+  0%   { transform: scale(1);    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  25%  { transform: scale(1.25); animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  50%  { transform: scale(1);    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  75%  { transform: scale(0.8);  animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  100% { transform: scale(1); }
+}
+
+/* Switches on for the back half of a turn, when the orbiter is behind */
+@keyframes behind {
+  0%   { opacity: 0; animation-timing-function: step-end; }
+  50%  { opacity: 1; animation-timing-function: step-end; }
+  100% { opacity: 1; }
+}
+
+/* A surface slides one tile width per cycle behind a fixed round clip */
+@keyframes scroll-96 {
+  0%   { transform: translateX(0px); }
+  100% { transform: translateX(-96px); }
+}
+
+@keyframes scroll-144 {
+  0%   { transform: translateX(0px); }
+  100% { transform: translateX(-144px); }
+}
+
+@keyframes storm {
+  0%   { transform: translateX(-80px); }
+  100% { transform: translateX(80px); }
+}
+
+@keyframes wobble {
+  0%   { transform: rotate(-21deg); animation-timing-function: ease-in-out; }
+  50%  { transform: rotate(-13deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(-21deg); }
 }
 
 @keyframes breathe {
-  0%   { transform: scale(1);    opacity: 0.8; }
-  50%  { transform: scale(1.08); opacity: 1; }
+  0%   { transform: scale(1);    opacity: 0.8; animation-timing-function: ease-in-out; }
+  50%  { transform: scale(1.07); opacity: 1;   animation-timing-function: ease-in-out; }
   100% { transform: scale(1);    opacity: 0.8; }
 }
 
+/* Same beats as depth: far side sinks into the dark */
+@keyframes haze {
+  0%   { opacity: 0.15; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  25%  { opacity: 0;    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  50%  { opacity: 0.15; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  75%  { opacity: 0.4;  animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  100% { opacity: 0.15; }
+}
+
+@keyframes ring-fade {
+  0%   { opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  25%  { opacity: 1;    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  50%  { opacity: 0.85; animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  75%  { opacity: 0.6;  animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  100% { opacity: 0.85; }
+}
+
 @keyframes twinkle {
-  0%   { opacity: 0.2; }
-  50%  { opacity: 1; }
+  0%   { opacity: 0.2; animation-timing-function: ease-in-out; }
+  50%  { opacity: 1;   animation-timing-function: ease-in-out; }
   100% { opacity: 0.2; }
 }
 
-/* One star stamped 70 times, scattered by prime-stride sibling math */
-#stars {
+@keyframes drift {
+  0%   { offset-distance: 0%; }
+  100% { offset-distance: 100%; }
+}
+
+/* Parked off-stage, then one crossing */
+@keyframes comet {
+  0%   { offset-distance: 0%; }
+  50%  { offset-distance: 0%; animation-timing-function: cubic-bezier(0.3, 0, 0.75, 1); }
+  84%  { offset-distance: 100%; }
+  100% { offset-distance: 100%; }
+}
+
+#sky {
+  type: rect;
+  x: 0;
+  y: 0;
+  width: 1200px;
+  height: 720px;
+  fill: radial-gradient(circle 760px at 550px 372px, #2b1736 0%, #181232 38%, #0b0a1c 100%);
+}
+
+/* Two faint nebulae frame the system: cool where the Sun's warmth runs out */
+#nebulaA {
+  type: circle;
+  cx: 1080px;
+  cy: 90px;
+  r: 360px;
+  fill: radial-gradient(circle 360px at 1080px 90px, #4b2d7a40 0%, #3a2a6e18 50%, #3a2a6e00 100%);
+}
+
+#nebulaB {
+  type: circle;
+  cx: 90px;
+  cy: 700px;
+  r: 320px;
+  fill: radial-gradient(circle 320px at 90px 700px, #1d5f7a38 0%, #1d4f7a14 50%, #1d4f7a00 100%);
+}
+
+/* Far stars: many, small, slow; each family in its own group so sibling-index() counts it alone */
+#farStars {
   type: group;
 
-  > #star {
+  > #farStar {
     type: circle;
-    repeat: 70;
-    cx: calc(mod(sibling-index() * 211, 797) * 1px);
-    cy: calc(mod(sibling-index() * 127, 599) * 1px);
-    r: calc(0.5px + mod(sibling-index(), 4) * 0.3px);
-    fill: #dfe6ff;
-    animation: twinkle 3.4s ease-in-out infinite;
-    animation-delay: calc(mod(sibling-index() * 7, 13) * -0.26s);
+    repeat: 96;
+    cx: calc(mod(sibling-index() * 397, 1193) * 1px);
+    cy: calc(mod(sibling-index() * sibling-index() * 53 + sibling-index() * 17, 719) * 1px);
+    r: calc(0.5px + mod(sibling-index(), 3) * 0.3px);
+    fill: #cfc9f5;
+    animation: twinkle 6s infinite;
+    animation-delay: calc(mod(sibling-index() * 7, 24) * -0.25s);
   }
 }
 
+/* Near stars: few, with a soft glow, on a different period so the layers never pulse together */
+#nearStars {
+  type: group;
+
+  > #nearStar {
+    type: circle;
+    repeat: 14;
+    cx: calc(mod(sibling-index() * 467 + 61, 1187) * 1px);
+    cy: calc(mod(sibling-index() * sibling-index() * 97 + 37, 709) * 1px);
+    r: calc(5px + mod(sibling-index() * 5, 4) * 1.5px);
+    fill: radial-gradient(#ffffff 0%, #f4f0ff 10%, #b9b0ff40 26%, #b9b0ff00 100%);
+    animation: twinkle 4s infinite;
+    animation-delay: calc(mod(sibling-index() * 5, 16) * -0.25s);
+  }
+}
+
+/* A comet: the tail inherits the path's tangent from its parent */
+#comet {
+  type: group;
+  offset-path: path('M 1320 -60 C 1000 110 560 70 -160 210');
+  offset-rotate: auto;
+  animation: comet 24s linear infinite;
+
+  > #cometTail {
+    type: path;
+    d: 'M 0 -6 C -70 -7 -170 -3 -260 0 C -170 3 -70 7 0 6 Z';
+    fill: linear-gradient(from 0px 0px to -260px 0px, #d9f1ffd0 0%, #9fc8ff40 40%, #9fc8ff00 100%);
+  }
+
+  > #cometGlow {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 16px;
+    fill: radial-gradient(#d9f1ff80 0%, #9fc8ff00 100%);
+  }
+
+  > #cometHead {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 3.5px;
+    fill: #f4fbff;
+  }
+}
+
+/* One light source: every shadow below points away from the Sun */
 #system {
   type: group;
-  transform: translate(400px, 290px);
+  transform: translate(550px, 372px) rotate(-9deg);
 
-  /* The Sun sits outside #plane, so it stays round */
+  > #halo {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 300px;
+    fill: radial-gradient(circle 300px at 0px 0px, #ff9a5a3a 0%, #ff7a4a14 40%, #ff7a4a00 100%);
+    animation: breathe 6s infinite;
+  }
+
+  /* Glow in layers on co-prime-ish periods (6s, 8s, 4s), so it never pulses as one */
   > #corona {
     type: circle;
     cx: 0;
     cy: 0;
-    r: 170px;
-    fill: radial-gradient(circle 170px at 0px 0px, #ffb04a60 0%, #ff8a2a24 35%, #ff7a1a00 100%);
-    transform-origin: center;
-    animation: breathe 5s ease-in-out infinite;
+    r: 118px;
+    fill: radial-gradient(circle 118px at 0px 0px, #ffd08a70 50%, #ff9a5a28 70%, #ff9a5a00 100%);
+    animation: breathe 8s infinite;
   }
 
-  > #rays {
-    type: star;
-    cx: 0;
-    cy: 0;
-    sides: 16;
-    outer-radius: 96px;
-    inner-radius: 30px;
-    fill: radial-gradient(circle 96px at 0px 0px, #ffe2a048 0%, #ffe2a000 100%);
-    animation: orbit 60s linear infinite;
-  }
-
+  /* The Sun sits outside #plane, so it stays round */
   > #sun {
-    type: circle;
-    cx: 0;
-    cy: 0;
-    r: 28px;
-    fill: radial-gradient(#fffdf0 0%, #ffe38a 45%, #ff9d2e 85%, #e8621a 100%);
+    type: group;
+    clip-path: circle(72 at 0 0);
+
+    > #sunDisk {
+      type: circle;
+      cx: 0;
+      cy: 0;
+      r: 72px;
+      fill: radial-gradient(circle 72px at 0px 0px, #fffaf0 0%, #ffe3a0 42%, #ffad5c 78%, #f0683e 100%);
+    }
+
+    /* Two copies of one tile, side by side, so the slide never shows an edge */
+    > #sunSurface {
+      type: group;
+      animation: scroll-144 24s linear infinite;
+
+      > #sunTile {
+        type: group;
+        repeat: 2;
+        transform: translateX(calc(sibling-index() * 144px - 144px));
+
+        > #glare1 { type: circle; cx: -34px; cy: -22px; r: 22px; fill: radial-gradient(#fff6dc48 0%, #fff6dc00 100%); }
+        > #glare2 { type: circle; cx: 30px;  cy: 18px;  r: 28px; fill: radial-gradient(#fff6dc40 0%, #fff6dc00 100%); }
+        > #spot1  { type: circle; cx: 8px;   cy: -30px; r: 3.5px; fill: #c4542e70; }
+        > #spot2  { type: circle; cx: 17px;  cy: -27px; r: 2px;   fill: #c4542e60; }
+      }
+    }
+
+    /* Limb darkening on top: the surface fades at the edge, so the disk reads as a sphere */
+    > #sunLimb {
+      type: circle;
+      cx: 0;
+      cy: 0;
+      r: 72px;
+      fill: radial-gradient(circle 72px at 0px 0px, #f0683e00 60%, #e2562e90 100%);
+    }
   }
 
-  /* The tilted orbital plane: every child is seen at 60° */
+  /* The tilted orbital plane: every child is seen at roughly 66° */
   > #plane {
     type: group;
-    transform: scale(1, 0.5);
+    transform: scale(1, 0.4);
 
-    > #ringEarth  { type: circle; cx: 0; cy: 0; r: 115px; fill: none; stroke: #2a3358; stroke-width: 1px; }
-    > #ringMars   { type: circle; cx: 0; cy: 0; r: 195px; fill: none; stroke: #2a3358; stroke-width: 1px; }
-    > #ringSaturn { type: circle; cx: 0; cy: 0; r: 290px; fill: none; stroke: #2a3358; stroke-width: 1px; }
+    /* Back of each orbit fades out, front brightens */
+    > #ringEmber { type: circle; cx: 0; cy: 0; r: 180px; stroke: linear-gradient(from 0px -180px to 0px 180px, #c3b4ff12, #c3b4ff5c); stroke-width: 1.5px; }
+    > #ringTide  { type: circle; cx: 0; cy: 0; r: 330px; stroke: linear-gradient(from 0px -330px to 0px 330px, #c3b4ff12, #c3b4ff5c); stroke-width: 1.5px; }
+    > #ringGiant { type: circle; cx: 0; cy: 0; r: 580px; stroke: linear-gradient(from 0px -580px to 0px 580px, #c3b4ff12, #c3b4ff5c); stroke-width: 1.5px; }
 
-    > #earthOrbit {
+    > #emberOrbit {
       type: group;
-      time-offset: -9s;                       /* starting phase, inherited by the subtree */
-      animation: orbit 14s linear infinite;
+      time-offset: -5s;                       /* starting phase, inherited by the subtree */
+      animation: orbit 8s linear infinite;
+      mask: #emberBehind alpha-invert;        /* hidden where the Sun covers it */
 
-      > #earthCarrier {
+      /* Lives inside the orbit, so it shares the orbit's phase; un-turned and un-squashed it is the Sun's disk */
+      > #emberCut {
         type: group;
-        transform: translate(115px, 0);
+        animation: orbit 8s linear infinite reverse;
 
-        > #earthUpright {
+        > #emberBehind {
+          type: ellipse;
+          cx: 0;
+          cy: 0;
+          rx: 72px;
+          ry: 180px;
+          fill: #fff;
+          animation: behind 8s infinite;
+        }
+      }
+
+      > #emberCarrier {
+        type: group;
+        transform: translate(180px, 0);
+
+        > #emberUpright {
           type: group;
-          animation: orbit 14s linear infinite reverse;
+          animation: orbit 8s linear infinite reverse;
 
-          > #earthDepth {
+          > #emberDepth {
             type: group;
-            animation: depth 14s linear infinite;
+            animation: depth 8s linear infinite;
 
-            > #earthRound {
+            > #emberRound {
               type: group;
-              transform: scale(1, 2);
+              transform: scale(1, 2.5);
 
-              /* Spins inside the round frame: turns without tumbling */
-              > #earthSurface {
+              > #emberBody {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 13px;
+                fill: radial-gradient(circle 13px at 0px 0px, #ffb894 0%, #ec7352 70%, #b8453c 100%);
+              }
+
+              > #crater1 { type: circle; cx: -4px; cy: -4px; r: 3px;   fill: #c9564488; }
+              > #crater2 { type: circle; cx: 5px;  cy: 4px;  r: 2px;   fill: #c9564488; }
+              > #crater3 { type: circle; cx: -2px; cy: 7px;  r: 1.5px; fill: #c9564488; }
+
+              /* Re-applies the orbit's turn, so the night side always faces away */
+              > #emberNight {
                 type: group;
-                clip-path: circle(17 at 0 0);
-                animation: orbit 5s linear infinite;
+                animation: orbit 8s linear infinite;
+
+                > #emberShade {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 13px;
+                  fill: radial-gradient(circle 20.8px at -10.4px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                }
+
+                /* Sun-side rim light, turned with the night side */
+                > #emberRim {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 12.4px;
+                  stroke: linear-gradient(from -13px 0px to 13px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                  stroke-width: 1.2px;
+                }
+              }
+
+              /* Outside the night group, so it dims the whole disk on the far side */
+              > #emberHaze {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 13px;
+                fill: #0b0a1c;
+                animation: haze 8s linear infinite;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    > #tideOrbit {
+      type: group;
+      time-offset: -2s;
+      animation: orbit 12s linear infinite;
+
+      > #tideCarrier {
+        type: group;
+        transform: translate(330px, 0);
+
+        > #tideUpright {
+          type: group;
+          animation: orbit 12s linear infinite reverse;
+
+          > #tideDepth {
+            type: group;
+            animation: depth 12s linear infinite;
+
+            > #tideRound {
+              type: group;
+              transform: scale(1, 2.5);
+
+              > #tideAir {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 30px;
+                fill: radial-gradient(circle 30px at 0px 0px, #6ee7d860 74%, #6ee7d800 100%);
+              }
+
+              /* The clip stays put while land and cloud slide under it: the planet turns without tumbling */
+              > #tideSurface {
+                type: group;
+                clip-path: circle(24 at 0 0);
 
                 > #ocean {
                   type: circle;
                   cx: 0;
                   cy: 0;
-                  r: 17px;
-                  fill: radial-gradient(#4fa8ec 0%, #1a4f9c 100%);
+                  r: 24px;
+                  fill: radial-gradient(circle 24px at 0px 0px, #3fc6b4 0%, #1a8c94 60%, #0f566e 100%);
                 }
 
-                > #land1 { type: ellipse; cx: -6px; cy: -4px; rx: 7px;   ry: 4.5px; fill: #4a9d5b; }
-                > #land2 { type: ellipse; cx: 7px;  cy: 6px;  rx: 4.5px; ry: 6px;   fill: #5aa865; }
-                > #land3 { type: ellipse; cx: 8px;  cy: -9px; rx: 4px;   ry: 2.5px; fill: #8a9d5a; }
+                > #land {
+                  type: group;
+                  animation: scroll-96 6s linear infinite;
+
+                  > #landTile {
+                    type: group;
+                    repeat: 2;
+                    transform: translateX(calc(sibling-index() * 96px - 96px));
+
+                    > #continentA { type: path; d: 'M -40 -14 C -34 -22 -20 -20 -16 -12 C -12 -4 -20 2 -26 8 C -32 12 -42 4 -40 -14 Z'; fill: #4f9f7e; }
+                    > #continentB { type: path; d: 'M 6 -4 C 14 -12 30 -10 34 0 C 38 10 26 20 16 16 C 8 12 0 4 6 -4 Z'; fill: #6fb58a; }
+                    > #isle      { type: ellipse; cx: -2px; cy: -16px; rx: 5px; ry: 2.5px; fill: #4f9f7e; }
+                  }
+                }
+
+                /* Clouds on their own, faster period: two layers, one clip */
+                > #clouds {
+                  type: group;
+                  animation: scroll-96 4s linear infinite;
+
+                  > #cloudTile {
+                    type: group;
+                    repeat: 2;
+                    transform: translateX(calc(sibling-index() * 96px - 96px));
+
+                    > #cloud1 { type: ellipse; cx: -24px; cy: -8px; rx: 16px; ry: 2.5px; fill: #f6f1e8b0; }
+                    > #cloud2 { type: ellipse; cx: 18px;  cy: 9px;  rx: 20px; ry: 3px;   fill: #f6f1e8a0; }
+                    > #cloud3 { type: ellipse; cx: 0px;   cy: 19px; rx: 12px; ry: 2px;   fill: #f6f1e890; }
+                  }
+                }
               }
 
-              /* Re-applies the orbit's turn, so the shadow always faces away */
-              > #earthNight {
+              > #tideNight {
                 type: group;
-                animation: orbit 14s linear infinite;
+                animation: orbit 12s linear infinite;
 
-                > #earthShade {
+                > #tideShade {
                   type: circle;
                   cx: 0;
                   cy: 0;
-                  r: 17px;
-                  fill: radial-gradient(circle 27.2px at -13.6px 0px, #04050d00 58%, #04050deb 74%);
+                  r: 24px;
+                  fill: radial-gradient(circle 38.4px at -19.2px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
                 }
+
+                > #tideRim {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 23.4px;
+                  stroke: linear-gradient(from -24px 0px to 24px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                  stroke-width: 1.2px;
+                }
+              }
+
+              > #tideHaze {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 24px;
+                fill: #0b0a1c;
+                animation: haze 12s linear infinite;
               }
             }
 
-            /* Above the round frame, so the Moon's orbit is tilted too */
+            /* Above the round frame, so the Moon's orbit is tilted with the plane */
             > #moonOrbit {
               type: group;
-              animation: orbit 3.5s linear infinite;
+              animation: orbit 4s linear infinite;
+              mask: #moonBehind alpha-invert;
+
+              /* Tide's disk as seen from this squashed frame, on for the back half */
+              > #moonCut {
+                type: group;
+                animation: orbit 4s linear infinite reverse;
+
+                > #moonBehind {
+                  type: ellipse;
+                  cx: 0;
+                  cy: 0;
+                  rx: 25px;
+                  ry: 62.5px;
+                  fill: #fff;
+                  animation: behind 4s infinite;
+                }
+              }
 
               > #moonCarrier {
                 type: group;
-                transform: translate(46px, 0);
+                transform: translate(54px, 0);
 
                 > #moonUpright {
                   type: group;
-                  animation: orbit 3.5s linear infinite reverse;
+                  animation: orbit 4s linear infinite reverse;
 
-                  > #moon {
-                    type: circle;
-                    cx: 0;
-                    cy: 0;
-                    r: 5px;
-                    transform: scale(1, 2);
-                    fill: radial-gradient(#f0f2f6 0%, #a3a8b2 100%);
+                  > #moonRound {
+                    type: group;
+                    transform: scale(1, 2.5);
+
+                    > #moon {
+                      type: circle;
+                      cx: 0;
+                      cy: 0;
+                      r: 6px;
+                      fill: radial-gradient(circle 6px at 0px 0px, #f4f1ff 0%, #b7b1cc 100%);
+                    }
+
+                    /* Tide's 12s turn, inherited phase and all: the same Sun lights both */
+                    > #moonNight {
+                      type: group;
+                      animation: orbit 12s linear infinite;
+
+                      > #moonShade {
+                        type: circle;
+                        cx: 0;
+                        cy: 0;
+                        r: 6px;
+                        fill: radial-gradient(circle 9.6px at -4.8px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                      }
+
+                      > #moonRim {
+                        type: circle;
+                        cx: 0;
+                        cy: 0;
+                        r: 5.4px;
+                        stroke: linear-gradient(from -6px 0px to 6px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                        stroke-width: 1.2px;
+                      }
+                    }
                   }
                 }
               }
@@ -181,122 +529,204 @@
       }
     }
 
-    > #marsOrbit {
+    /* Inner belt: one full turn per loop, so any per-rock spread is seamless */
+    > #beltInner {
       type: group;
-      time-offset: -4s;
-      animation: orbit 22s linear infinite;
 
-      > #marsCarrier {
-        type: group;
-        transform: translate(195px, 0);
-
-        > #marsUpright {
-          type: group;
-          animation: orbit 22s linear infinite reverse;
-
-          > #marsDepth {
-            type: group;
-            animation: depth 22s linear infinite;
-
-            > #marsRound {
-              type: group;
-              transform: scale(1, 2);
-
-              > #marsBody {
-                type: circle;
-                cx: 0;
-                cy: 0;
-                r: 12px;
-                fill: radial-gradient(#f2a07a 0%, #b8472a 100%);
-              }
-
-              > #marsCap { type: ellipse; cx: 0; cy: -9.5px; rx: 4.5px; ry: 2.2px; fill: #fff1e8; }
-
-              > #marsNight {
-                type: group;
-                animation: orbit 22s linear infinite;
-
-                > #marsShade {
-                  type: circle;
-                  cx: 0;
-                  cy: 0;
-                  r: 12px;
-                  fill: radial-gradient(circle 19.2px at -9.6px 0px, #04050d00 58%, #04050deb 74%);
-                }
-              }
-            }
-          }
-        }
+      > #pebble {
+        type: circle;
+        repeat: 60;
+        cx: 0;
+        cy: 0;
+        r: calc(0.8px + mod(sibling-index() * 7, 9) * 0.2px);
+        fill: #a99ac4;
+        opacity: calc(0.3 + mod(sibling-index() * 5, 7) * 0.08);
+        offset-path: path('M 410 0 A 410 410 0 1 1 -410 0 A 410 410 0 1 1 410 0');
+        offset-rotate: 0deg;
+        /* Jitter off the track, then un-squash so each rock stays round */
+        transform: translate(calc(mod(sibling-index() * 19, 23) * 2px - 22px), calc(mod(sibling-index() * 11, 23) * 2.6px - 29px)) scale(1, 2.5);
+        animation: drift 24s linear infinite;
+        animation-delay: calc(sibling-index() * -0.4s);
       }
     }
 
-    /* Saturn: paint order does the depth — back half of the ring, body, front half */
-    > #saturnOrbit {
+    /* Outer belt, half the speed: 48s in a 24s loop, and rock i+50 matches rock i, so the half turn is seamless */
+    > #beltOuter {
       type: group;
-      time-offset: -27s;
-      animation: orbit 40s linear infinite;
 
-      > #saturnCarrier {
+      > #rock {
+        type: circle;
+        repeat: 100;
+        cx: 0;
+        cy: 0;
+        r: calc(1px + mod(sibling-index() * 7, 10) * 0.25px);
+        fill: #d6bfc8;
+        opacity: calc(0.35 + mod(sibling-index() * 3, 5) * 0.13);
+        offset-path: path('M 460 0 A 460 460 0 1 1 -460 0 A 460 460 0 1 1 460 0');
+        offset-rotate: 0deg;
+        transform: translate(calc(mod(sibling-index() * 17, 25) * 2.4px - 29px), calc(mod(sibling-index() * 13, 25) * 3px - 36px)) scale(1, 2.5);
+        animation: drift 48s linear infinite;
+        animation-delay: calc(sibling-index() * -0.48s);
+      }
+    }
+
+    > #giantOrbit {
+      type: group;
+      time-offset: -14s;
+      animation: orbit 24s linear infinite;
+
+      > #giantCarrier {
         type: group;
-        transform: translate(290px, 0);
+        transform: translate(580px, 0);
 
-        > #saturnUpright {
+        > #giantUpright {
           type: group;
-          animation: orbit 40s linear infinite reverse;
+          animation: orbit 24s linear infinite reverse;
 
-          > #saturnDepth {
+          > #giantDepth {
             type: group;
-            animation: depth 40s linear infinite;
+            animation: depth 24s linear infinite;
 
-            > #saturnRound {
+            /* Paint order does the depth: back of the ring, body, shadow, front of the ring */
+            > #giantRound {
               type: group;
-              transform: scale(1, 2);
+              transform: scale(1, 2.5);
 
-              > #saturnBack {
+              /* Same wobble on both ring halves: one clock keeps them together */
+              > #giantBack {
                 type: group;
-                transform: rotate(-16deg);
+                animation: wobble 12s infinite;
 
                 > #ringBack {
                   type: path;
-                  d: 'M -48 0 A 48 15 0 0 1 48 0 M -36 0 A 36 11 0 0 1 36 0';
-                  fill: none;
-                  stroke: #a8916a;
-                  stroke-width: 6px;
+                  d: 'M -104 0 A 104 28 0 0 1 104 0 L 92 0 A 92 24.5 0 0 0 -92 0 Z M -86 0 A 86 23 0 0 1 86 0 L 70 0 A 70 18.5 0 0 0 -70 0 Z';
+                  fill: linear-gradient(from -104px 0px to 104px 0px, #b9a6d8b0 0%, #e9d6bcc0 50%, #b9a6d8b0 100%);
+                  animation: ring-fade 24s linear infinite;
                 }
 
-                /* Bands sit in the tilted frame, so they follow the ring */
-                > #saturnBody {
-                  type: circle;
-                  cx: 0;
-                  cy: 0;
-                  r: 20px;
-                  fill: linear-gradient(from 0px -20px to 0px 20px, #f3dca6 0%, #d8b373 25%, #f0d7a0 45%, #c9a05e 62%, #e6c68a 80%, #b88e50 100%);
+                /* Bands sit in the wobbling frame, so they follow the ring */
+                > #giantBody {
+                  type: group;
+                  clip-path: circle(50 at 0 0);
+
+                  > #giantBands {
+                    type: circle;
+                    cx: 0;
+                    cy: 0;
+                    r: 50px;
+                    fill: linear-gradient(from 0px -50px to 0px 50px, #f6e5c8 0%, #ecc9a0 16%, #f3dcbc 30%, #cfa08c 46%, #ecd0ac 60%, #bd8f8e 78%, #8a6a8e 100%);
+                  }
+
+                  > #giantStorm {
+                    type: ellipse;
+                    cx: 0;
+                    cy: 14px;
+                    rx: 9px;
+                    ry: 5px;
+                    fill: #c66f62d0;
+                    animation: storm 12s linear infinite;
+                  }
                 }
               }
 
-              > #saturnNight {
+              > #giantNight {
                 type: group;
-                animation: orbit 40s linear infinite;
+                animation: orbit 24s linear infinite;
 
-                > #saturnShade {
+                > #giantShade {
                   type: circle;
                   cx: 0;
                   cy: 0;
-                  r: 20px;
-                  fill: radial-gradient(circle 32px at -16px 0px, #04050d00 58%, #04050deb 74%);
+                  r: 50px;
+                  fill: radial-gradient(circle 80px at -40px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                }
+
+                > #giantRim {
+                  type: circle;
+                  cx: 0;
+                  cy: 0;
+                  r: 49.4px;
+                  stroke: linear-gradient(from -50px 0px to 50px 0px, #ffe2b8d0 0%, #ffe2b800 50%);
+                  stroke-width: 1.2px;
                 }
               }
 
-              > #saturnFront {
+              > #giantHaze {
+                type: circle;
+                cx: 0;
+                cy: 0;
+                r: 50px;
+                fill: #0b0a1c;
+                animation: haze 24s linear infinite;
+              }
+
+              > #giantFront {
                 type: group;
-                transform: rotate(-16deg);
+                animation: wobble 12s infinite;
 
                 > #ringFront {
                   type: path;
-                  d: 'M -48 0 A 48 15 0 0 0 48 0 M -36 0 A 36 11 0 0 0 36 0';
-                  fill: none;
-                  stroke: #ecd6a4;
-                  stroke-width: 6px;
+                  d: 'M -104 0 A 104 28 0 0 0 104 0 L 92 0 A 92 24.5 0 0 1 -92 0 Z M -86 0 A 86 23 0 0 0 86 0 L 70 0 A 70 18.5 0 0 1 -70 0 Z';
+                  fill: linear-gradient(from -104px 0px to 104px 0px, #c9b6e8 0%, #f6e6cc 50%, #c9b6e8 100%);
+                  animation: ring-fade 24s linear infinite;
+                }
+              }
+            }
+
+            /* A second moon, same pattern one planet out: hidden behind the body for half its turn */
+            > #pipOrbit {
+              type: group;
+              animation: orbit 6s linear infinite;
+              mask: #pipBehind alpha-invert;
+
+              > #pipCut {
+                type: group;
+                animation: orbit 6s linear infinite reverse;
+
+                > #pipBehind {
+                  type: ellipse;
+                  cx: 0;
+                  cy: 0;
+                  rx: 51px;
+                  ry: 127.5px;
+                  fill: #fff;
+                  animation: behind 6s infinite;
+                }
+              }
+
+              > #pipCarrier {
+                type: group;
+                transform: translate(150px, 0);
+
+                > #pipUpright {
+                  type: group;
+                  animation: orbit 6s linear infinite reverse;
+
+                  > #pipRound {
+                    type: group;
+                    transform: scale(1, 2.5);
+
+                    > #pip {
+                      type: circle;
+                      cx: 0;
+                      cy: 0;
+                      r: 5px;
+                      fill: radial-gradient(circle 5px at 0px 0px, #e8f6ff 0%, #9ab8d0 100%);
+                    }
+
+                    > #pipNight {
+                      type: group;
+                      animation: orbit 24s linear infinite;
+
+                      > #pipShade {
+                        type: circle;
+                        cx: 0;
+                        cy: 0;
+                        r: 5px;
+                        fill: radial-gradient(circle 8px at -4px 0px, #0b0a1c00 58%, #0b0a1cd8 86%);
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -304,5 +734,15 @@
         }
       }
     }
+  }
+
+  /* Glare over everything near the Sun, planets passing in front included */
+  > #bloom {
+    type: circle;
+    cx: 0;
+    cy: 0;
+    r: 150px;
+    fill: radial-gradient(circle 150px at 0px 0px, #ffe2a058 0%, #ffb87018 45%, #ffb87000 100%);
+    animation: breathe 4s infinite;
   }
 }
