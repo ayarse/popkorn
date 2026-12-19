@@ -60,6 +60,7 @@ function tracer(): Renderer & { trace: string[] } {
     setFillRule: rec("setFillRule"),
     setPaintOrder: rec("setPaintOrder"),
     setOpacity: rec("setOpacity"),
+    setBlendMode: rec("setBlendMode"),
     save: rec("save"),
     restore: rec("restore"),
     translate: rec("translate"),
