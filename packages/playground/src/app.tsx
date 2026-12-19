@@ -468,6 +468,8 @@ function App({
             autoKey={autoKey}
             onAutoKeyChange={setAutoKey}
             controlRef={timelineRef}
+            view={view}
+            onView={setView}
           />
         )}
 

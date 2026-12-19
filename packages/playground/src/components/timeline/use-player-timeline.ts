@@ -5,6 +5,11 @@ import {
   animSpan,
   type MachineState,
   normalizeTimelineTime,
+  pickMachineStates,
+  pickTracks,
+  type StateExit,
+  stateExits,
+  type TimelinePick,
   toggle,
 } from "./geometry";
 
@@ -30,6 +35,18 @@ function createClock() {
   };
 }
 
+// NOTE: the view wraps a free-running scene's time per working length, though its formulas don't repeat; an unbounded ruler would fix it.
+/** A free-running scene's player time inside the view: held while paused, wrapped while playing. */
+function freeTime(player: PopkornPlayer, end: number): number {
+  return normalizeTimelineTime(
+    player.currentTime,
+    Infinity,
+    end,
+    player.paused,
+    false,
+  );
+}
+
 function computeDisplayEnd(
   duration: number,
   tracks: TimelineTrack[],
@@ -48,23 +65,60 @@ function computeDisplayEnd(
   return d;
 }
 
+/** The view's length with `pick` applied: its state's animations from 0, and its timed exits. */
+function computeViewEnd(
+  duration: number,
+  tracks: TimelineTrack[],
+  machineStates: MachineState[],
+  pick: TimelinePick | null,
+): number {
+  const end = computeDisplayEnd(
+    duration,
+    pickTracks(tracks, pick),
+    pickMachineStates(machineStates, pick),
+  );
+  if (!pick) return end;
+  return Math.max(
+    end,
+    ...stateExits(pick.machine, pick.state, tracks).map((e) => e.at),
+  );
+}
+
 /**
  * Subscribes to the player's clock, transport, machine states and track
  * snapshot. Time lives in a `Clock` (per-frame, never React state) so only the
  * playhead re-paints each frame. `fallbackEnd` is the extent shown for a scene
  * with no length of its own (a still scene being edited); with `growable` the
- * view can be lengthened past the scene's end (`setLength`). Nothing is written.
+ * view can be lengthened past the scene's end (`setLength`). `pick` shows one
+ * machine state from its entry; `freeRuns` (a scene reading `input(time)` with
+ * no animations) makes the clock follow the player's own time. Nothing is written.
  */
 export function usePlayerTimeline(
   player: PopkornPlayer | null,
   fallbackEnd = 0,
   growable = false,
+  pick: TimelinePick | null = null,
+  freeRuns = false,
 ) {
   const [clock] = useState(createClock);
   const [duration, setDuration] = useState(0);
   const [paused, setPaused] = useState(true);
-  const [tracks, setTracks] = useState<TimelineTrack[]>([]);
-  const [machineStates, setMachineStates] = useState<MachineState[]>([]);
+  const [rawTracks, setTracks] = useState<TimelineTrack[]>([]);
+  const [rawStates, setMachineStates] = useState<MachineState[]>([]);
+  const tracks = useMemo(() => pickTracks(rawTracks, pick), [rawTracks, pick]);
+  const machineStates = useMemo(
+    () => pickMachineStates(rawStates, pick),
+    [rawStates, pick],
+  );
+  const exits = useMemo<StateExit[]>(
+    () => (pick ? stateExits(pick.machine, pick.state, rawTracks) : []),
+    [rawTracks, pick],
+  );
+  // Read by the player listeners, which outlive a render.
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
+  const freeRunsRef = useRef(freeRuns);
+  freeRunsRef.current = freeRuns;
   // Expansion keyed by `nodeName` / `nodeName/ruleSelector/name`: stable across
   // the snapshot refreshes every committed edit fires, unlike array indices.
   const [openLayers, setOpenLayers] = useState<Set<string>>(new Set());
@@ -87,8 +141,8 @@ export function usePlayerTimeline(
   // run longer. An unbounded scene reports Infinity — seed at 0 and let
   // animation ends (one cycle for infinite loops) establish the extent.
   const ownEnd = useMemo(
-    () => computeDisplayEnd(duration, tracks, machineStates),
-    [duration, tracks, machineStates],
+    () => computeViewEnd(duration, rawTracks, rawStates, pick),
+    [duration, rawTracks, rawStates, pick],
   );
   const displayEnd = Math.max(ownEnd, grownRef.current) || fallbackEnd;
   displayEndRef.current = displayEnd;
@@ -116,7 +170,7 @@ export function usePlayerTimeline(
       const d = player.duration;
       const ms = player.getMachineStates();
       const end =
-        Math.max(computeDisplayEnd(d, t, ms), grownRef.current) ||
+        Math.max(computeViewEnd(d, t, ms, pickRef.current), grownRef.current) ||
         fallbackRef.current;
       displayEndRef.current = end;
       hasMachinesRef.current = ms.length > 0;
@@ -126,9 +180,11 @@ export function usePlayerTimeline(
       clock.set(
         // A lengthless scene's player always reports 0; the clock owns its time.
         d === 0
-          ? initial
-            ? 0
-            : Math.min(clock.get(), end)
+          ? freeRunsRef.current
+            ? freeTime(player, end)
+            : initial
+              ? 0
+              : Math.min(clock.get(), end)
           : normalizeTimelineTime(
               player.currentTime,
               d,
@@ -166,6 +222,8 @@ export function usePlayerTimeline(
       // Paused in a view lengthened past the scene's end, the clock keeps its time (the player holds its last frame).
       const past = player.paused && d.duration > 0 && clock.get() > d.duration;
       if (d.duration !== 0 && !past) clock.set(shown);
+      else if (d.duration === 0 && freeRunsRef.current)
+        clock.set(freeTime(player, displayEndRef.current));
       setDuration(d.duration);
       setPaused(player.paused);
     };
@@ -219,6 +277,12 @@ export function usePlayerTimeline(
     [growable, ownEnd, fallbackEnd],
   );
 
+  // A pick that shortens the view pulls the playhead back inside it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-clamp per pick only
+  useEffect(() => {
+    if (clock.get() > displayEndRef.current) seek(clock.get());
+  }, [pick]);
+
   const togglePlay = () => {
     if (!player) return;
     if (player.paused) player.resume();
@@ -250,9 +314,11 @@ export function usePlayerTimeline(
     clock,
     paused,
     /** The scene has no length of its own; `displayEnd` is the fallback. */
-    still: ownEnd <= 0,
+    still: ownEnd <= 0 && !freeRuns,
     tracks,
     machineStates,
+    /** The picked state's timed exits (ms after entry). */
+    exits,
     displayEnd,
     /** The scene's own length (the working length when still), without the view's lengthening. */
     sceneEnd: ownEnd || fallbackEnd,

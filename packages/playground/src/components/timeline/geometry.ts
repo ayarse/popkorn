@@ -1,3 +1,4 @@
+import type { MachineRule } from "@popkorn/parser";
 import type {
   TimelineAnimation,
   TimelineAnimationProperty,
@@ -190,6 +191,94 @@ export function animAnchor(
   return m ? { active: true, entry: m.entryTime } : { active: false, entry: 0 };
 }
 
+/** A machine state picked in Edit mode; the player holds it entered at time 0. */
+export interface TimelinePick {
+  machine: MachineRule;
+  state: string;
+}
+
+/** Does a `:state()` belong to `machine`? An unqualified name does when the machine declares it. */
+export function inMachine(
+  st: { machine: string | null; state: string },
+  machine: MachineRule,
+): boolean {
+  return st.machine === null
+    ? machine.states.some((s) => s.name === st.state)
+    : st.machine === machine.name;
+}
+
+/** Tracks without the animations of the picked machine's other states; every track stays, in order. */
+export function pickTracks<T extends TimelineTrack>(
+  tracks: T[],
+  pick: TimelinePick | null,
+): T[] {
+  if (!pick) return tracks;
+  return tracks.map((t) => ({
+    ...t,
+    animations: t.animations.filter(
+      (a) =>
+        !a.state ||
+        !inMachine(a.state, pick.machine) ||
+        a.state.state === pick.state,
+    ),
+  }));
+}
+
+/** Machine states with the picked one current, entered at 0 (the player's preview). */
+export function pickMachineStates(
+  states: MachineState[],
+  pick: TimelinePick | null,
+): MachineState[] {
+  if (!pick) return states;
+  return states.map((s) =>
+    s.machine === pick.machine.name
+      ? { machine: s.machine, state: pick.state, entryTime: 0 }
+      : s,
+  );
+}
+
+/** A picked state's exit with a knowable time (ms after entry). */
+export interface StateExit {
+  at: number;
+  to: string;
+}
+
+/** Exits of `state` that fire at a known time: `on complete` (its finite animations' end) and `state-time` thresholds; event-driven ones are skipped. */
+export function stateExits(
+  machine: MachineRule,
+  state: string,
+  tracks: TimelineTrack[],
+): StateExit[] {
+  const own = (name: string) =>
+    machine.states.find((s) => s.name === name)?.transitions ?? [];
+  // Matches the player's completeAt: no animations or any infinite one never completes.
+  let complete = 0;
+  let any = false;
+  for (const t of tracks)
+    for (const a of t.animations) {
+      const st = a.state;
+      if (!st || st.state !== state) continue;
+      if (st.machine !== null && st.machine !== machine.name) continue;
+      any = true;
+      complete = Math.max(complete, a.delay + a.duration * a.iterationCount);
+    }
+  if (!any) complete = Infinity;
+  const out: StateExit[] = [];
+  for (const tr of [...own("*"), ...own(state)]) {
+    let at =
+      tr.trigger === null ? 0 : tr.trigger.kind === "complete" ? complete : NaN;
+    for (const g of tr.guards)
+      at =
+        g.left.kind === "state-time" &&
+        (g.op === ">" || g.op === ">=") &&
+        typeof g.right === "number"
+          ? Math.max(at, g.right)
+          : NaN;
+    if (Number.isFinite(at)) out.push({ at, to: tr.to });
+  }
+  return out;
+}
+
 /** Timeline span (ms) of an animation, capping ∞ iterations at the display end. */
 export function animSpan(
   a: Pick<TimelineAnimation, "delay" | "duration" | "iterationCount">,
@@ -283,6 +372,8 @@ export interface LayerNode {
   stateStyles: readonly { animations: readonly unknown[] }[];
   /** Root only: the authored `:root { duration }` (ms), null when inferred. */
   sceneDuration?: number | null;
+  /** Root only: the scene's `@machine` rules. */
+  machines?: readonly MachineRule[];
 }
 
 /** A timeline row; `key` is the scene node's child-index path when known. */

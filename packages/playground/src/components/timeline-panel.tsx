@@ -20,6 +20,7 @@ import {
   layerRows,
   type SnapKey,
   type TimelineCtx,
+  type TimelinePick,
 } from "@/components/timeline/geometry";
 import { LayerBlock } from "@/components/timeline/layer-block";
 import { PlayheadLine } from "@/components/timeline/playhead";
@@ -28,7 +29,7 @@ import { TransportBar } from "@/components/timeline/transport-bar";
 import { useEdgeScroll } from "@/components/timeline/use-edge-scroll";
 import { usePlayerTimeline } from "@/components/timeline/use-player-timeline";
 import { useTimelineZoom } from "@/components/timeline/use-timeline-zoom";
-import { describeRule } from "@/lib/source-edits";
+import { describeRule, type EditView } from "@/lib/source-edits";
 import {
   addKeyframe,
   deleteKeyframe,
@@ -60,6 +61,7 @@ export interface TimelineControl {
 const HEIGHT_KEY = "popkorn.timeline.height";
 const DEFAULT_HEIGHT = 280;
 const MIN_HEIGHT = 80;
+const DEFAULT_VIEW: EditView = { kind: "default" };
 
 /** The saved rows-area height (px), or the default. */
 function readHeight(): number {
@@ -76,8 +78,9 @@ function readHeight(): number {
  * editor|player|copilot row. A slim always-visible bar over an expandable body:
  * a shared horizontal time scale (`ppm`) drives a numbered ruler, a draggable
  * playhead, per-layer/animation/property rows, keyframe diamonds, and a
- * read-only machine strip. Pills drag to retime and diamonds drag to re-key —
- * both splice the SOURCE via lib/timeline-edits, validated before commit.
+ * machine strip (state chips, pickable in edit mode). Pills drag to retime
+ * and diamonds drag to re-key — both splice the SOURCE via lib/timeline-edits,
+ * validated before commit.
  */
 export function TimelinePanel({
   player,
@@ -96,6 +99,8 @@ export function TimelinePanel({
   autoKey = false,
   onAutoKeyChange,
   controlRef,
+  view = DEFAULT_VIEW,
+  onView,
 }: {
   player: PopkornPlayer | null;
   /** The built scene; in edit mode its unanimated nodes get rows too. */
@@ -117,6 +122,9 @@ export function TimelinePanel({
   autoKey?: boolean;
   onAutoKeyChange?: (on: boolean) => void;
   controlRef?: RefObject<TimelineControl | null>;
+  /** Edit mode's picked state; a machine state lays the timeline out from its entry. */
+  view?: EditView;
+  onView?: (view: EditView) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [height, setHeight] = useState(readHeight);
@@ -135,11 +143,31 @@ export function TimelinePanel({
   const [selectedKf, setSelectedKf] = useState<KfRef | null>(null);
   // Without `:root { duration }` the length is inferred; Edit mode may lengthen the view past it.
   const authored = sceneRoot?.sceneDuration != null;
-  // A still scene gets a working length in edit mode so the playhead can hold a time to key at.
+  const machines = sceneRoot?.machines;
+  const pick = useMemo<TimelinePick | null>(() => {
+    if (!editing || view.kind !== "machine") return null;
+    const machine = machines?.find((m) => m.name === view.machine);
+    return machine ? { machine, state: view.state } : null;
+  }, [editing, view, machines]);
+  // A scene driven by formulas on time has no animations but still runs.
+  const freeRuns = /\binput\(\s*time\s*\)/.test(source);
+  // A still or free-running scene gets a working length so the playhead can hold a time.
   const tl = usePlayerTimeline(
     player,
-    editing ? WORKING_LENGTH_MS : 0,
+    editing || freeRuns ? WORKING_LENGTH_MS : 0,
     editing && !authored,
+    pick,
+    freeRuns,
+  );
+  const formulaOnly = freeRuns && tl.tracks.every((t) => !t.animations.length);
+  const pickState = useCallback(
+    (machine: string, state: string) =>
+      onView?.(
+        pick?.machine.name === machine && pick.state === state
+          ? DEFAULT_VIEW
+          : { kind: "machine", machine, state },
+      ),
+    [onView, pick],
   );
   const {
     zoom,
@@ -357,6 +385,8 @@ export function TimelinePanel({
         ? {
             time: () => clock.get(),
             keyable: (selector) => {
+              if (pick)
+                return "a machine state is picked; key it in the source";
               const info = describeRule(sourceRef.current, selector);
               const count = sceneRoot
                 ? countBySelector(sceneRoot, selector)
@@ -404,6 +434,7 @@ export function TimelinePanel({
       clock,
       reveal,
       tl.sceneEnd,
+      pick,
     ],
   );
 
@@ -485,6 +516,10 @@ export function TimelinePanel({
                 ppm={ppm}
                 clock={tl.clock}
                 machineStates={tl.machineStates}
+                machines={machines}
+                exits={tl.exits}
+                pick={pick}
+                onPick={editing && onView ? pickState : undefined}
                 onLaneDown={onLaneDown}
                 onLaneMove={onLaneMove}
               />
@@ -495,6 +530,14 @@ export function TimelinePanel({
                   style={{ display: "none" }}
                   className="pointer-events-none absolute top-0 bottom-0 left-0 z-10 w-px bg-foreground/50"
                 />
+                {formulaOnly && (
+                  <div
+                    style={{ width: viewportW }}
+                    className="sticky left-0 px-2 py-3 text-xs text-muted-foreground/50"
+                  >
+                    Driven by formulas on time. There are no keyframes to edit.
+                  </div>
+                )}
                 {rows.map((track, i) => (
                   <LayerBlock
                     // biome-ignore lint/suspicious/noArrayIndexKey: scene order stable within a snapshot

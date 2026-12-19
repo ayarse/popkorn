@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { parse } from "@popkorn/parser";
+import type { TimelineAnimation, TimelineTrack } from "@popkorn/player";
 import {
   animSpan,
   edgeScrollStep,
@@ -8,7 +10,10 @@ import {
   layerRows,
   MIN_DURATION,
   normalizeTimelineTime,
+  pickMachineStates,
+  pickTracks,
   snapShift,
+  stateExits,
   trimStart,
 } from "./geometry";
 
@@ -145,5 +150,85 @@ describe("timeline geometry", () => {
       "#b",
     ]);
     expect(layerRows(root, [a, c, b]).at(-1)?.key).toBeUndefined();
+  });
+});
+
+describe("picked machine state", () => {
+  const sheet = parse(`
+    @machine lamp {
+      initial: off;
+      state off { to: warmup on click(#chain); }
+      state warmup { to: on on complete; }
+      state on { to: off on click(#chain); to: off when style(state-time > 10s); }
+      state * { to: off when style(state-time >= 20s) and style(--x = 1); }
+    }
+    @machine pull { initial: still; state still { to: swing on click(#chain); } state swing { to: still on complete; } }
+  `);
+  const [lamp, pull] = sheet.machines;
+  const anim = (
+    name: string,
+    state: TimelineAnimation["state"],
+    duration = 1000,
+    iterationCount = 1,
+    delay = 0,
+  ) => ({ name, state, duration, iterationCount, delay }) as TimelineAnimation;
+  const tracks: TimelineTrack[] = [
+    {
+      nodeName: "#halo",
+      animations: [
+        anim("base", undefined),
+        anim("surge", { machine: "lamp", state: "warmup" }, 1200, 1, 300),
+        anim("breathe", { machine: null, state: "on" }, 3000, Infinity),
+        anim("chain", { machine: null, state: "swing" }, 900),
+      ],
+    },
+  ];
+
+  test("hides only the picked machine's other states, keeping every track", () => {
+    const names = (pick: Parameters<typeof pickTracks>[1]) =>
+      pickTracks(tracks, pick)[0].animations.map((a) => a.name);
+    expect(names({ machine: lamp, state: "on" })).toEqual([
+      "base",
+      "breathe",
+      "chain",
+    ]);
+    expect(names({ machine: pull, state: "still" })).toEqual([
+      "base",
+      "surge",
+      "breathe",
+    ]);
+    expect(pickTracks(tracks, null)).toBe(tracks);
+  });
+
+  test("the picked state is current, entered at 0", () => {
+    const live = [
+      { machine: "lamp", state: "off", entryTime: 500 },
+      { machine: "pull", state: "swing", entryTime: 700 },
+    ];
+    expect(pickMachineStates(live, { machine: lamp, state: "on" })).toEqual([
+      { machine: "lamp", state: "on", entryTime: 0 },
+      live[1],
+    ]);
+  });
+
+  test("timed exits: complete at the longest finite end, state-time thresholds, no events", () => {
+    expect(stateExits(lamp, "warmup", tracks)).toEqual([
+      { at: 1500, to: "on" },
+    ]);
+    expect(stateExits(lamp, "on", tracks)).toEqual([{ at: 10000, to: "off" }]);
+    expect(stateExits(lamp, "off", tracks)).toEqual([]);
+    // An infinite animation never completes.
+    const looping = [
+      {
+        nodeName: "#c",
+        animations: [
+          anim("x", { machine: null, state: "swing" }, 900, Infinity),
+        ],
+      },
+    ];
+    expect(stateExits(pull, "swing", looping)).toEqual([]);
+    expect(stateExits(pull, "swing", tracks)).toEqual([
+      { at: 900, to: "still" },
+    ]);
   });
 });
