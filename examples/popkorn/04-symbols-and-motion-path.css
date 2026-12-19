@@ -1,8 +1,9 @@
 /* Author: AI Generated */
 /* Symbols and motion paths: koi circle a pond on one `--current` route.
    `@define` draws a koi once and each `use:` recolours, resizes and retimes it;
-   the same route paints the current, carries every swimmer on `offset-path`
-   and spaces the lily pads with a static `offset-distance` stamped by `repeat`. */
+   the same route paints the current, carries every swimmer and drifting petal on
+   `offset-path`, and spaces the lily pads with a static `offset-distance` stamped
+   by `repeat`. A second route, `--pond`, lays the rim stones the same way. */
 
 :root {
   width: 800px;
@@ -11,24 +12,26 @@
 
   /* Structural props fold :root vars at build time: one literal, reused everywhere */
   --pond: "M 120 88 C 230 28 420 56 560 50 C 704 44 772 140 762 262 C 752 382 782 474 690 534 C 590 598 420 556 290 568 C 160 580 48 522 40 400 C 32 288 16 148 120 88 Z";
-  --current: "M 400 132 C 540 114 676 142 680 270 C 684 390 600 466 470 458 C 382 452 340 398 268 428 C 190 460 118 416 124 320 C 130 212 250 152 400 132 Z";
+  --current: "M 400 152 C 528 136 660 156 664 274 C 668 388 594 460 474 454 C 392 449 350 410 282 430 C 204 454 140 416 140 322 C 140 226 262 170 400 152 Z";
+  --flight: "M 140 200 C 200 110 330 100 420 150 C 510 200 600 200 650 150 C 700 100 640 60 590 90 C 520 130 560 260 470 300 C 380 340 250 330 190 300 C 130 270 110 240 140 200 Z";
 }
 
-/* ---------- pond ---------- */
+/* ---------- water: one light, top left ---------- */
 
+/* Deepest off-centre to the lower right, shallow toward the rim */
 #water {
   type: path;
   d: var(--pond);
-  fill: linear-gradient(from 120px 60px to 680px 560px, #3a8f84, #17575a 55%, #0e3b40);
+  fill: radial-gradient(circle 440px at 520px 360px, #072a38 0%, #0c4450 38%, #19696a 70%, #2e8a7e 88%, #46a592 100%);
 }
 
-/* Pebbles spread by co-prime strides of sibling-index(), clipped to the pond outline */
 #floor {
   clip-path: path(var(--pond));
 
+  /* Pebbles spread by co-prime strides of sibling-index() */
   > #pebble {
     type: ellipse;
-    repeat: 46;
+    repeat: 40;
     cx: calc(50px + mod(sibling-index() * 263px, 700px));
     cy: calc(60px + mod(sibling-index() * 151px, 500px));
     rx: calc(4px + mod(sibling-index() * 5px, 8px));
@@ -38,27 +41,27 @@
   }
 }
 
-/* The route itself: a faint channel plus streaks that drift with the flow */
+/* The route itself: a faint channel plus streaks drifting at the petals' pace */
 @keyframes flow {
   from { stroke-dashoffset: 0px; }
-  to   { stroke-dashoffset: -96px; }
+  to   { stroke-dashoffset: -288px; }
 }
 
 #channel {
   type: path;
   d: var(--current);
-  stroke: rgba(190, 235, 220, 0.06);
-  stroke-width: 118px;
+  stroke: rgba(170, 235, 215, 0.05);
+  stroke-width: 120px;
   stroke-linejoin: round;
 }
 
 #streaks {
   type: path;
   d: var(--current);
-  stroke: rgba(214, 245, 232, 0.28);
-  stroke-width: 1.5px;
+  stroke: rgba(214, 245, 232, 0.24);
+  stroke-width: 1.4px;
   stroke-linecap: round;
-  stroke-dasharray: 10px 38px;
+  stroke-dasharray: 12px 36px;
   animation: flow 4s linear infinite;
 }
 
@@ -73,70 +76,130 @@
   100% { offset-distance: 100%; }
 }
 
-/* Body morphs between two bends; same command list in both poses */
+/* The rear swings one way while the head yaws the other; same command list in both poses */
 @keyframes flex {
-  0%   { d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -11 -33 -9 L -33 -3 C -22 5 -6 13 10 13 C 22 13 32 8 32 0 Z"; }
-  50%  { d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -5 -33 3 L -33 9 C -22 11 -6 13 10 13 C 22 13 32 8 32 0 Z"; }
-  100% { d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -11 -33 -9 L -33 -3 C -22 5 -6 13 10 13 C 22 13 32 8 32 0 Z"; }
+  0%   { d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z"; }
+  50%  { d: "M 32 -1.5 C 32 -9.5 22 -13.5 10 -13 C -6 -13 -22 -4.5 -34 4 L -34 10 C -22 11.5 -6 13 10 13 C 22 12.5 32 6.5 32 -1.5 Z"; }
+  100% { d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z"; }
 }
 
-/* The tail rides the body's end and swings past it */
+@keyframes spine {
+  0%   { d: "M 24 1 C 8 0 -12 -2.5 -31 -7"; }
+  50%  { d: "M 24 -1 C 8 0 -12 2.5 -31 7"; }
+  100% { d: "M 24 1 C 8 0 -12 -2.5 -31 -7"; }
+}
+
+/* The tail root rides the body's rear point on the body's exact clock, never delayed */
+@keyframes tail-ride {
+  0%   { transform: translate(-30px, -6px); }
+  50%  { transform: translate(-30px, 6px); }
+  100% { transform: translate(-30px, -6px); }
+}
+
+/* Only the swing lags: it turns about the root, so the join holds at every angle */
 @keyframes wag {
-  0%   { transform: translate(-33px, -6px) rotate(24deg); }
-  50%  { transform: translate(-33px, 6px) rotate(-24deg); }
-  100% { transform: translate(-33px, -6px) rotate(24deg); }
+  0%   { transform: rotate(26deg); }
+  50%  { transform: rotate(-26deg); }
+  100% { transform: rotate(26deg); }
 }
 
 @keyframes paddle {
   0%   { transform: rotate(0deg); }
-  50%  { transform: rotate(-28deg); }
+  50%  { transform: rotate(-30deg); }
   100% { transform: rotate(0deg); }
 }
 
 /* Drawn nose-first along +x around its own origin; the root is the body so `fill` overrides per use */
 @define koi {
   type: path;
-  d: "M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -11 -33 -9 L -33 -3 C -22 5 -6 13 10 13 C 22 13 32 8 32 0 Z";
-  fill: #f4efe6;
+  d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z";
+  fill: #f2ece2;
   animation: flex 1.2s ease-in-out infinite;
 
   > #tail {
-    animation: wag 1.2s ease-in-out infinite;
-    animation-delay: -1.05s;
+    animation: tail-ride 1.2s ease-in-out infinite;
 
     > #fan {
       type: path;
-      d: "M 1 -3 C -8 -6 -16 -16 -27 -15 C -22 -7 -20 -3 -22 0 C -20 3 -22 7 -27 15 C -16 16 -8 6 1 3 Z";
-      fill: rgba(255, 246, 232, 0.62);
+      animation: wag 1.2s ease-in-out infinite;
+      animation-delay: -1.02s;
+      d: "M 6 -2.5 C -6 -6 -17 -17 -32 -17 C -26 -8 -24 -3 -26 0 C -24 3 -26 8 -32 17 C -17 17 -6 6 6 2.5 Z";
+      fill: linear-gradient(from 0px 0px to -30px 0px, rgba(255, 238, 222, 0.8), rgba(255, 238, 222, 0.22));
+
+      > #fan-rays {
+        type: path;
+        d: "M 0 -2 L -28 -14 M 0 -1 L -24 -7 M 0 0 L -25 0 M 0 1 L -24 7 M 0 2 L -28 14";
+        stroke: rgba(255, 255, 255, 0.4);
+        stroke-width: 0.6px;
+      }
     }
   }
 
   > #fin-l {
-    transform: translate(12px, -10px);
+    transform: translate(14px, -10px);
 
     > #fin-l-shape {
       type: path;
-      d: "M 0 0 C -3 -7 -11 -14 -17 -12 C -15 -6 -8 -1 0 0 Z";
-      fill: rgba(255, 246, 232, 0.6);
+      d: "M 0 0 C -2 -6 -9 -11 -15 -9 C -13 -4 -7 -1 0 0 Z";
+      fill: linear-gradient(from 0px 0px to -15px -9px, rgba(255, 240, 226, 0.85), rgba(255, 240, 226, 0.28));
       animation: paddle 1.2s ease-in-out infinite;
+
+      > #fin-l-rays { type: path; d: "M 0 0 L -13 -8 M 0 0 L -14 -5 M 0 0 L -10 -2"; stroke: rgba(255, 255, 255, 0.4); stroke-width: 0.5px; }
     }
   }
 
   /* Mirrored by scale(1, -1), so the same paddle folds it back too */
   > #fin-r {
-    transform: translate(12px, 10px) scale(1, -1);
+    transform: translate(14px, 10px) scale(1, -1);
 
     > #fin-r-shape {
       type: path;
-      d: "M 0 0 C -3 -7 -11 -14 -17 -12 C -15 -6 -8 -1 0 0 Z";
-      fill: rgba(255, 246, 232, 0.6);
+      d: "M 0 0 C -2 -6 -9 -11 -15 -9 C -13 -4 -7 -1 0 0 Z";
+      fill: linear-gradient(from 0px 0px to -15px -9px, rgba(255, 240, 226, 0.85), rgba(255, 240, 226, 0.28));
       animation: paddle 1.2s ease-in-out infinite;
       animation-delay: -0.6s;
+
+      > #fin-r-rays { type: path; d: "M 0 0 L -13 -8 M 0 0 L -14 -5 M 0 0 L -10 -2"; stroke: rgba(255, 255, 255, 0.4); stroke-width: 0.5px; }
     }
   }
 
-  > #eye-l { type: circle; cx: 24px; cy: -6px; r: 1.6px; fill: #142024; }
-  > #eye-r { type: circle; cx: 24px; cy: 6px; r: 1.6px; fill: #142024; }
+  /* Round-body shading over the per-use colour and patches: dark flanks, lit back */
+  > #shade {
+    type: path;
+    z-index: 2;
+    d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z";
+    fill: linear-gradient(from 0px -13px to 0px 13px, rgba(6, 22, 28, 0.34), rgba(6, 22, 28, 0) 34%, rgba(255, 255, 255, 0.1) 50%, rgba(6, 22, 28, 0) 66%, rgba(6, 22, 28, 0.34));
+    animation: flex 1.2s ease-in-out infinite;
+  }
+
+  > #dorsal {
+    type: path;
+    z-index: 3;
+    d: "M 24 1 C 8 0 -12 -2.5 -31 -7";
+    stroke: rgba(30, 14, 6, 0.1);
+    stroke-width: 3px;
+    stroke-linecap: round;
+    animation: spine 1.2s ease-in-out infinite;
+  }
+
+  > #sheen { type: ellipse; z-index: 4; cx: 15px; cy: -2px; rx: 9px; ry: 2px; fill: rgba(255, 255, 255, 0.32); }
+  > #eye-l { type: circle; z-index: 5; cx: 25px; cy: -6px; r: 1.5px; fill: #10191c; }
+  > #eye-r { type: circle; z-index: 5; cx: 25px; cy: 6px; r: 1.5px; fill: #10191c; }
+}
+
+/* Silhouette for the floor shadow: body and tail on the same beats */
+@define koi-shade {
+  type: path;
+  d: "M 32 1.5 C 32 -6.5 22 -12.5 10 -13 C -6 -13 -22 -11.5 -34 -10 L -34 -4 C -22 4.5 -6 13 10 13 C 22 13.5 32 9.5 32 1.5 Z";
+  fill: #021a20;
+  transform: scale(0.9);
+  animation: flex 1.2s ease-in-out infinite;
+
+  > #tail {
+    animation: tail-ride 1.2s ease-in-out infinite;
+
+    > #fan { type: path; animation: wag 1.2s ease-in-out infinite; animation-delay: -1.02s; d: "M 6 -2.5 C -6 -6 -17 -17 -32 -17 C -26 -8 -24 -3 -26 0 C -24 3 -26 8 -32 17 C -17 17 -6 6 6 2.5 Z"; fill: #021a20; }
+  }
 }
 
 /* The route lives here; per use: lap time, phase, and lane (local +y is the inside of the loop) */
@@ -146,33 +209,62 @@
   animation: swim 24s linear infinite;
 }
 
-/* One drop-shadow on the whole school keeps the light fixed while the koi turn */
-#school {
-  filter: drop-shadow(5px 8px 3px rgba(4, 28, 32, 0.45));
+/* Shadows: the same swimmers shifted away from the light; each matches its koi's timing below */
+#shadows {
+  transform: translate(11px, 15px);
+  opacity: 0.38;
+  filter: blur(2.5px);
 
-  /* Outer lane: two big slow kohaku and ogon, half a lap apart */
+  > #shadow-1 { use: swimmer; transform: translate(0px, -48px) scale(1.4); > #shade-1 { use: koi-shade; time-scale: 0.8; } }
+  > #shadow-2 { use: swimmer; transform: translate(0px, -48px) scale(1.05); animation-delay: -12s; > #shade-2 { use: koi-shade; } }
+  > #shadow-3 { use: swimmer; transform: translate(0px, 0px) scale(0.95); animation-duration: 12s; animation-delay: -4s; > #shade-3 { use: koi-shade; time-scale: 1.5; } }
+  > #shadow-4 { use: swimmer; transform: translate(0px, 0px) scale(0.8); animation-duration: 12s; animation-delay: -10s; > #shade-4 { use: koi-shade; time-scale: 1.5; } }
+  > #shadow-5 { use: swimmer; transform: translate(0px, 40px) scale(0.6); animation-duration: 6s; animation-delay: -1s; > #shade-5 { use: koi-shade; time-scale: 2.5; } }
+}
+
+#school {
+  /* Outer lane, the slowest: the elder kohaku and an ogon half a lap behind */
   > #koi-1 {
     use: swimmer;
-    transform: translate(0px, -38px) scale(1.2);
+    transform: translate(0px, -48px) scale(1.4);
 
-    > #kohaku {
+    > #elder {
       use: koi;
-      fill: #f4efe6;
+      fill: #f3ede3;
+      time-scale: 0.8;
 
-      > #hi-head { type: path; d: "M 30 -2 C 28 -9 21 -11 15 -10 C 17 -4 17 4 15 10 C 22 11 29 7 30 2 Z"; fill: #e0533a; }
-      > #hi-back { type: path; d: "M 6 -12 C -4 -12 -12 -9 -16 -6 C -10 -1 -2 3 4 -1 C 8 -5 9 -9 6 -12 Z"; fill: #e0533a; }
+      /* Patches are clipped to the straight body and softened, so they read as skin */
+      > #elder-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #elder-soft {
+          filter: blur(0.6px);
+
+          > #hi-head { type: path; d: "M 27 -3 C 26 -9 20 -12 14 -11 C 12 -4 12 4 14 11 C 20 12 26 8 27 3 Z"; fill: #dc3f2a; }
+          > #hi-back { type: path; d: "M 8 -16 C -2 -14 -9 -10 -15 -15 L -15 6 C -9 3 -2 9 4 16 C 7 6 10 -6 8 -16 Z"; fill: #dc3f2a; }
+        }
+      }
     }
   }
 
   > #koi-2 {
     use: swimmer;
-    transform: translate(0px, -38px) scale(1.1);
+    transform: translate(0px, -48px) scale(1.05);
     animation-delay: -12s;
 
-    > #ogon { use: koi; fill: #f1b13f; }
+    > #ogon {
+      use: koi;
+      fill: #e9a232;
+
+      > #ogon-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #ogon-glow { type: ellipse; cx: 8px; cy: 0px; rx: 22px; ry: 6px; fill: #f9d47a; filter: blur(2px); }
+      }
+    }
   }
 
-  /* Middle lane: twice as fast; time-scale quickens its whole stroke */
+  /* Middle lane: twice as fast; time-scale quickens the whole stroke */
   > #koi-3 {
     use: swimmer;
     transform: translate(0px, 0px) scale(0.95);
@@ -181,221 +273,545 @@
 
     > #showa {
       use: koi;
-      fill: #232b2e;
+      fill: #1d2427;
       time-scale: 1.5;
 
-      > #beni { type: path; d: "M 31 -1 C 29 -8 20 -12 12 -11 C 6 -6 8 6 14 11 C 22 11 30 6 31 -1 Z"; fill: #ea6a3c; }
-      > #shiro { type: path; d: "M 2 12 C -6 10 -12 6 -14 2 C -8 3 -2 6 2 12 Z"; fill: #f4efe6; }
+      > #showa-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #showa-soft {
+          filter: blur(0.6px);
+
+          > #beni { type: path; d: "M 34 -2 C 31 -10 20 -15 10 -13 C 6 -4 8 6 13 14 C 23 14 32 8 34 -2 Z"; fill: #e5532c; }
+          > #shiro { type: path; d: "M 4 15 C -4 10 -10 6 -16 6 C -10 2 -2 5 6 10 Z"; fill: #f2ece2; }
+        }
+      }
     }
   }
 
-  /* Inner lane: two small quick koi on the shortest track */
   > #koi-4 {
     use: swimmer;
-    transform: translate(0px, 34px) scale(0.75);
-    animation-duration: 8s;
+    transform: translate(0px, 0px) scale(0.8);
+    animation-duration: 12s;
+    animation-delay: -10s;
+
+    > #utsuri {
+      use: koi;
+      fill: #f2ece2;
+      time-scale: 1.5;
+
+      > #utsuri-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
+
+        > #utsuri-soft {
+          filter: blur(0.6px);
+
+          > #sumi-1 { type: path; d: "M 18 -15 C 8 -12 2 -6 -2 2 C 6 0 12 -6 20 -8 Z"; fill: #1d2427; }
+          > #sumi-2 { type: path; d: "M -4 15 C -10 8 -18 4 -26 6 L -26 14 Z"; fill: #1d2427; }
+          > #sumi-3 { type: path; d: "M 30 4 C 26 8 22 10 18 14 L 30 14 Z"; fill: #1d2427; }
+        }
+      }
+    }
+  }
+
+  /* Inner lane: the small quick one, four laps per loop */
+  > #koi-5 {
+    use: swimmer;
+    transform: translate(0px, 40px) scale(0.6);
+    animation-duration: 6s;
     animation-delay: -1s;
 
     > #benigoi {
       use: koi;
-      fill: #ea6a3c;
-      time-scale: 2;
+      fill: #ec5d2c;
+      time-scale: 2.5;
 
-      > #tancho { type: circle; cx: 21px; cy: 0px; r: 5px; fill: #f4efe6; }
-    }
-  }
+      > #benigoi-marks {
+        clip-path: path("M 32 0 C 32 -8 22 -13 10 -13 C -6 -13 -22 -8 -34 -3 L -34 3 C -22 8 -6 13 10 13 C 22 13 32 8 32 0 Z");
 
-  > #koi-5 {
-    use: swimmer;
-    transform: translate(0px, 34px) scale(0.7);
-    animation-duration: 8s;
-    animation-delay: -5s;
-
-    > #shiro-utsuri {
-      use: koi;
-      fill: #f4efe6;
-      time-scale: 2;
-
-      > #sumi-1 { type: path; d: "M 14 -12 C 6 -12 0 -8 -2 -3 C 4 -4 10 -7 14 -12 Z"; fill: #232b2e; }
-      > #sumi-2 { type: path; d: "M -6 12 C -14 10 -20 6 -22 2 C -16 3 -10 6 -6 12 Z"; fill: #232b2e; }
+        > #benigoi-nose { type: ellipse; cx: 31px; cy: 0px; rx: 6px; ry: 9px; fill: #f6dccb; filter: blur(1px); }
+      }
     }
   }
 }
 
-/* The rim's shade on the water, from a light at top left */
-#rim-shade {
+/* ---------- light on the water ---------- */
+
+/* Caustic pools: soft radial blobs that slowly change shape, over the water and the koi */
+@keyframes pool-1 {
+  0%   { d: "M 180 230 C 180 170 250 150 290 170 C 340 190 350 250 320 290 C 290 330 220 320 200 290 C 185 270 180 250 180 230 Z"; }
+  50%  { d: "M 194 214 C 206 160 276 158 314 186 C 352 214 340 272 300 300 C 258 326 198 308 192 278 C 188 258 188 236 194 214 Z"; }
+  100% { d: "M 180 230 C 180 170 250 150 290 170 C 340 190 350 250 320 290 C 290 330 220 320 200 290 C 185 270 180 250 180 230 Z"; }
+}
+
+@keyframes pool-2 {
+  0%   { d: "M 480 380 C 485 330 550 310 600 330 C 650 350 660 410 620 440 C 580 470 520 460 500 435 C 485 415 478 400 480 380 Z"; }
+  50%  { d: "M 494 368 C 510 322 580 320 618 348 C 656 376 644 426 602 450 C 560 472 502 452 492 420 C 486 404 488 384 494 368 Z"; }
+  100% { d: "M 480 380 C 485 330 550 310 600 330 C 650 350 660 410 620 440 C 580 470 520 460 500 435 C 485 415 478 400 480 380 Z"; }
+}
+
+@keyframes pool-3 {
+  0%   { d: "M 470 120 C 490 90 560 86 600 104 C 640 122 640 160 610 176 C 576 194 520 186 494 168 C 474 154 462 136 470 120 Z"; }
+  50%  { d: "M 480 112 C 504 86 574 92 612 114 C 646 134 632 170 598 182 C 562 194 510 180 488 160 C 472 146 470 126 480 112 Z"; }
+  100% { d: "M 470 120 C 490 90 560 86 600 104 C 640 122 640 160 610 176 C 576 194 520 186 494 168 C 474 154 462 136 470 120 Z"; }
+}
+
+#caustics {
+  > #pool-a {
+    type: path;
+    d: "M 180 230 C 180 170 250 150 290 170 C 340 190 350 250 320 290 C 290 330 220 320 200 290 C 185 270 180 250 180 230 Z";
+    fill: radial-gradient(rgba(190, 255, 232, 0.16), rgba(190, 255, 232, 0) 70%);
+    animation: pool-1 12s ease-in-out infinite;
+  }
+
+  > #pool-b {
+    type: path;
+    d: "M 480 380 C 485 330 550 310 600 330 C 650 350 660 410 620 440 C 580 470 520 460 500 435 C 485 415 478 400 480 380 Z";
+    fill: radial-gradient(rgba(170, 240, 225, 0.1), rgba(170, 240, 225, 0) 70%);
+    animation: pool-2 8s ease-in-out infinite;
+    animation-delay: -3s;
+  }
+
+  > #pool-c {
+    type: path;
+    d: "M 470 120 C 490 90 560 86 600 104 C 640 122 640 160 610 176 C 576 194 520 186 494 168 C 474 154 462 136 470 120 Z";
+    fill: radial-gradient(rgba(200, 255, 236, 0.14), rgba(200, 255, 236, 0) 70%);
+    animation: pool-3 24s ease-in-out infinite;
+  }
+}
+
+/* The basin: the lit rim shades the water under it, the far bank catches light */
+#basin {
   clip-path: path(var(--pond));
 
-  > #shade {
-    type: path;
-    d: var(--pond);
-    transform: translate(9px, 12px);
-    stroke: rgba(6, 30, 34, 0.42);
-    stroke-width: 30px;
-    filter: blur(5px);
-  }
+  /* Eight faint nested strokes stack into a soft falloff without a blur */
+  > #under-rim-1 { type: path; d: var(--pond); transform: translate(6px, 8px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 8px; }
+  > #under-rim-2 { type: path; d: var(--pond); transform: translate(7.5px, 10px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 16px; }
+  > #under-rim-3 { type: path; d: var(--pond); transform: translate(9px, 12px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 24px; }
+  > #under-rim-4 { type: path; d: var(--pond); transform: translate(10.5px, 14px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 32px; }
+  > #under-rim-5 { type: path; d: var(--pond); transform: translate(12px, 16px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 40px; }
+  > #under-rim-6 { type: path; d: var(--pond); transform: translate(13.5px, 18px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 48px; }
+  > #under-rim-7 { type: path; d: var(--pond); transform: translate(15px, 20px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 56px; }
+  > #under-rim-8 { type: path; d: var(--pond); transform: translate(16.5px, 22px); stroke: rgba(3, 24, 30, 0.035); stroke-width: 64px; }
+  > #far-bank-1 { type: path; d: var(--pond); transform: translate(-10px, -13px); stroke: rgba(150, 230, 205, 0.1); stroke-width: 20px; }
+  > #far-bank-2 { type: path; d: var(--pond); transform: translate(-7px, -9px); stroke: rgba(205, 255, 235, 0.16); stroke-width: 5px; }
 }
 
 /* ---------- surface ---------- */
 
 @keyframes ripple {
-  0%   { transform: scale(0.1); opacity: 0;   animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
-  10%  { transform: scale(0.4); opacity: 0.6; animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
-  60%  { transform: scale(1);   opacity: 0;   }
-  100% { transform: scale(1);   opacity: 0;   }
+  0%   { scale: 0.1; opacity: 0;    animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  8%   { scale: 0.35; opacity: 0.55; animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
+  55%  { scale: 1;   opacity: 0;    }
+  100% { scale: 1;   opacity: 0;    }
 }
 
+/* Rings come in pairs: round(down, …) gives two copies the same spot, the delay staggers them */
 #ripples {
   > #ring {
     type: circle;
-    repeat: 3;
-    cx: calc(250px + sibling-index() * 70px);
-    cy: calc(220px + mod(sibling-index(), 2) * 90px);
-    r: 28px;
+    repeat: 6;
+    cx: calc(210px + mod(round(down, (sibling-index() - 1) / 2) * 197px, 400px));
+    cy: calc(250px + mod(round(down, (sibling-index() - 1) / 2) * 113px, 220px));
+    r: 34px;
     transform-origin: center;
-    stroke: rgba(226, 248, 238, 0.5);
+    stroke: rgba(226, 248, 238, 0.55);
     stroke-width: 1.2px;
-    animation: ripple 6s linear infinite;
-    animation-delay: calc(sibling-index() * -2.3s);
+    animation: ripple 8s linear infinite;
+    animation-delay: calc(round(down, (sibling-index() - 1) / 2) * -2.7s + mod(sibling-index() - 1, 2) * 0.45s - 1s);
   }
 }
 
+/* Petals riding the current: the same route as the koi, slower and spinning */
+@keyframes drift {
+  from { offset-distance: 0%; }
+  to   { offset-distance: 100%; }
+}
+
+@keyframes spin {
+  from { rotate: 0deg; }
+  to   { rotate: 360deg; }
+}
+
+@define petal {
+  type: path;
+  d: "M -7 0 C -4 -4 4 -4 7 0 C 4 4 -4 4 -7 0 Z";
+  fill: linear-gradient(from -7px 0px to 7px 0px, #e9839a, #ffe1e8);
+  offset-path: path(var(--current));
+  offset-rotate: auto;
+  animation: drift 24s linear infinite, spin 12s linear infinite;
+}
+
+#drifters {
+  filter: drop-shadow(6px 8px 2px rgba(3, 24, 30, 0.35));
+
+  > #drift-1 { use: petal; translate: 0px -78px; scale: 1.6; animation-delay: -3s, -1s; }
+  > #drift-2 { use: petal; translate: 0px 64px; scale: 1.3; animation-delay: -11s, -7s; }
+  > #drift-3 { use: petal; translate: 0px 18px; scale: 1.15; animation-delay: -19s, -4s; }
+}
+
+/* ---------- lily pads and the lotus ---------- */
+
 @keyframes bob {
   0%   { transform: rotate(-3deg) scale(0); }
-  50%  { transform: rotate(3deg) scale(0.04); }
+  50%  { transform: rotate(3deg) scale(0.035); }
   100% { transform: rotate(-3deg) scale(0); }
 }
 
-/* Lily pad: a notched disc around its own centre */
+/* A notched disc around its own centre; bob adds onto each pad's own angle and size */
 @define pad {
   type: path;
   d: "M 0 0 L 20.5 -8 A 22 22 0 1 0 20.5 8 Z";
-  fill: #86b062;
+  fill: radial-gradient(circle 24px at 0px 0px, #a6cf78, #79a955 70%, #5f8f44);
+  stroke: #3f6a33;
+  stroke-width: 1.4px;
+  stroke-linejoin: round;
   animation: bob 6s ease-in-out infinite;
   animation-composition: add;
 
   > #veins {
     type: path;
-    d: "M 0 0 L -19 -10 M 0 0 L -21 3 M 0 0 L -10 18 M 0 0 L -5 -20 M 0 0 L 11 -17 M 0 0 L 12 17";
-    stroke: rgba(54, 94, 46, 0.55);
-    stroke-width: 1.2px;
+    d: "M 0 0 C -6 -4 -12 -8 -18 -11 M 0 0 C -8 0 -14 2 -21 3 M 0 0 C -4 6 -7 12 -10 18 M 0 0 C -2 -7 -3 -13 -5 -20 M 0 0 C 4 -6 8 -12 11 -17 M 0 0 C 4 6 8 12 12 17";
+    stroke: rgba(48, 88, 40, 0.45);
+    stroke-width: 1px;
     stroke-linecap: round;
   }
+
+  > #gloss { type: ellipse; cx: -7px; cy: -7px; rx: 7px; ry: 4px; rotate: -40deg; fill: rgba(255, 255, 240, 0.14); }
 }
 
 /* Pads float higher than the koi swim, so their shadow lands farther away */
 #pads {
-  filter: drop-shadow(8px 12px 3px rgba(4, 28, 32, 0.4));
+  filter: drop-shadow(9px 13px 3px rgba(3, 24, 30, 0.42));
 
   /* Spaced by a static offset-distance on the shared route; sin() scatters them across the lanes */
-  > #pad {
-    use: pad;
-    repeat: 7;
-    offset-path: path(var(--current));
-    offset-rotate: auto;
-    offset-distance: calc((sibling-index() - 0.6) / sibling-count() * 100%);
-    translate: 0px calc(sin(sibling-index() * 2.4) * 70px);
-    rotate: calc(sibling-index() * 137deg);
-    scale: calc(0.75 + mod(sibling-index(), 3) * 0.18);
-    animation-delay: calc(sibling-index() * -0.9s);
+  > #pads-a {
+    > #pad {
+      use: pad;
+      repeat: 4;
+      offset-path: path(var(--current));
+      offset-rotate: auto;
+      offset-distance: calc((sibling-index() - 0.8) / sibling-count() * 100%);
+      translate: 0px calc(sin(sibling-index() * 2.4) * 72px);
+      rotate: calc(sibling-index() * 137deg);
+      scale: calc(0.8 + mod(sibling-index(), 3) * 0.17);
+      animation-delay: calc(sibling-index() * -1.4s);
+    }
   }
 
-  /* A lotus island inside the loop: the same symbol, bigger and recoloured */
-  > #isle {
-    transform: translate(398px, 300px);
+  /* A second family in a fresh green, interleaved a third of a step along */
+  > #pads-b {
+    > #pad-b {
+      use: pad;
+      repeat: 3;
+      offset-path: path(var(--current));
+      offset-rotate: auto;
+      offset-distance: calc((sibling-index() - 0.32) / 4 * 100%);
+      translate: 0px calc(sin(sibling-index() * 1.7 + 1) * 70px);
+      rotate: calc(sibling-index() * 101deg + 30deg);
+      scale: calc(0.65 + mod(sibling-index(), 2) * 0.2);
+      fill: radial-gradient(circle 24px at 0px 0px, #c3dc86, #92bd62 70%, #719d4a);
+      animation-delay: calc(sibling-index() * -2.1s - 0.5s);
+    }
+  }
 
-    > #isle-1 { use: pad; translate: -30px 10px; rotate: 200deg; scale: 1.7; fill: #6f9d52; }
-    > #isle-2 { use: pad; translate: 34px -14px; rotate: 40deg; scale: 1.35; fill: #86b062; animation-delay: -2s; }
-    > #isle-3 { use: pad; translate: 20px 38px; rotate: 290deg; scale: 0.9; fill: #9cc274; animation-delay: -4s; }
+  /* The lotus island, right of centre: the same pad symbol, larger and recoloured */
+  > #isle {
+    transform: translate(512px, 268px);
+
+    > #isle-1 { use: pad; translate: -26px 12px; rotate: 200deg; scale: 1.75; fill: radial-gradient(circle 24px at 0px 0px, #93c06a, #659650 70%, #4e7f3d); }
+    > #isle-2 { use: pad; translate: 36px -16px; rotate: 40deg; scale: 1.3; animation-delay: -2s; }
+    > #isle-3 { use: pad; translate: 26px 42px; rotate: 290deg; scale: 0.95; fill: radial-gradient(circle 24px at 0px 0px, #c3dc86, #92bd62 70%, #719d4a); animation-delay: -4s; }
+
+    /* A closed bud on its own stalk, nodding */
+    > #bud {
+      transform: translate(52px, -44px) rotate(-30deg);
+
+      > #bud-nod {
+        animation: nod 6s ease-in-out infinite;
+        animation-delay: -1.5s;
+
+        > #bud-left { type: path; d: "M 0 0 C -8 -6 -9 -18 -2 -27 C 0 -16 2 -6 0 0 Z"; fill: linear-gradient(from 0px 0px to 0px -27px, #d9587a, #ffc2d0); }
+        > #bud-right { type: path; d: "M 0 0 C 8 -6 9 -18 2 -27 C 0 -16 -2 -6 0 0 Z"; fill: linear-gradient(from 0px 0px to 0px -27px, #c94a6c, #f7aebf); }
+        > #bud-front { type: path; d: "M 0 0 C -5 -6 -5 -17 0 -26 C 5 -17 5 -6 0 0 Z"; fill: linear-gradient(from 0px 0px to 0px -26px, #e8708f, #ffe0e7); }
+      }
+    }
 
     > #lotus {
-      transform: translate(-26px, 6px);
+      transform: translate(-22px, 8px);
       animation: breathe 6s ease-in-out infinite;
 
-      /* Two petal rings from one repeated rule each, turned by sibling-index() */
-      > #petal-out {
-        type: path;
-        repeat: 8;
-        d: "M 0 0 C -7 -6 -7 -16 0 -23 C 7 -16 7 -6 0 0 Z";
-        rotate: calc(sibling-index() * 45deg);
-        fill: #f2a7b6;
+      > #glow {
+        type: circle;
+        r: 40px;
+        fill: radial-gradient(rgba(255, 214, 160, 0.4), rgba(255, 214, 160, 0) 70%);
       }
 
-      > #petal-in {
-        type: path;
-        repeat: 6;
-        d: "M 0 0 C -5 -5 -5 -12 0 -16 C 5 -12 5 -5 0 0 Z";
-        rotate: calc(sibling-index() * 60deg + 22deg);
-        fill: #fbd3da;
+      /* Three petal rings, each one repeated rule turned by sibling-index() */
+      > #ring-out {
+        > #petal-out {
+          type: path;
+          repeat: 8;
+          d: "M 0 0 C -9 -7 -9 -20 0 -29 C 9 -20 9 -7 0 0 Z";
+          rotate: calc(sibling-index() * 45deg);
+          fill: linear-gradient(from 0px 0px to 0px -29px, #d84c72, #f59db2 55%, #ffe6ec);
+          stroke: rgba(150, 30, 70, 0.25);
+          stroke-width: 0.8px;
+        }
       }
 
-      > #seed { type: circle; cx: 0px; cy: 0px; r: 4.5px; fill: #f3c64f; }
+      > #ring-mid {
+        animation: unfurl 6s ease-in-out infinite;
+        animation-delay: -1s;
+
+        > #petal-mid {
+          type: path;
+          repeat: 8;
+          d: "M 0 0 C -7 -6 -7 -16 0 -22 C 7 -16 7 -6 0 0 Z";
+          rotate: calc(sibling-index() * 45deg + 22.5deg);
+          fill: linear-gradient(from 0px 0px to 0px -22px, #e8708f, #ffc4d2 60%, #fff3f6);
+          stroke: rgba(150, 30, 70, 0.2);
+          stroke-width: 0.7px;
+        }
+      }
+
+      > #ring-in {
+        animation: unfurl 6s ease-in-out infinite;
+        animation-delay: -2s;
+
+        > #petal-in {
+          type: path;
+          repeat: 5;
+          d: "M 0 0 C -5 -4 -5 -10 0 -14 C 5 -10 5 -4 0 0 Z";
+          rotate: calc(sibling-index() * 72deg + 10deg);
+          fill: linear-gradient(from 0px 0px to 0px -14px, #f39ab0, #fff6f8);
+        }
+      }
+
+      > #pod { type: circle; r: 6px; fill: radial-gradient(circle 6px at 0px 0px from -2px -2px, #fff0a0, #f2c23c 60%, #c98a1c); }
+
+      > #stamen {
+        type: circle;
+        repeat: 10;
+        cx: calc(cos(sibling-index() * 0.6283) * 8px);
+        cy: calc(sin(sibling-index() * 0.6283) * 8px);
+        r: 1.3px;
+        fill: #ffd34d;
+      }
     }
   }
 }
 
 @keyframes breathe {
-  0%   { transform: translate(-26px, 6px) scale(1); }
-  50%  { transform: translate(-26px, 6px) scale(1.06); }
-  100% { transform: translate(-26px, 6px) scale(1); }
+  0%   { scale: 1; }
+  50%  { scale: 1.04; }
+  100% { scale: 1; }
 }
 
-/* ---------- rim and reeds ---------- */
+@keyframes unfurl {
+  0%   { rotate: -4deg; }
+  50%  { rotate: 4deg; }
+  100% { rotate: -4deg; }
+}
 
-#rim {
+@keyframes nod {
+  0%   { rotate: -5deg; }
+  50%  { rotate: 6deg; }
+  100% { rotate: -5deg; }
+}
+
+/* ---------- rim ---------- */
+
+#mortar {
   type: path;
   d: var(--pond);
-  stroke: #d8cfb8;
-  stroke-width: 20px;
-  filter: drop-shadow(3px 5px 4px rgba(20, 30, 30, 0.3));
+  stroke: #7b705d;
+  stroke-width: 26px;
+  stroke-linejoin: round;
+  filter: drop-shadow(4px 6px 4px rgba(10, 20, 20, 0.3));
 }
 
-/* Zero-length dashes with round caps lay a row of stones on the rim */
+/* Stones are spaced along --pond by offset-distance; offset-rotate: 0deg keeps every lit edge at top left */
+@define stone {
+  type: path;
+  d: "M -11 -2 C -11 -9 -4 -12 2 -11 C 9 -10 12 -4 11 2 C 10 9 4 12 -2 11 C -8 10 -11 5 -11 -2 Z";
+  fill: linear-gradient(from -8px -10px to 8px 10px, #fbf4e2, #e3d7bb 45%, #b9ab8c);
+  offset-path: path(var(--pond));
+  offset-rotate: 0deg;
+}
+
+/* Contact shadow onto the water and the mortar gives the rim thickness */
 #stones {
-  type: path;
-  d: var(--pond);
-  stroke: #e8e1cd;
-  stroke-width: 15px;
-  stroke-linecap: round;
-  stroke-dasharray: 0px 24px;
+  filter: drop-shadow(2px 3px 1.5px rgba(8, 20, 20, 0.45));
+
+  /* Warm stones; opacity over the dark mortar varies each one's tone */
+  > #stones-warm {
+    > #warm {
+      use: stone;
+      repeat: 36;
+      offset-distance: calc((sibling-index() - 1) / sibling-count() * 100%);
+      scale: calc(1.05 + mod(sibling-index() * 7, 5) * 0.06) calc(0.95 + mod(sibling-index() * 3, 4) * 0.07);
+      opacity: calc(0.82 + mod(sibling-index() * 5, 4) * 0.06);
+    }
+  }
+
+  /* Cool stones in the gaps, a different outline */
+  > #stones-cool {
+    > #cool {
+      use: stone;
+      repeat: 36;
+      d: "M -10 0 C -10 -7 -5 -10 1 -10 C 7 -10 10 -5 10 1 C 10 7 5 10 -1 10 C -7 10 -10 6 -10 0 Z";
+      fill: linear-gradient(from -8px -10px to 8px 10px, #f1f0e6, #d0cfc2 45%, #9d9c8e);
+      offset-distance: calc((sibling-index() - 0.5) / sibling-count() * 100%);
+      scale: calc(0.85 + mod(sibling-index() * 3, 5) * 0.06) calc(0.9 + mod(sibling-index() * 5, 3) * 0.06);
+      opacity: calc(0.85 + mod(sibling-index() * 7, 3) * 0.07);
+    }
+  }
 }
+
+/* ---------- glints ---------- */
+
+@keyframes glint {
+  0%   { scale: 0; rotate: 0deg; }
+  6%   { scale: 1; rotate: 45deg; }
+  14%  { scale: 0; rotate: 90deg; }
+  100% { scale: 0; rotate: 90deg; }
+}
+
+#glints {
+  > #glint {
+    type: star;
+    repeat: 7;
+    sides: 4;
+    outer-radius: 6px;
+    inner-radius: 1.1px;
+    translate: calc(150px + mod(sibling-index() * 233px, 480px)) calc(140px + mod(sibling-index() * 137px, 330px));
+    fill: #fffbe8;
+    animation: glint 4s ease-out infinite;
+    animation-delay: calc(sibling-index() * -0.57s);
+  }
+}
+
+/* ---------- dragonfly: its own route, with darts and hovers ---------- */
+
+@keyframes dart {
+  0%   { offset-distance: 0%;  animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  12%  { offset-distance: 26%; animation-timing-function: ease-in-out; }
+  30%  { offset-distance: 29%; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  40%  { offset-distance: 55%; animation-timing-function: ease-in-out; }
+  62%  { offset-distance: 58%; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  74%  { offset-distance: 86%; animation-timing-function: ease-in-out; }
+  90%  { offset-distance: 88%; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { offset-distance: 100%; }
+}
+
+@keyframes flutter {
+  0%   { scale: 1 1; }
+  50%  { scale: 1 0.45; }
+  100% { scale: 1 1; }
+}
+
+@define flyer {
+  offset-path: path(var(--flight));
+  offset-rotate: auto;
+  animation: dart 12s infinite;
+}
+
+/* Far below the dragonfly, so its shadow is offset far and soft */
+#fly-shadow {
+  transform: translate(42px, 56px);
+  opacity: 0.3;
+  filter: blur(1.5px);
+
+  > #fly-shade {
+    use: flyer;
+
+    > #shade-body { type: path; d: "M 19 0 C 18 -3 8 -4 6 -2 C -4 -1.4 -30 -1 -32 0 C -30 1 -4 1.4 6 2 C 8 4 18 3 19 0 Z"; fill: #021a20; }
+    > #shade-wings { type: path; d: "M 10 -1 C 14 -10 10 -24 4 -25 C 0 -20 4 -8 8 -1 Z M 10 1 C 14 10 10 24 4 25 C 0 20 4 8 8 1 Z M 4 -1 C 4 -10 -2 -22 -8 -22 C -10 -16 -2 -6 2 -1 Z M 4 1 C 4 10 -2 22 -8 22 C -10 16 -2 6 2 1 Z"; fill: #021a20; }
+  }
+}
+
+#dragonfly {
+  use: flyer;
+
+  > #hindwings {
+    animation: flutter 0.08s linear infinite;
+    animation-delay: -0.04s;
+
+    > #hindwing { type: path; d: "M 4 -1 C 4 -10 -2 -22 -8 -22 C -10 -16 -2 -6 2 -1 Z M 4 1 C 4 10 -2 22 -8 22 C -10 16 -2 6 2 1 Z"; fill: rgba(214, 240, 255, 0.4); stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.6px; }
+  }
+
+  > #forewings {
+    animation: flutter 0.08s linear infinite;
+
+    > #forewing { type: path; d: "M 10 -1 C 14 -10 10 -24 4 -25 C 0 -20 4 -8 8 -1 Z M 10 1 C 14 10 10 24 4 25 C 0 20 4 8 8 1 Z"; fill: rgba(214, 240, 255, 0.4); stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.6px; }
+  }
+
+  > #abdomen { type: path; d: "M 6 -1.6 C -4 -1.6 -28 -1 -32 0 C -28 1 -4 1.6 6 1.6 Z"; fill: linear-gradient(from 6px 0px to -32px 0px, #1d6fa8, #3fb8cf 60%, #1b4f7a); }
+  > #thorax { type: ellipse; cx: 10px; cy: 0px; rx: 5.5px; ry: 3.2px; fill: #1f8a8f; }
+  > #eye-l { type: circle; cx: 16px; cy: -2px; r: 2.4px; fill: #2c6e5a; }
+  > #eye-r { type: circle; cx: 16px; cy: 2px; r: 2.4px; fill: #2c6e5a; }
+}
+
+/* ---------- reeds ---------- */
 
 @keyframes sway {
-  0%   { transform: rotate(-2.5deg); }
-  50%  { transform: rotate(2.5deg); }
-  100% { transform: rotate(-2.5deg); }
+  0%   { rotate: -2.5deg; }
+  50%  { rotate: 2.5deg; }
+  100% { rotate: -2.5deg; }
+}
+
+/* The tip trails the stem: the same beat, delayed, as a bend in the blade */
+@keyframes bend {
+  0%   { d: "M -3 0 C -4 -34 -5 -66 -2 -98 C -2 -64 4 -32 3 0 Z"; }
+  50%  { d: "M -3 0 C -4 -34 3 -66 14 -96 C 9 -64 4 -32 3 0 Z"; }
+  100% { d: "M -3 0 C -4 -34 -5 -66 -2 -98 C -2 -64 4 -32 3 0 Z"; }
 }
 
 /* A blade rooted at its origin; sway adds onto each blade's fanned-out angle */
 @define reed {
   type: path;
   d: "M -3 0 C -4 -34 -1 -66 7 -98 C 4 -64 4 -32 3 0 Z";
-  fill: #4f7d45;
+  fill: linear-gradient(from 0px 0px to 0px -98px, #24452a, #5d8f47 60%, #a8c97a);
+  animation: sway 4s ease-in-out infinite, bend 4s ease-in-out infinite;
+  animation-composition: add, replace;
+}
+
+@define cattail {
+  type: path;
+  d: "M -1 0 L -1 -120 L 1 -120 L 1 0 Z";
+  fill: #47703c;
   animation: sway 4s ease-in-out infinite;
   animation-composition: add;
+
+  > #head { type: path; d: "M -4 -88 C -5 -100 -4 -112 0 -114 C 4 -112 5 -100 4 -88 C 3 -84 -3 -84 -4 -88 Z"; fill: linear-gradient(from -4px 0px to 4px 0px, #8a5a36, #5b371f); }
 }
 
 #reeds-a {
-  transform: translate(70px, 120px);
+  transform: translate(64px, 122px);
 
   > #blade {
     use: reed;
-    repeat: 6;
-    rotate: calc((sibling-index() - 3.5) * 11deg);
-    scale: calc(0.7 + mod(sibling-index() * 3, 4) * 0.12);
-    animation-delay: calc(sibling-index() * -0.35s);
+    repeat: 10;
+    rotate: calc((sibling-index() - 5.5) * 8deg);
+    scale: calc(0.7 + mod(sibling-index() * 3, 5) * 0.11);
+    animation-delay: calc(sibling-index() * -0.3s), calc(sibling-index() * -0.3s - 3.5s);
   }
+
+  > #cattail-a1 { use: cattail; rotate: -8deg; animation-delay: -0.7s; }
+  > #cattail-a2 { use: cattail; rotate: 12deg; scale: 0.85; animation-delay: -2.2s; }
 }
 
 #reeds-b {
-  transform: translate(724px, 520px) scale(-1.1, 1.1);
+  transform: translate(726px, 522px) scale(-1.15, 1.15);
 
   > #blade-b {
     use: reed;
-    repeat: 5;
-    fill: #5f8d50;
-    rotate: calc((sibling-index() - 3) * 12deg);
-    scale: calc(0.75 + mod(sibling-index() * 2, 3) * 0.14);
-    animation-delay: calc(sibling-index() * -0.5s);
+    repeat: 9;
+    rotate: calc((sibling-index() - 5) * 9deg);
+    scale: calc(0.72 + mod(sibling-index() * 2, 5) * 0.1);
+    animation-delay: calc(sibling-index() * -0.42s - 1s), calc(sibling-index() * -0.42s - 4.5s);
   }
+
+  > #cattail-b1 { use: cattail; rotate: 6deg; scale: 1.05; animation-delay: -1.3s; }
 }
