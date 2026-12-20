@@ -16,7 +16,7 @@ import {
   type SizeDelta,
 } from "@/lib/import-size";
 import { SourceHistory } from "@/lib/source-history";
-import { PENDING_LOTTIE_KEY } from "@/routes/ai-lottie-editor";
+import { PENDING_LOTTIE_KEY } from "@/routes/-landing";
 import { PENDING_SVG_KEY } from "@/routes/svg-to-lottie";
 
 // Detects pasted SVG markup (vs Lottie JSON) — leading xml decl / comments then <svg.

@@ -32,7 +32,8 @@ function docDiagram(href: string): string | undefined {
   return path ? diagrams[path] : undefined;
 }
 
-function docSource(file: string): string {
+/** A docs page's raw markdown. */
+export function docSource(file: string): string {
   const path = Object.keys(files).find((p) => p.endsWith(`/${file}`));
   return path ? files[path] : `# ${file}\n\nSource file not found.`;
 }

@@ -35,6 +35,7 @@ export const Route = createFileRoute("/community")({
       { property: "og:description", content: DESCRIPTION },
       { property: "og:url", content: `${SITE}/community` },
     ],
+    links: [{ rel: "canonical", href: `${SITE}/community` }],
   }),
   component: Community,
 });

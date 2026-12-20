@@ -13,7 +13,9 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiLottieEditorRouteImport } from './routes/ai-lottie-editor'
 import { Route as AiLottieGeneratorRouteImport } from './routes/ai-lottie-generator'
 import { Route as CommunityRouteImport } from './routes/community'
+import { Route as LottieAiAlternativeRouteImport } from './routes/lottie-ai-alternative'
 import { Route as LottieMcpRouteImport } from './routes/lottie-mcp'
+import { Route as LottieToMp4RouteImport } from './routes/lottie-to-mp4'
 import { Route as SvgToLottieRouteImport } from './routes/svg-to-lottie'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as DocsChar123SectionChar125RouteImport } from './routes/docs.{-$section}'
@@ -40,9 +42,19 @@ const CommunityRoute = CommunityRouteImport.update({
   path: '/community',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LottieAiAlternativeRoute = LottieAiAlternativeRouteImport.update({
+  id: '/lottie-ai-alternative',
+  path: '/lottie-ai-alternative',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LottieMcpRoute = LottieMcpRouteImport.update({
   id: '/lottie-mcp',
   path: '/lottie-mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LottieToMp4Route = LottieToMp4RouteImport.update({
+  id: '/lottie-to-mp4',
+  path: '/lottie-to-mp4',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SvgToLottieRoute = SvgToLottieRouteImport.update({
@@ -77,7 +89,9 @@ export interface FileRoutesByFullPath {
   '/ai-lottie-editor': typeof AiLottieEditorRoute
   '/ai-lottie-generator': typeof AiLottieGeneratorRoute
   '/community': typeof CommunityRoute
+  '/lottie-ai-alternative': typeof LottieAiAlternativeRoute
   '/lottie-mcp': typeof LottieMcpRoute
+  '/lottie-to-mp4': typeof LottieToMp4Route
   '/svg-to-lottie': typeof SvgToLottieRoute
   '/workspace': typeof WorkspaceRoute
   '/docs/{-$section}': typeof DocsChar123SectionChar125Route
@@ -89,7 +103,9 @@ export interface FileRoutesByTo {
   '/ai-lottie-editor': typeof AiLottieEditorRoute
   '/ai-lottie-generator': typeof AiLottieGeneratorRoute
   '/community': typeof CommunityRoute
+  '/lottie-ai-alternative': typeof LottieAiAlternativeRoute
   '/lottie-mcp': typeof LottieMcpRoute
+  '/lottie-to-mp4': typeof LottieToMp4Route
   '/svg-to-lottie': typeof SvgToLottieRoute
   '/workspace': typeof WorkspaceRoute
   '/docs/{-$section}': typeof DocsChar123SectionChar125Route
@@ -102,7 +118,9 @@ export interface FileRoutesById {
   '/ai-lottie-editor': typeof AiLottieEditorRoute
   '/ai-lottie-generator': typeof AiLottieGeneratorRoute
   '/community': typeof CommunityRoute
+  '/lottie-ai-alternative': typeof LottieAiAlternativeRoute
   '/lottie-mcp': typeof LottieMcpRoute
+  '/lottie-to-mp4': typeof LottieToMp4Route
   '/svg-to-lottie': typeof SvgToLottieRoute
   '/workspace': typeof WorkspaceRoute
   '/docs/{-$section}': typeof DocsChar123SectionChar125Route
@@ -116,7 +134,9 @@ export interface FileRouteTypes {
     | '/ai-lottie-editor'
     | '/ai-lottie-generator'
     | '/community'
+    | '/lottie-ai-alternative'
     | '/lottie-mcp'
+    | '/lottie-to-mp4'
     | '/svg-to-lottie'
     | '/workspace'
     | '/docs/{-$section}'
@@ -128,7 +148,9 @@ export interface FileRouteTypes {
     | '/ai-lottie-editor'
     | '/ai-lottie-generator'
     | '/community'
+    | '/lottie-ai-alternative'
     | '/lottie-mcp'
+    | '/lottie-to-mp4'
     | '/svg-to-lottie'
     | '/workspace'
     | '/docs/{-$section}'
@@ -140,7 +162,9 @@ export interface FileRouteTypes {
     | '/ai-lottie-editor'
     | '/ai-lottie-generator'
     | '/community'
+    | '/lottie-ai-alternative'
     | '/lottie-mcp'
+    | '/lottie-to-mp4'
     | '/svg-to-lottie'
     | '/workspace'
     | '/docs/{-$section}'
@@ -153,7 +177,9 @@ export interface RootRouteChildren {
   AiLottieEditorRoute: typeof AiLottieEditorRoute
   AiLottieGeneratorRoute: typeof AiLottieGeneratorRoute
   CommunityRoute: typeof CommunityRoute
+  LottieAiAlternativeRoute: typeof LottieAiAlternativeRoute
   LottieMcpRoute: typeof LottieMcpRoute
+  LottieToMp4Route: typeof LottieToMp4Route
   SvgToLottieRoute: typeof SvgToLottieRoute
   WorkspaceRoute: typeof WorkspaceRoute
   DocsChar123SectionChar125Route: typeof DocsChar123SectionChar125Route
@@ -191,11 +217,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CommunityRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lottie-ai-alternative': {
+      id: '/lottie-ai-alternative'
+      path: '/lottie-ai-alternative'
+      fullPath: '/lottie-ai-alternative'
+      preLoaderRoute: typeof LottieAiAlternativeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lottie-mcp': {
       id: '/lottie-mcp'
       path: '/lottie-mcp'
       fullPath: '/lottie-mcp'
       preLoaderRoute: typeof LottieMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lottie-to-mp4': {
+      id: '/lottie-to-mp4'
+      path: '/lottie-to-mp4'
+      fullPath: '/lottie-to-mp4'
+      preLoaderRoute: typeof LottieToMp4RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/svg-to-lottie': {
@@ -241,7 +281,9 @@ const rootRouteChildren: RootRouteChildren = {
   AiLottieEditorRoute: AiLottieEditorRoute,
   AiLottieGeneratorRoute: AiLottieGeneratorRoute,
   CommunityRoute: CommunityRoute,
+  LottieAiAlternativeRoute: LottieAiAlternativeRoute,
   LottieMcpRoute: LottieMcpRoute,
+  LottieToMp4Route: LottieToMp4Route,
   SvgToLottieRoute: SvgToLottieRoute,
   WorkspaceRoute: WorkspaceRoute,
   DocsChar123SectionChar125Route: DocsChar123SectionChar125Route,

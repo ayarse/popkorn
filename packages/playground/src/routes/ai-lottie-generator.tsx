@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ScenePreview } from "@/components/scene-preview";
 import { buttonVariants } from "@/components/ui/button";
+import { GENERATOR_FAQ } from "@/routes/-faq";
 import { Landing, landingHead } from "@/routes/-landing";
 
 const SHOWCASE = [
@@ -13,8 +14,9 @@ export const Route = createFileRoute("/ai-lottie-generator")({
   head: () =>
     landingHead(
       "/ai-lottie-generator",
-      "AI Lottie Animation Generator | Popkorn",
+      "Text to Lottie: Free AI Lottie Animation Generator | Popkorn",
       "Describe an animation and AI writes it as CSS. Edit the vector animation by hand or by prompt, then export Lottie JSON, GIF or MP4. Free online editor.",
+      GENERATOR_FAQ,
     ),
   component: AiLottieGenerator,
 });
@@ -22,8 +24,9 @@ export const Route = createFileRoute("/ai-lottie-generator")({
 function AiLottieGenerator() {
   return (
     <Landing
-      heading="Generate Lottie animations with AI"
+      heading="Generate Lottie animations from text with AI"
       lede="Describe the animation you want. Your own AI agent writes it as a short CSS file through Popkorn Copilot, plays it live, and exports it as Lottie JSON when you're happy with it."
+      faq={GENERATOR_FAQ}
     >
       <div className="grid gap-4 sm:grid-cols-3">
         {SHOWCASE.map((key) => (

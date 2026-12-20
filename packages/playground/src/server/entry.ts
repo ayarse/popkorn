@@ -1,25 +1,39 @@
 import startHandler from "@tanstack/react-start/server-entry";
 import { exampleIndex } from "@/examples";
-import { DOCS } from "@/lib/docs";
+import { DOCS, findDoc } from "@/lib/docs";
+import { docSource } from "@/lib/docs-render";
 
 const SITE = "https://usepopkorn.dev";
 
-// NOTE: community scenes (/s/:id) aren't listed; add them from the DB if they should rank.
-const SITEMAP = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${[
+const PAGES = [
   "/",
   "/ai-lottie-generator",
   "/ai-lottie-editor",
   "/lottie-mcp",
   "/svg-to-lottie",
+  "/lottie-to-mp4",
+  "/lottie-ai-alternative",
   "/community",
   ...DOCS.map((d) => `/docs/${d.key}`),
   ...exampleIndex.map((e) => `/examples/${e.key}`),
-]
-  .map((p) => `<url><loc>${SITE}${p}</loc></url>`)
-  .join("\n")}
+];
+
+// Community scenes come from D1 per request; the static pages are fixed at build.
+async function sitemap(env: Env): Promise<string> {
+  // A D1 hiccup still serves the static pages rather than a 500.
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM scenes WHERE hidden = 0 ORDER BY created_at DESC LIMIT 5000",
+  )
+    .all<{ id: string }>()
+    .catch(() => ({ results: [] as { id: string }[] }));
+  const urls = [...PAGES, ...results.map((r) => `/s/${r.id}`)];
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((p) => `<url><loc>${SITE}${p}</loc></url>`).join("\n")}
 </urlset>`;
+}
+
+const DOC_MD = /^\/docs\/([a-z0-9-]+)\.md$/;
 
 const ROBOTS = `User-agent: *\nDisallow: /mcp/\nDisallow: /pk/\nSitemap: ${SITE}/sitemap.xml\n`;
 
@@ -42,11 +56,13 @@ Popkorn puts a short, readable CSS-shaped intermediate language between your AI 
 - AI Lottie editor: ${SITE}/ai-lottie-editor
 - Lottie MCP guide: ${SITE}/lottie-mcp
 - SVG to Lottie converter: ${SITE}/svg-to-lottie
+- Lottie to MP4 and GIF converter: ${SITE}/lottie-to-mp4
+- Popkorn vs Lottie AI: ${SITE}/lottie-ai-alternative
 - Community gallery: ${SITE}/community
 
 ## Documentation
 
-${DOCS.map((d) => `- ${d.label}: ${SITE}/docs/${d.key} - ${d.description}`).join("\n")}
+${DOCS.map((d) => `- ${d.label}: ${SITE}/docs/${d.key}.md - ${d.description}`).join("\n")}
 
 ## Source
 
@@ -80,6 +96,9 @@ async function proxyUmami(request: Request, path: string): Promise<Response> {
 }
 
 type Env = Record<string, unknown> & {
+  DB: {
+    prepare(sql: string): { all<T>(): Promise<{ results: T[] }> };
+  };
   COPILOT_SESSION: {
     idFromName(name: string): unknown;
     get(id: unknown): { fetch(request: Request): Promise<Response> };
@@ -90,9 +109,16 @@ export default {
   fetch(request: Request, env: Env, ctx: unknown): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname === "/sitemap.xml") {
+      return sitemap(env).then(
+        (xml) =>
+          new Response(xml, { headers: { "content-type": "application/xml" } }),
+      );
+    }
+    const doc = pathname.match(DOC_MD);
+    if (doc && DOCS.some((d) => d.key === doc[1])) {
       return Promise.resolve(
-        new Response(SITEMAP, {
-          headers: { "content-type": "application/xml" },
+        new Response(docSource(findDoc(doc[1]).file), {
+          headers: { "content-type": "text/markdown; charset=utf-8" },
         }),
       );
     }

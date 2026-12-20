@@ -2,6 +2,7 @@ import {
   ClientOnly,
   Link,
   useLocation,
+  useMatch,
   useNavigate,
 } from "@tanstack/react-router";
 import { ArrowDown, ArrowUpRight, Sparkles, Upload } from "lucide-react";
@@ -13,6 +14,17 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { GITHUB_REPO } from "@/lib/docs";
 import { highlightCss, highlightJson } from "@/lib/docs-highlight";
 import { cn } from "@/lib/utils";
+import { HOME_FAQ } from "@/routes/-faq";
+import { FaqSection } from "@/routes/-landing";
+
+const FOOTER_LINKS = [
+  ["/ai-lottie-generator", "AI Lottie generator"],
+  ["/ai-lottie-editor", "AI Lottie editor"],
+  ["/lottie-mcp", "Lottie MCP"],
+  ["/svg-to-lottie", "SVG to Lottie"],
+  ["/lottie-to-mp4", "Lottie to MP4 and GIF"],
+  ["/lottie-ai-alternative", "Popkorn vs Lottie AI"],
+] as const;
 
 // The workspace is a canvas/worker/custom-element app end to end. Loading it
 // lazily inside ClientOnly keeps HTMLElement off the server entirely.
@@ -138,6 +150,8 @@ export function Playground() {
     });
   const [importOpen, setImportOpen] = useState(false);
   const openImport = () => setImportOpen(true);
+  const crawlable = useCrawlableScene();
+  const fallback = crawlable && <SceneText {...crawlable} />;
 
   return (
     <div
@@ -161,8 +175,9 @@ export function Playground() {
           )}
         >
           <div className="h-full" inert={intro}>
-            <ClientOnly fallback={null}>
-              <Suspense fallback={null}>
+            {crawlable && <h1 className="sr-only">{crawlable.title}</h1>}
+            <ClientOnly fallback={fallback}>
+              <Suspense fallback={fallback}>
                 <App
                   intro={intro}
                   importOpen={importOpen}
@@ -189,6 +204,38 @@ export function Playground() {
         </div>
       </div>
       {intro && <LandingSections onEnter={enter} onImport={openImport} />}
+    </div>
+  );
+}
+
+/** Title, description and source of an example or community scene, for the server-rendered page. */
+function useCrawlableScene() {
+  const example = useMatch({
+    from: "/examples/$key",
+    shouldThrow: false,
+  })?.loaderData;
+  const shared = useMatch({ from: "/s/$id", shouldThrow: false })?.loaderData;
+  if (example)
+    return {
+      title: example.label,
+      blurb: example.blurb,
+      source: example.source,
+    };
+  if (shared)
+    return {
+      title: shared.title,
+      blurb: shared.author ? `By ${shared.author}.` : "",
+      source: shared.css,
+    };
+  return undefined;
+}
+
+/** What shows until the editor loads: the scene's own words and source, readable without JS. */
+function SceneText({ blurb, source }: { blurb: string; source: string }) {
+  return (
+    <div className="h-full overflow-hidden p-4 text-muted-foreground">
+      {blurb && <p className="mb-3 max-w-2xl text-sm">{blurb}</p>}
+      <pre className="font-mono text-xs leading-relaxed">{source}</pre>
     </div>
   );
 }
@@ -230,9 +277,9 @@ function Hero({
       </header>
 
       <div className="mx-auto flex w-full max-w-5xl flex-col items-start px-4 pt-[5svh] pb-[2svh] sm:px-6">
-        <h2 className="max-w-3xl text-balance text-4xl font-semibold leading-[1.06] tracking-[-0.03em] sm:text-6xl">
+        <h1 className="max-w-3xl text-balance text-4xl font-semibold leading-[1.06] tracking-[-0.03em] sm:text-6xl">
           Make and edit Lottie animations with your AI agent.
-        </h2>
+        </h1>
         <p className="mt-5 max-w-2xl text-pretty text-[15px] leading-relaxed text-muted-foreground sm:text-base">
           Connect Claude Code, Codex, or any MCP client to describe a new vector
           animation, or drop in an existing Lottie file and prompt changes.
@@ -564,9 +611,22 @@ function LandingSections({
         </div>
       </section>
 
+      <div className="max-w-2xl border-t border-border pt-16">
+        <FaqSection faq={HOME_FAQ} />
+      </div>
+
       {/* Footer CTA */}
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-10 text-xs text-muted-foreground">
-        <div>Popkorn is free and open source under the MIT license.</div>
+        <div className="space-y-2">
+          <div>Popkorn is free and open source under the MIT license.</div>
+          <nav className="flex flex-wrap gap-x-3 gap-y-1">
+            {FOOTER_LINKS.map(([to, label]) => (
+              <Link key={to} to={to} className="hover:text-foreground">
+                {label}
+              </Link>
+            ))}
+          </nav>
+        </div>
         <div className="flex items-center gap-3">
           <Button onClick={onEnter} size="sm">
             Open workspace

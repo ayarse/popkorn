@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { SVG_FAQ } from "@/routes/-faq";
 import { Landing, landingHead } from "@/routes/-landing";
 
 /** sessionStorage handoff: this page writes the file, the editor imports it on load. */
@@ -11,6 +12,7 @@ export const Route = createFileRoute("/svg-to-lottie")({
       "/svg-to-lottie",
       "SVG to Lottie Converter, Free and Online | Popkorn",
       "Convert SVG files to Lottie JSON in your browser, including CSS @keyframes and SMIL animations. Edit the animation as CSS or with AI, then export Lottie.",
+      SVG_FAQ,
     ),
   component: SvgToLottie,
 });
@@ -38,6 +40,7 @@ function SvgToLottie() {
     <Landing
       heading="SVG to Lottie converter"
       lede="Turn an SVG into a Lottie animation in your browser. Static artwork and animated SVGs both work: CSS @keyframes and SMIL <animate> come along. Nothing is uploaded."
+      faq={SVG_FAQ}
     >
       <label
         className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-border p-10 text-sm text-muted-foreground hover:bg-muted/30"

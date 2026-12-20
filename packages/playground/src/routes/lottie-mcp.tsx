@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { buttonVariants } from "@/components/ui/button";
+import { MCP_FAQ } from "@/routes/-faq";
 import { Landing, landingHead } from "@/routes/-landing";
 
 export const Route = createFileRoute("/lottie-mcp")({
@@ -8,6 +9,7 @@ export const Route = createFileRoute("/lottie-mcp")({
       "/lottie-mcp",
       "Lottie MCP Server for Claude Code, Codex, and AI Agents | Popkorn",
       "Connect Claude Code, Codex, Antigravity, or any MCP client to Popkorn to generate and edit Lottie animations live, inspect rendered frames, and export Lottie JSON, MP4, or GIF. Free and open source.",
+      MCP_FAQ,
     ),
   component: LottieMcp,
 });
@@ -17,6 +19,7 @@ function LottieMcp() {
     <Landing
       heading="Lottie MCP server for your AI agent"
       lede="Connect Claude Code, Codex, Antigravity, or any streamable-HTTP MCP client to your open Popkorn workspace tab. Your agent writes and edits vector animations live, inspects rendered frames, and stays within Lottie-compatible features."
+      faq={MCP_FAQ}
     >
       <div className="flex flex-wrap items-center gap-3">
         <Link to="/workspace" className={buttonVariants()}>

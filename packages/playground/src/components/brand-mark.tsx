@@ -17,7 +17,7 @@ export function BrandMark({ suffix, className }: BrandMarkProps) {
       )}
     >
       <img src={popkornIcon} alt="" className="size-7 shrink-0" />
-      <h1 className="text-[15px] font-semibold tracking-tight">Popkorn</h1>
+      <span className="text-[15px] font-semibold tracking-tight">Popkorn</span>
       {suffix}
     </Link>
   );
