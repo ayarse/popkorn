@@ -77,6 +77,20 @@ test("no -o dumps CSS to stdout", async () => {
   expect(stdout).toContain("type: rect");
 });
 
+test("-o without a filename reports a usage error instead of dumping CSS", async () => {
+  const { stdout, stderr, code } = await run([writeDoc(), "-o"]);
+  expect(code).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain("-o requires an output filename");
+});
+
+test("-o does not consume --validate as an output filename", async () => {
+  const { stdout, stderr, code } = await run([writeDoc(), "-o", "--validate"]);
+  expect(code).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain("-o requires an output filename");
+});
+
 test("--validate writes no CSS and reports ok", async () => {
   const { stdout, stderr, code } = await run([writeDoc(), "--validate"]);
   expect(code).toBe(0);

@@ -152,6 +152,13 @@ function main() {
     return;
   }
 
+  const oIdx = argv.indexOf("-o");
+  const outPath = oIdx >= 0 ? argv[oIdx + 1] : undefined;
+  if (oIdx >= 0 && (!outPath || outPath.startsWith("-"))) {
+    console.error("-o requires an output filename");
+    process.exit(1);
+  }
+
   const positional = argv.filter(
     (a, i) => !a.startsWith("-") && argv[i - 1] !== "-o",
   );
@@ -182,8 +189,6 @@ function main() {
     return;
   }
 
-  const oIdx = argv.indexOf("-o");
-  const outPath = oIdx >= 0 ? argv[oIdx + 1] : null;
   if (outPath) {
     writeFileSync(outPath, css);
     console.error(`wrote ${outPath}`);
