@@ -210,7 +210,7 @@ export function AppHeader({
           data-tour="import"
           variant="secondary"
           size="sm"
-          className="gap-1.5"
+          className="beam-border gap-1.5"
           onClick={onImport}
         >
           <Upload className="size-3.5" />
