@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 const SOURCE_COLLAPSED_KEY = "popkorn:source-collapsed";
 const MODE_KEY = "popkorn:mode";
 const AUTO_KEY_KEY = "popkorn:auto-key";
+const ONION_KEY = "popkorn:onion";
 
 export type Mode = "prompt" | "edit";
 
@@ -117,6 +118,13 @@ function App({
     if (on) track("autokey_on");
     try {
       localStorage.setItem(AUTO_KEY_KEY, on ? "1" : "0");
+    } catch {}
+  };
+  const [onion, setOnionState] = useState(false);
+  const setOnion = (on: boolean) => {
+    setOnionState(on);
+    try {
+      localStorage.setItem(ONION_KEY, on ? "1" : "0");
     } catch {}
   };
   const timelineRef = useRef<TimelineControl | null>(null);
@@ -279,6 +287,7 @@ function App({
     let savedMode: string | null = null;
     try {
       setAutoKeyState(localStorage.getItem(AUTO_KEY_KEY) === "1");
+      setOnionState(localStorage.getItem(ONION_KEY) === "1");
       storedSource = localStorage.getItem(SOURCE_COLLAPSED_KEY);
       savedMode = localStorage.getItem(MODE_KEY);
     } catch {}
@@ -382,6 +391,7 @@ function App({
                 editSource(next, key);
               }}
               autoKey={editing && autoKey}
+              onion={onion}
               lockedState={view.kind === "default" ? null : viewLabel(view)}
               exportTarget={scene.exportTarget}
               onExportTargetChange={scene.setExportTarget}
@@ -467,6 +477,8 @@ function App({
             editing={editing}
             autoKey={autoKey}
             onAutoKeyChange={setAutoKey}
+            onion={onion}
+            onOnionChange={setOnion}
             controlRef={timelineRef}
             view={view}
             onView={setView}

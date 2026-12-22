@@ -16,6 +16,7 @@ import {
 } from "@/components/bg-context-menu";
 import type { OnEdit } from "@/components/edit/commit";
 import { EditLayer } from "@/components/edit/edit-layer";
+import { OnionSkin } from "@/components/edit/onion-skin";
 import type { Selection } from "@/components/edit/scene-keys";
 import { ExportDialog } from "@/components/export-dialog";
 import { MotionCanvas } from "@/components/motion-canvas";
@@ -69,6 +70,7 @@ export function PlayerPanel({
   onToggleCopilot,
   onEdit,
   autoKey,
+  onion = false,
   lockedState = null,
 }: {
   /** Latest editor text (save, export, byline). */
@@ -100,6 +102,8 @@ export function PlayerPanel({
   /** Applies canvas edits (move/resize/rotate); without it edit mode only selects. */
   onEdit?: OnEdit;
   autoKey?: boolean;
+  /** Ghost the poses around the playhead (edit mode). */
+  onion?: boolean;
   /** The picked non-default state; canvas moves are refused while it shows. */
   lockedState?: string | null;
 }) {
@@ -313,6 +317,14 @@ export function PlayerPanel({
               />
             </div>
           </MotionCanvas>
+          {editing && onion && (
+            <OnionSkin
+              player={player}
+              source={playerSource}
+              fit={fit}
+              controls={controlsVisible}
+            />
+          )}
           {!controlsVisible && (
             <div className="absolute right-2 bottom-2 z-20 opacity-0 transition-opacity group-hover/player:opacity-100 focus-within:opacity-100">
               <PlayerSettings

@@ -98,6 +98,8 @@ export function TimelinePanel({
   editing = false,
   autoKey = false,
   onAutoKeyChange,
+  onion = false,
+  onOnionChange,
   controlRef,
   view = DEFAULT_VIEW,
   onView,
@@ -121,6 +123,8 @@ export function TimelinePanel({
   editing?: boolean;
   autoKey?: boolean;
   onAutoKeyChange?: (on: boolean) => void;
+  onion?: boolean;
+  onOnionChange?: (on: boolean) => void;
   controlRef?: RefObject<TimelineControl | null>;
   /** Edit mode's picked state; a machine state lays the timeline out from its entry. */
   view?: EditView;
@@ -493,6 +497,8 @@ export function TimelinePanel({
         canUndo={canUndo}
         canRedo={canRedo}
         autoKey={editing ? autoKey : undefined}
+        onion={editing ? onion : undefined}
+        onOnionChange={onOnionChange}
         onAutoKeyChange={onAutoKeyChange}
       />
 

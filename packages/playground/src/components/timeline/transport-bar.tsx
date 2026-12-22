@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   KeyRound,
+  Layers,
   Pause,
   Play,
   Redo2,
@@ -44,6 +45,8 @@ export function TransportBar({
   canRedo,
   autoKey,
   onAutoKeyChange,
+  onion,
+  onOnionChange,
 }: {
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -70,6 +73,9 @@ export function TransportBar({
   /** Undefined hides the auto-key toggle (outside edit mode). */
   autoKey?: boolean;
   onAutoKeyChange?: (on: boolean) => void;
+  /** Undefined hides the onion skin toggle (outside edit mode). */
+  onion?: boolean;
+  onOnionChange?: (on: boolean) => void;
 }) {
   return (
     <div
@@ -162,6 +168,31 @@ export function TransportBar({
             {autoKey
               ? "Edits write keyframes at the playhead"
               : "Edits change static values"}
+          </TooltipContent>
+        </Tooltip>
+      )}
+
+      {onion !== undefined && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={onion}
+              onClick={() => onOnionChange?.(!onion)}
+              className={cn(
+                "h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground",
+                onion && "bg-secondary text-foreground",
+              )}
+            >
+              <Layers className="size-3.5" />
+              <span>Onion skin</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {onion
+              ? "Red is just before the playhead, green just after"
+              : "Show nearby poses while paused"}
           </TooltipContent>
         </Tooltip>
       )}

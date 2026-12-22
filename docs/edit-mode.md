@@ -305,6 +305,12 @@ or rotate goes to the element's wrapper group instead, as with auto-key off,
 and a resize through scale is refused. The same goes for an animation that
 several elements share.
 
+**Onion skin**, next to Auto-key, shows where things were and where they are
+going: while the scene is paused, the three poses 0.1, 0.2 and 0.3 seconds
+before the playhead appear in red and the three after it in green, fading with
+distance. Elements that never move are left out. It only changes what you see;
+nothing is written to the scene or exported.
+
 A scene without `:root { duration }` is as long as its last animation. In Edit
 mode you can make room past that: type a later time in the current-time box,
 or type a new total in the length field next to it (`4s`, `4500ms`, or a
