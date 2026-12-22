@@ -1689,3 +1689,15 @@ test("nested repeat and use: hit one total node cap, fast", () => {
   const ok = buildSceneGraph(parse("#p { type: rect; repeat: 10000; }"));
   expect(ok.children).toHaveLength(10000);
 });
+
+test("box-shadow: `inset` is never read as the color, wherever it sits", () => {
+  const color = (shadow: string) => {
+    const root = buildSceneGraph(
+      parse(`#a { type: rect; box-shadow: ${shadow}; }`),
+    );
+    const op = root.children[0].boxShadow?.[0];
+    return op?.type === "drop-shadow" && op.inset ? op.color : null;
+  };
+  expect(color("inset 1px 2px")).toBe("#000000");
+  expect(color("1px 2px blue inset")).toBe("#0000ff");
+});

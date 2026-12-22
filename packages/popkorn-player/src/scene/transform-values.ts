@@ -6,13 +6,12 @@ import {
   isFunctionValue,
   isKeywordValue,
   isLengthValue,
-  isListValue,
   isNumberValue,
 } from "@popkorn/parser";
 import { createDefaultTransformOrigin } from "./node.js";
 import { hasVariableReference } from "./static-vars.js";
 import type { ImageViewBox, Transform, TransformOriginValue } from "./types.js";
-import { oneOf } from "./value-parsers.js";
+import { listValues, oneOf } from "./value-parsers.js";
 
 type TransformKey =
   | "translateX"
@@ -43,99 +42,85 @@ export function decomposeMatrix(
   };
 }
 
+// Report one transform function's channels to `set`.
+function applyTransformFn(
+  name: string,
+  args: Value[],
+  set: (key: TransformKey, val: number) => void,
+  resolve: (v: Value) => number,
+): void {
+  switch (name) {
+    case "translate":
+      set("translateX", resolve(args[0]));
+      set("translateY", args.length > 1 ? resolve(args[1]) : 0);
+      break;
+    case "translateX":
+      set("translateX", resolve(args[0]));
+      break;
+    case "translateY":
+      set("translateY", resolve(args[0]));
+      break;
+    case "rotate":
+      set("rotate", resolve(args[0]));
+      break;
+    case "scale": {
+      const sx = resolve(args[0]);
+      set("scaleX", sx);
+      set("scaleY", args.length > 1 ? resolve(args[1]) : sx);
+      break;
+    }
+    case "scaleX":
+      set("scaleX", resolve(args[0]));
+      break;
+    case "scaleY":
+      set("scaleY", resolve(args[0]));
+      break;
+    case "skew":
+      set("skewX", resolve(args[0]));
+      set("skewY", args.length > 1 ? resolve(args[1]) : 0);
+      break;
+    case "skewX":
+      set("skewX", resolve(args[0]));
+      break;
+    case "skewY":
+      set("skewY", resolve(args[0]));
+      break;
+    case "matrix": {
+      if (args.length < 6) break;
+      const [a, b, c, d, e, f] = args.map(resolve);
+      const m = decomposeMatrix(a, b, c, d);
+      set("translateX", e);
+      set("translateY", f);
+      set("rotate", m.rotate);
+      set("scaleX", m.scaleX);
+      set("scaleY", m.scaleY);
+      set("skewX", m.skewX);
+      set("skewY", 0);
+      break;
+    }
+  }
+}
+
 // Report each transform channel to `set`; bindings pass a live `resolve`.
 export function extractTransform(
   value: Value,
   set: (key: TransformKey, val: number) => void,
   resolve: (v: Value) => number = getNumericValue,
 ): void {
-  const single = (name: string, args: Value[]) => {
-    switch (name) {
-      case "translate":
-        set("translateX", resolve(args[0]));
-        set("translateY", args.length > 1 ? resolve(args[1]) : 0);
-        break;
-      case "translateX":
-        set("translateX", resolve(args[0]));
-        break;
-      case "translateY":
-        set("translateY", resolve(args[0]));
-        break;
-      case "rotate":
-        set("rotate", resolve(args[0]));
-        break;
-      case "scale": {
-        const sx = resolve(args[0]);
-        set("scaleX", sx);
-        set("scaleY", args.length > 1 ? resolve(args[1]) : sx);
-        break;
-      }
-      case "scaleX":
-        set("scaleX", resolve(args[0]));
-        break;
-      case "scaleY":
-        set("scaleY", resolve(args[0]));
-        break;
-      case "skew":
-        set("skewX", resolve(args[0]));
-        set("skewY", args.length > 1 ? resolve(args[1]) : 0);
-        break;
-      case "skewX":
-        set("skewX", resolve(args[0]));
-        break;
-      case "skewY":
-        set("skewY", resolve(args[0]));
-        break;
-      case "matrix": {
-        if (args.length < 6) break;
-        const [a, b, c, d, e, f] = args.map(resolve);
-        const m = decomposeMatrix(a, b, c, d);
-        set("translateX", e);
-        set("translateY", f);
-        set("rotate", m.rotate);
-        set("scaleX", m.scaleX);
-        set("scaleY", m.scaleY);
-        set("skewX", m.skewX);
-        set("skewY", 0);
-        break;
-      }
-    }
-  };
-
-  if (isFunctionValue(value)) {
-    single(value.name, value.args);
-  } else if (isListValue(value)) {
-    for (const v of value.values) {
-      if (isFunctionValue(v)) single(v.name, v.args);
-    }
-  }
+  for (const v of listValues(value))
+    if (isFunctionValue(v)) applyTransformFn(v.name, v.args, set, resolve);
 }
 
-// `translate`/`rotate`/`scale` props → transform channels; false otherwise.
+// `translate`/`rotate`/`scale` props → transform channels, as the same-named function.
 // NOTE: shares channels with `transform:` (last wins), not CSS's layering.
 export function extractIndividualTransform(
   property: string,
   value: Value,
   set: (key: TransformKey, val: number) => void,
   resolve: (v: Value) => number = getNumericValue,
-): boolean {
-  const parts = isListValue(value) ? value.values : [value];
-  switch (property) {
-    case "translate":
-      set("translateX", resolve(parts[0]));
-      set("translateY", parts.length > 1 ? resolve(parts[1]) : 0);
-      return true;
-    case "rotate":
-      set("rotate", resolve(parts[0]));
-      return true;
-    case "scale": {
-      const sx = resolve(parts[0]);
-      set("scaleX", sx);
-      set("scaleY", parts.length > 1 ? resolve(parts[1]) : sx);
-      return true;
-    }
-  }
-  return false;
+): void {
+  if (property === "translate" || property === "rotate" || property === "scale")
+    applyTransformFn(property, listValues(value), set, resolve);
 }
 
 // `object-view-box: xywh(x y w h)` → source-crop rect; null = whole bitmap.
@@ -162,7 +147,7 @@ export function extractImageViewBox(
 
 // A reactive transform operand, bare or as a function arg; re-extracted per frame.
 export function transformHasVariable(value: Value): boolean {
-  const items = isListValue(value) ? value.values : [value];
+  const items = listValues(value);
   return items.some(
     (item) =>
       hasVariableReference(item) ||
@@ -196,7 +181,7 @@ function originComponent(v: Value): TransformOriginValue | null {
 export function parseTransformOrigin(
   value: Value,
 ): Transform["transformOrigin"] {
-  const values = isListValue(value) ? value.values : [value];
+  const values = listValues(value);
   const origin = createDefaultTransformOrigin();
   if (values.length === 0) return origin;
   const yFirst = oneOf(values[0], ["top", "bottom"]) !== null;

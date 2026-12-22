@@ -45,6 +45,41 @@ export function oneOf<T extends string>(
     : null;
 }
 
+// Split a comma list; a bare value is a single-element list.
+export function commaValues(value: Value): Value[] {
+  return isListValue(value) && value.separator === "comma"
+    ? value.values
+    : [value];
+}
+
+// Any list's items; a bare value is a single-element list.
+export function listValues(value: Value): Value[] {
+  return isListValue(value) ? value.values : [value];
+}
+
+const isNumeric = (v: Value): boolean => isLengthValue(v) || isNumberValue(v);
+
+const numericArgs = (func: FunctionValue): number[] =>
+  func.args.filter(isNumeric).map(getNumericValue);
+
+// The commands of a `path('…')` value, else null.
+function pathCommands(v: Value): PathCommand[] | null {
+  if (!isFunctionValue(v) || v.name !== "path") return null;
+  const arg = v.args[0];
+  return arg && isStringValue(arg) ? parsePath(arg.value) : null;
+}
+
+// A shadow's lengths in order plus its color, which may sit anywhere (default black: no currentcolor).
+function shadowParts(parts: Value[]): { lengths: number[]; color: string } {
+  const lengths: number[] = [];
+  let color = "#000000";
+  for (const p of parts) {
+    if (isNumeric(p)) lengths.push(getNumericValue(p));
+    else color = colorStringFromValue(p) || color;
+  }
+  return { lengths, color };
+}
+
 // CSS gradient functions accepted as fill/stroke paint (all via parseGradient).
 export const GRADIENT_FN = new Set([
   "linear-gradient",
@@ -292,12 +327,7 @@ export function parseClipPath(value: Value): ClipPathData | null {
   // Space-separated path()s union (Lottie add-mode) as one nonzero path.
   if (isListValue(value)) {
     const commands: PathCommand[] = [];
-    for (const v of value.values) {
-      if (isFunctionValue(v) && v.name === "path") {
-        const arg = v.args[0];
-        if (arg && isStringValue(arg)) commands.push(...parsePath(arg.value));
-      }
-    }
+    for (const v of value.values) commands.push(...(pathCommands(v) ?? []));
     return commands.length > 0 ? { type: "path", commands } : null;
   }
 
@@ -305,17 +335,13 @@ export function parseClipPath(value: Value): ClipPathData | null {
 
   if (value.name === "circle") {
     // Args: [r, keyword 'at', x, y] — collect the numeric ones in order.
-    const nums = value.args
-      .filter((a) => isLengthValue(a) || isNumberValue(a))
-      .map(getNumericValue);
+    const nums = numericArgs(value);
     if (nums.length === 0) return null;
     return { type: "circle", r: nums[0], x: nums[1] ?? 0, y: nums[2] ?? 0 };
   }
 
   if (value.name === "inset") {
-    const nums = value.args
-      .filter((a) => isLengthValue(a) || isNumberValue(a))
-      .map(getNumericValue);
+    const nums = numericArgs(value);
     if (nums.length === 0) return null;
     // CSS shorthand: 1 -> all, 2 -> (t/b, l/r), 4 -> t r b l.
     const top = nums[0];
@@ -325,14 +351,8 @@ export function parseClipPath(value: Value): ClipPathData | null {
     return { type: "inset", top, right, bottom, left };
   }
 
-  if (value.name === "path") {
-    const arg = value.args[0];
-    if (arg && isStringValue(arg)) {
-      return { type: "path", commands: parsePath(arg.value) };
-    }
-  }
-
-  return null;
+  const commands = pathCommands(value);
+  return commands ? { type: "path", commands } : null;
 }
 
 // `mask: #<id> [alpha|luminance][-invert], …` (top layer first); resolved after build.
@@ -341,13 +361,12 @@ export function parseMask(
   value: Value,
   pendingMasks: PendingMask[],
 ): void {
-  const groups =
-    isListValue(value) && value.separator === "comma" ? value.values : [value];
+  const groups = commaValues(value);
   const layers: PendingMask["layers"] = [];
   for (const g of groups) {
     let sourceId: string | null = null;
     let mode: MaskMode = "alpha";
-    for (const v of isListValue(g) ? g.values : [g]) {
+    for (const v of listValues(g)) {
       // A hex-like id (`#fade`) lexes as a color; mask takes no colors.
       if (isColorValue(v) && v.value.startsWith("#")) {
         sourceId = v.value.slice(1);
@@ -364,10 +383,8 @@ export function parseMask(
 
 // `mask-composite: <op>, …`, one per mask layer (CSS repeats the list to fit).
 export function parseMaskComposite(value: Value): MaskComposite[] {
-  const items =
-    isListValue(value) && value.separator === "comma" ? value.values : [value];
   const out: MaskComposite[] = [];
-  for (const v of items) {
+  for (const v of commaValues(value)) {
     const op = isKeywordValue(v) ? oneOf(v, MASK_COMPOSITES) : null;
     out.push(op ?? "add");
   }
@@ -376,7 +393,6 @@ export function parseMaskComposite(value: Value): MaskComposite[] {
 
 // blur, drop-shadow (default black: no currentcolor), color-adjusts (% → 0..1).
 export function parseFilter(value: Value): FilterOp[] | null {
-  const fns = isListValue(value) ? value.values : [value];
   const ops: FilterOp[] = [];
   // A color-adjust scalar: percent -> fraction (50% => 0.5), else the number.
   const frac = (v: Value | undefined, dflt: number): number => {
@@ -384,7 +400,7 @@ export function parseFilter(value: Value): FilterOp[] | null {
     if (isLengthValue(v) && v.unit === "%") return getNumericValue(v) / 100;
     return getNumericValue(v);
   };
-  for (const v of fns) {
+  for (const v of listValues(value)) {
     if (!isFunctionValue(v)) continue;
     if (v.name === "blur") {
       ops.push({
@@ -407,17 +423,7 @@ export function parseFilter(value: Value): FilterOp[] | null {
         amount: v.args[0] ? getNumericValue(v.args[0]) : 0,
       });
     } else if (v.name === "drop-shadow") {
-      // Flattened args: lengths are dx/dy/blur, color anywhere.
-      const lengths: number[] = [];
-      let color = "#000000";
-      for (const a of v.args) {
-        if (isLengthValue(a) || isNumberValue(a))
-          lengths.push(getNumericValue(a));
-        else {
-          const c = colorStringFromValue(a);
-          if (c) color = c;
-        }
-      }
+      const { lengths, color } = shadowParts(v.args);
       ops.push({
         type: "drop-shadow",
         dx: lengths[0] ?? 0,
@@ -434,24 +440,14 @@ export function parseFilter(value: Value): FilterOp[] | null {
 export function parseBoxShadow(value: Value): FilterOp[] | null {
   if (isKeywordValue(value) && value.value === "none") return null;
   // Comma list of shadows, each a space list or a lone value.
-  const groups =
-    isListValue(value) && value.separator === "comma" ? value.values : [value];
+  const groups = commaValues(value);
   const ops: FilterOp[] = [];
   for (const g of groups) {
-    const parts = isListValue(g) ? g.values : [g];
-    const lengths: number[] = [];
-    let color = "#000000";
-    let inset = false;
-    for (const p of parts) {
-      if (isKeywordValue(p) && p.value === "inset") {
-        inset = true;
-      } else if (isLengthValue(p) || isNumberValue(p)) {
-        lengths.push(getNumericValue(p));
-      } else {
-        const c = colorStringFromValue(p);
-        if (c) color = c;
-      }
-    }
+    const parts = listValues(g);
+    // `inset` must not reach the color read, which keeps any keyword.
+    const rest = parts.filter((p) => oneOf(p, ["inset"]) === null);
+    const inset = rest.length < parts.length;
+    const { lengths, color } = shadowParts(rest);
     // dx/dy are required in CSS; a shadow with neither is inert — skip it.
     if (lengths.length < 2) continue;
     ops.push({
@@ -469,16 +465,15 @@ export function parseBoxShadow(value: Value): FilterOp[] | null {
 
 // offset-rotate: `auto` (default) | `<angle>` | `auto <angle>`.
 export function parseOffsetRotate(value: Value): OffsetRotate {
-  const values = isListValue(value) ? value.values : [value];
   let auto = false;
   let angle = 0;
   let sawAuto = false;
   let sawAngle = false;
-  for (const v of values) {
+  for (const v of listValues(value)) {
     if (isKeywordValue(v) && v.value === "auto") {
       auto = true;
       sawAuto = true;
-    } else if (isLengthValue(v) || isNumberValue(v)) {
+    } else if (isNumeric(v)) {
       angle = getNumericValue(v);
       sawAngle = true;
     }

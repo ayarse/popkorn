@@ -13,7 +13,6 @@ import {
   isFunctionValue,
   isKeywordValue,
   isLengthValue,
-  isListValue,
   isNumberValue,
   isStringValue,
 } from "@popkorn/parser";
@@ -38,7 +37,7 @@ import {
   EASING_KEYWORDS,
   STEP_POSITIONS,
 } from "./types.js";
-import { oneOf } from "./value-parsers.js";
+import { commaValues, listValues, oneOf } from "./value-parsers.js";
 
 // `stateDefault`: unset fill-mode is `both`, so :state() one-shots hold.
 export function buildAnimations(
@@ -288,21 +287,14 @@ export function timingFromValue(
 
 // `time-remap` list of `<in> <out> [easing]` stops, sorted; null if none.
 export function parseTimeRemap(value: Value): TimeRemapStop[] | null {
-  const items =
-    isListValue(value) && value.separator === "comma" ? value.values : [value];
   const stops: TimeRemapStop[] = [];
-  for (const item of items) {
-    const parts = isListValue(item) ? item.values : [item];
+  for (const item of commaValues(value)) {
     let input: number | null = null;
     let output: number | null = null;
     let easing: TimingFunction | undefined;
-    for (const p of parts) {
-      if (isLengthValue(p) && (p.unit === "s" || p.unit === "ms")) {
-        const ms = p.unit === "s" ? p.value * 1000 : p.value;
-        if (input === null) input = ms;
-        else if (output === null) output = ms;
-      } else if (isNumberValue(p)) {
-        const ms = p.value; // bare number = ms
+    for (const p of listValues(item)) {
+      const ms = isNumberValue(p) ? p.value : timeMs(p); // bare number = ms
+      if (ms !== null) {
         if (input === null) input = ms;
         else if (output === null) output = ms;
       } else if (isFunctionValue(p) && p.name === "cubic-bezier") {
@@ -352,9 +344,7 @@ function composeSlots<S>(
   let slots: S[] | null = null;
   for (const decl of declarations) {
     if (decl.property === shorthand) {
-      slots = commaValues(decl.value).map((g) =>
-        parseGroup(isListValue(g) ? g.values : [g]),
-      );
+      slots = commaValues(decl.value).map((g) => parseGroup(listValues(g)));
       continue;
     }
     // The prefix check keeps Object.prototype names out of the lookup.
@@ -443,13 +433,6 @@ function defaultAnimSlot(): AnimSlot {
     fillModeSet: false,
     composition: "replace",
   };
-}
-
-// Split a comma list; a bare value is a single-element list.
-function commaValues(value: Value): Value[] {
-  return isListValue(value) && value.separator === "comma"
-    ? value.values
-    : [value];
 }
 
 // Time value (`s`/`ms`) to milliseconds, or null when it isn't a time.
