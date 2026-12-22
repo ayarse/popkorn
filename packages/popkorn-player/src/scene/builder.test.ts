@@ -1670,3 +1670,22 @@ test("mask: a comma list builds layers top-first; mask-composite cycles per CSS"
     ["luminance", "add"],
   ]);
 });
+
+test("nested repeat and use: hit one total node cap, fast", () => {
+  const nested = "#a { repeat: 600; > #b { type: rect; repeat: 600; } }";
+  const doubling = [
+    "@define s0 { type: rect; }",
+    ...Array.from(
+      { length: 20 },
+      (_, i) =>
+        `@define s${i + 1} { type: group; > #l { use: s${i}; } > #r { use: s${i}; } }`,
+    ),
+    "#top { use: s20; }",
+  ].join("\n");
+  for (const css of [nested, doubling])
+    expect(() => buildSceneGraph(parse(css))).toThrow(
+      /expands to more than 100000 nodes/,
+    );
+  const ok = buildSceneGraph(parse("#p { type: rect; repeat: 10000; }"));
+  expect(ok.children).toHaveLength(10000);
+});

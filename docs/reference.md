@@ -290,7 +290,7 @@ a node with `display: none` rather than repeating it zero times).
 id overrides just that copy (`#field-3 { fill: red }`); a rule that *re-declares*
 the node (its own `type:`/`use:`/children) whose id collides with a copy is a
 build error. Nested repeats multiply naturally (a `repeat:`ed node inside a
-`repeat:`ed subtree).
+`repeat:`ed subtree), up to 100,000 nodes in the whole scene.
 
 **Variation.** `repeat:` stamps *identical* copies; differentiate them with
 `sibling-index()` / `sibling-count()` (and [`random(per-element, …)`](#random-values)) in ordinary

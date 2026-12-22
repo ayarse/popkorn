@@ -253,7 +253,22 @@ function warnIncompatibleObjectKeyframes(
   }
 }
 
+// Total nodes a scene may expand to; nested `repeat:` and `use:` multiply past any per-rule cap.
+const NODE_CAP = 100_000;
+
+const countRules = (rule: Rule): number =>
+  rule.children.reduce((n, c) => n + countRules(c), 1);
+
 class SceneBuilder {
+  private nodeCount = 0;
+
+  private assertRoom(extra: number, id: string): void {
+    if (this.nodeCount + extra > NODE_CAP)
+      throw new Error(
+        `scene expands to more than ${NODE_CAP} nodes at '#${id}' (nested repeat: or use:); lower the counts`,
+      );
+  }
+
   private keyframesMap: Map<string, KeyframeRule> = new Map();
   private definitionsMap: Map<string, DefinitionRule> = new Map();
   // Static :root custom properties for build-time var() folding.
@@ -305,6 +320,8 @@ class SceneBuilder {
     rule = expandUse(rule, this.definitionsMap);
 
     const id = rule.selector.name;
+    this.assertRoom(1, id);
+    this.nodeCount++;
     // Fold sibling fns, then freeze random() over static-resolved operands (as buildKeyframes).
     // NOTE: `&:hover > #c` blocks freeze/fold against the parent, not #c.
     rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
@@ -494,6 +511,7 @@ class SceneBuilder {
       out.push(base); // `repeat: 1` ≡ absent
       return;
     }
+    this.assertRoom(n * countRules(base), base.selector.name);
     this.usedRepeat = true;
     for (let i = 1; i <= n; i++) {
       const copy = suffixRuleIds(base, `-${i}`);
