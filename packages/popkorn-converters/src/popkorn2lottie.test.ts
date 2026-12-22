@@ -1310,6 +1310,21 @@ test("a path that starts late or swaps structure keeps one vertex count", () => 
   expect(open.shapes[0].v[3]).toEqual([0, 0]);
 });
 
+test("a text mask exports unmasked with a warning", () => {
+  for (const source of [
+    `#m { type: text; content: "hi"; fill: #000; }`,
+    `#m { type: group; > #t { type: text; content: "hi"; fill: #000; } }`,
+  ]) {
+    const { lottie, warnings } = convertPopkorn(`
+      :root { width: 100px; height: 100px; }
+      ${source}
+      #b { type: rect; width: 50px; height: 50px; fill: #f00; mask: #m alpha; }
+    `) as { lottie: any; warnings: string[] };
+    expect(warnings).toContain("text or image used as a mask not exported: #b");
+    expect(lottie.layers.some((l: any) => l.tt || l.td)).toBe(false);
+  }
+});
+
 test("a gradient that changes type or stop count keeps painting", () => {
   const gradients = (to: string) => {
     const { lottie, warnings } = convertPopkorn(`

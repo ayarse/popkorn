@@ -15,6 +15,8 @@ const PLAIN: Record<string, string> = {
     "Clip shapes with holes or overlaps (filled in)",
   "animated z-index uses its first-frame order":
     "Layers that swap order (keep their starting order)",
+  "text or image used as a mask not exported":
+    "Text or images used as a mask (shown unmasked)",
   "nested mix-blend-mode keeps the outermost": "Blend modes inside blend modes",
   "nested mask keeps only its outermost matte": "Masks inside masks",
   "multi-layer mask outside Lottie's mask list keeps only its top layer":
@@ -22,7 +24,9 @@ const PLAIN: Record<string, string> = {
   "clip-path/mask/filter/blend inside a mask source ignored":
     "Effects inside a mask",
   "clip-path/mask under a blur exported with a sharp edge":
-    "Soft edges on blurred, clipped shapes",
+    "Soft edges on blurred, clipped shapes (edges turn sharp)",
+  "clip-path/mask under a drop-shadow also clips the shadow":
+    "Shadows on clipped shapes (the shadow is clipped too)",
 };
 
 export interface LottieLoss {

@@ -1378,6 +1378,15 @@ export class Converter {
       this.skip("nested mask keeps only its outermost matte", n);
     const mask = masked[0]?.mask;
     if (!mask) return null;
+    const paints = (n: SceneNode): boolean =>
+      recs.has(n) && (n.shapeData.type !== "group" || n.children.some(paints));
+    const unexported = (n: SceneNode): boolean =>
+      !recs.has(n) || n.children.some(unexported);
+    // Without its text or image the matte would be empty and hide everything under it.
+    if (!paints(mask.source) && unexported(mask.source)) {
+      this.skip("text or image used as a mask not exported", masked[0]);
+      return null;
+    }
     if (masked[0].maskLayers.length > 1)
       this.skip(
         "multi-layer mask outside Lottie's mask list keeps only its top layer",

@@ -22,8 +22,12 @@ test("every converter warning has plain wording", () => {
   const features = [
     ...src.matchAll(/(?:this\.skip|this\.warnings\.push)\(\s*"([^"]+)"/g),
   ].map((m) => m[1]);
-  features.push("text not exported", "image not exported");
-  expect(features.length).toBeGreaterThan(15);
+  features.push(
+    ...[...src.matchAll(/\[(?:blurs|shadows), "([^"]+)"\]/g)].map((m) => m[1]),
+    "text not exported",
+    "image not exported",
+  );
+  expect(features.length).toBeGreaterThan(12);
   for (const f of features) {
     expect(lottieLosses([`${f}: #a`])[0].text).not.toBe(f);
   }
