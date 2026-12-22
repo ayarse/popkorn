@@ -44,8 +44,9 @@ the left rail, or switch to [Edit mode](edit-mode.md) to tweak values by hand.
 The workspace defaults to the **Lottie** export target after an import. While
 you and your agent work, Popkorn continuously checks the scene against the
 Lottie exporter. If an edit introduces something Lottie cannot carry (such as
-`:hover`, `transition`, text, or an unsupported filter), an amber warning pill
-appears in the player toolbar and inside your agent's edit response.
+`:hover`, `transition`, text, or an unsupported filter), your agent's edit
+response says so, and exporting to Lottie lists what won't carry over before you
+download.
 
 Fix those warnings if you plan to ship Lottie, or switch to the Popkorn player
 if you intentionally added interactivity. See [Exporting to

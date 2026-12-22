@@ -52,13 +52,13 @@ match.
 
 ## When to stay with Lottie vs embed the Popkorn player
 
-By default, the workspace targets **Lottie**. As you or your agent edit, Popkorn
-checks the scene against the Lottie exporter and surfaces live warnings if
-anything will not carry over (such as `:hover` states, `transition`, `@machine`
-state machines, cursor `input()` bindings, or text).
+By default, the workspace targets **Lottie**. Popkorn tells your agent as it
+edits, and tells you when you export, if anything will not carry over (such as
+`:hover` states, `transition`, `@machine` state machines, cursor `input()`
+bindings, or text).
 
 If you want to keep shipping to `lottie-web`, `lottie-ios`, or `lottie-android`
-without changing your app runtime, resolve those warnings and export Lottie. If
+without changing your app runtime, resolve those and export Lottie. If
 you want pointer reactivity, interactive states, or state machines, switch the
 target to **Popkorn** and embed `<popkorn-player>` directly. See
 [Exporting to Lottie](exporting-to-lottie.md).

@@ -1,8 +1,6 @@
 import type { PopkornPlayer, SceneNode } from "@popkorn/player";
 import {
   AlertCircle,
-  AlertTriangle,
-  Code2,
   Crosshair,
   MousePointer2,
   Sparkles,
@@ -34,16 +32,9 @@ import {
 } from "@/components/player/view-controls";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import type { CommunityScene } from "@/hooks/use-scene";
 import type { ExportTarget } from "@/lib/export-target";
-import { humanBytes } from "@/lib/import-size";
 
 export function PlayerPanel({
   source,
@@ -111,8 +102,10 @@ export function PlayerPanel({
   // Right-click context menu over the player area ({x,y} | null).
   const [bgMenu, setBgMenu] = useState<{ x: number; y: number } | null>(null);
   const eventBadge = useEventBadge(player);
-  const { exporting, prompt, closePrompt, runExport, cancelExport } =
-    useExport(source);
+  const { exporting, prompt, closePrompt, runExport, cancelExport } = useExport(
+    source,
+    lottieCompat,
+  );
 
   const [sceneRoot, setSceneRoot] = useState<SceneNode | null>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -120,8 +113,6 @@ export function PlayerPanel({
   const editing = mode === "edit";
 
   const activeBg = PLAYER_BACKGROUNDS[bgIndex];
-  const showLottieWarnings =
-    exportTarget === "lottie" && lottieCompat.warnings.length > 0;
 
   return (
     <div className="flex flex-1 flex-col bg-background overflow-hidden">
@@ -141,73 +132,6 @@ export function PlayerPanel({
           </div>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {showLottieWarnings && (
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-500 transition-colors hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={`${lottieCompat.warnings.length} Lottie export warnings`}
-                >
-                  <AlertTriangle className="size-3.5 shrink-0" />
-                  <span>{lottieCompat.warnings.length}</span>
-                  <span className="hidden @3xl:inline">
-                    Lottie warning
-                    {lottieCompat.warnings.length === 1 ? "" : "s"}
-                  </span>
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-80">
-                <div className="border-b border-border px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-amber-500">
-                    <span className="flex items-center gap-1.5">
-                      <AlertTriangle className="size-3.5" />
-                      {lottieCompat.warnings.length} Lottie export warning
-                      {lottieCompat.warnings.length === 1 ? "" : "s"}
-                    </span>
-                    <span className="font-mono text-[10px] font-normal text-muted-foreground">
-                      {lottieCompat.lottieBytes !== null
-                        ? `${humanBytes(lottieCompat.lottieBytes)} vs ${humanBytes(lottieCompat.popkornBytes)}`
-                        : humanBytes(lottieCompat.popkornBytes)}
-                    </span>
-                  </div>
-                </div>
-                <ul className="max-h-48 space-y-2 overflow-auto px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-                  {lottieCompat.warnings.map((w, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: warning strings are positional
-                    <li key={i} className="flex gap-1.5">
-                      <span className="mt-1.5 size-1 shrink-0 rounded-full bg-amber-500/70" />
-                      <span>
-                        <span className="text-foreground">{w}</span> — works
-                        as-is on the Popkorn player.
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-[11px]"
-                    onClick={() => onExportTargetChange("popkorn")}
-                  >
-                    Switch target to Popkorn
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="h-7 gap-1 px-2 text-[11px]"
-                    onClick={() => setShowEmbed(true)}
-                  >
-                    <Code2 className="size-3" />
-                    Embed player
-                  </Button>
-                </div>
-              </PopoverContent>
-            </Popover>
-          )}
           <button
             type="button"
             role="switch"
@@ -236,7 +160,6 @@ export function PlayerPanel({
             onCancel={cancelExport}
             lottieBytes={lottieCompat.lottieBytes}
             popkornBytes={lottieCompat.popkornBytes}
-            lottieWarningCount={lottieCompat.warnings.length}
             exportTarget={exportTarget}
             onExportTargetChange={onExportTargetChange}
           />
@@ -404,6 +327,13 @@ export function PlayerPanel({
             lengthMs={prompt.lengthMs}
             onSubmit={closePrompt}
             onCancel={() => closePrompt(null)}
+            losses={prompt.losses}
+            popkornBytes={lottieCompat.popkornBytes}
+            lottieBytes={lottieCompat.lottieBytes}
+            onUsePlayer={() => {
+              closePrompt(null);
+              setShowEmbed(true);
+            }}
           />
         )}
         {showEmbed && (
@@ -411,7 +341,6 @@ export function PlayerPanel({
             source={source}
             popkornBytes={lottieCompat.popkornBytes}
             lottieBytes={lottieCompat.lottieBytes}
-            warnings={lottieCompat.warnings}
             onClose={() => setShowEmbed(false)}
           />
         )}

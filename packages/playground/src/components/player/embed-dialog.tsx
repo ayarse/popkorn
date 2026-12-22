@@ -24,13 +24,11 @@ export function EmbedDialog({
   source,
   popkornBytes,
   lottieBytes,
-  warnings,
   onClose,
 }: {
   source: string;
   popkornBytes: number;
   lottieBytes: number | null;
-  warnings: string[];
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -98,14 +96,6 @@ export function EmbedDialog({
             </div>
           </div>
         </div>
-
-        {warnings.length > 0 && (
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            This scene has {warnings.length} Lottie export warning
-            {warnings.length === 1 ? "" : "s"} — every feature runs natively on
-            the Popkorn player without fallback.
-          </p>
-        )}
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">

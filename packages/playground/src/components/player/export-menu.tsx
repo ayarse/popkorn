@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   ChevronDown,
   Code2,
   FileCode,
@@ -8,7 +7,6 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -36,7 +34,6 @@ export function ExportMenu({
   onCancel,
   lottieBytes,
   popkornBytes,
-  lottieWarningCount = 0,
   exportTarget,
   onExportTargetChange,
 }: {
@@ -47,7 +44,6 @@ export function ExportMenu({
   onCancel: () => void;
   lottieBytes: number | null;
   popkornBytes: number;
-  lottieWarningCount?: number;
   exportTarget: ExportTarget;
   onExportTargetChange: (target: ExportTarget) => void;
 }) {
@@ -89,19 +85,11 @@ export function ExportMenu({
               <FileJson className="size-3.5" />
               Lottie (.json)
             </span>
-            <span className="flex items-center gap-1.5">
-              {lottieWarningCount > 0 && (
-                <Badge variant="warning" shape="count" className="gap-0.5">
-                  <AlertTriangle className="size-2.5" />
-                  {lottieWarningCount}
-                </Badge>
-              )}
-              {lottieBytes !== null && (
-                <span className="font-mono text-[11px] text-muted-foreground">
-                  {humanBytes(lottieBytes)}
-                </span>
-              )}
-            </span>
+            {lottieBytes !== null && (
+              <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                {humanBytes(lottieBytes)}
+              </span>
+            )}
           </DropdownMenuItem>
           {canExportMp4 && (
             <DropdownMenuItem onSelect={() => onExport("MP4")}>
@@ -134,7 +122,7 @@ export function ExportMenu({
           <div className="space-y-1.5 px-2 py-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-muted-foreground">
-                Target for AI &amp; warnings
+                Your agent builds for
               </span>
             </div>
             <ToggleGroup
@@ -161,8 +149,8 @@ export function ExportMenu({
             </ToggleGroup>
             <p className="text-[11px] leading-snug text-muted-foreground">
               {exportTarget === "lottie"
-                ? "Warns when the scene uses features Lottie cannot export."
-                : "Enables interactive states, machines, filters, and text."}
+                ? "It keeps to features Lottie can export."
+                : "It can use interactive states, machines, filters, and text."}
             </p>
           </div>
         </DropdownMenuContent>

@@ -47,8 +47,8 @@ issues before finishing.
   [Edit Mode](edit-mode.md).
 - **Check Lottie compatibility:** the workspace defaults to the **Lottie**
   target. If a scene uses a feature Lottie cannot carry (such as `:hover` or
-  `text`), a warning chip appears in the player toolbar and in your agent's edit
-  results.
+  `text`), your agent is told in its edit results, and exporting to Lottie lists
+  it before you download.
 - **Inspect the code (optional):** click **Scene code** on the left rail any
   time to open the underlying Popkorn source and edit a color, coordinate, or
   easing curve by hand.
@@ -59,6 +59,7 @@ Open the **Export** menu in the player toolbar:
 
 - **Lottie (.json):** compiles the scene into standard Bodymovin Lottie JSON
   ready for `lottie-web`, `lottie-ios`, `lottie-android`, or ThorVG.
+  If the scene uses something Lottie can't hold, Popkorn lists it first.
 - **MP4 / GIF:** renders frame-accurate video or animated GIF in the browser.
 - **Popkorn (.css):** downloads the scene's own source file.
 - **Popkorn player (embed):** downloads `scene.css` and gives you the

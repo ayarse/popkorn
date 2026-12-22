@@ -42,7 +42,7 @@ export const EDITOR_FAQ: Faq = [
   UPLOAD,
   {
     q: "Will the exported Lottie match my original?",
-    a: "In a visual check of the LottieFiles conformance corpus, 69 of 73 files round-trip from Lottie to Popkorn and back to Lottie visually identical or within subpixel anti-aliasing. The workspace shows live export warnings for anything that won't carry over.",
+    a: "In a visual check of the LottieFiles conformance corpus, 69 of 73 files round-trip from Lottie to Popkorn and back to Lottie visually identical or within subpixel anti-aliasing. Exporting to Lottie lists anything that won't carry over before you download.",
   },
   {
     q: "What kind of changes can I ask for?",

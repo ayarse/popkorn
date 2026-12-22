@@ -25,7 +25,7 @@ with **New link**.
 
 ## 2. Choose your export target
 
-In the **Export** menu, the **Target for AI & warnings** toggle (**Lottie** or
+In the **Export** menu, the **Your agent builds for** toggle (**Lottie** or
 **Popkorn player**) sets what your agent is building for. It is saved per scene
 in workspace storage and defaults to **Lottie**.
 

@@ -46,7 +46,7 @@ Popkorn puts a short, readable CSS-shaped intermediate language between your AI 
 ## Core workflows
 
 - Generate: connect an MCP agent in the Copilot panel, describe a vector animation, inspect rendered frames live, tweak on the canvas and timeline, and export Lottie (.json), MP4, or GIF.
-- Edit an existing Lottie: import a Lottie JSON or SVG in the browser (nothing is uploaded), prompt targeted changes in readable source, check live Lottie export warnings, and export back to Lottie.
+- Edit an existing Lottie: import a Lottie JSON or SVG in the browser (nothing is uploaded), prompt targeted changes in readable source, see what Lottie would leave out, and export back to Lottie.
 - Embed natively (optional): when a scene uses :hover, transition, input() bindings, or @machine state machines, embed it directly with @popkorn/player (web) or @popkorn/react-native (Skia).
 
 ## Key pages

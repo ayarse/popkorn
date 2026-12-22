@@ -1,11 +1,4 @@
-import {
-  AlertTriangle,
-  Crosshair,
-  type LucideIcon,
-  Plug,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { Crosshair, type LucideIcon, Plug, Sparkles, X } from "lucide-react";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import {
   ConnectAgent,
@@ -39,7 +32,6 @@ export type AgentPanelProps = {
   source: string;
   onApplySource: (css: string, coalesceKey?: string) => void;
   exportTarget: ExportTarget;
-  lottieWarnings: string[];
   selectedSelector?: string | null;
   onClearSelection?: () => void;
   importedFrom?: string | null;
@@ -55,7 +47,6 @@ function AgentPanel({
   source,
   onApplySource,
   exportTarget,
-  lottieWarnings,
   selectedSelector = null,
   onClearSelection,
   importedFrom,
@@ -169,27 +160,6 @@ function AgentPanel({
                   <X className="size-3.5" />
                 </button>
               )}
-            </div>
-          )}
-          {exportTarget === "lottie" && lottieWarnings.length > 0 && (
-            <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed">
-              <div className="flex items-center gap-1.5 font-medium text-amber-500">
-                <AlertTriangle className="size-3.5 shrink-0" />
-                {lottieWarnings.length} Lottie warning
-                {lottieWarnings.length === 1 ? "" : "s"}
-              </div>
-              <ul className="space-y-1 text-muted-foreground">
-                {lottieWarnings.slice(0, 4).map((w, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: warning strings are positional
-                  <li key={i}>
-                    <span className="text-foreground">{w}</span> — works as-is
-                    on Popkorn player.
-                  </li>
-                ))}
-                {lottieWarnings.length > 4 && (
-                  <li>…+{lottieWarnings.length - 4} more</li>
-                )}
-              </ul>
             </div>
           )}
           {isPhone && !connected && <ContinueOnComputer />}

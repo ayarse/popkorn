@@ -411,7 +411,6 @@ function App({
             source={scene.source}
             onApplySource={scene.applyGenerated}
             exportTarget={scene.exportTarget}
-            lottieWarnings={lottieCompat.warnings}
             selectedSelector={selectedSelector}
             onClearSelection={() => setSelection(null)}
             importedFrom={scene.importedFrom}

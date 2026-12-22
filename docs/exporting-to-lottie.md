@@ -70,9 +70,10 @@ Lottie's Add mode, which lottie-web draws as normal blending.
 ## What the warnings mean
 
 When the workspace target is **Lottie** (the default), Popkorn runs
-`convertPopkorn` as you work and displays any warnings in the player toolbar,
-in the Copilot panel, and in your agent's `apply_edit` / `rewrite_scene` tool
-results. Every warning names the exact node id(s) affected:
+`convertPopkorn` as you work and returns any warnings in your agent's
+`apply_edit` / `rewrite_scene` tool results. When you export to Lottie yourself,
+the export dialog lists the same losses in plain words first, with the exact
+node id(s) under **Details**:
 
 | Warning | Why it happens | Works on Popkorn player? |
 | --- | --- | --- |

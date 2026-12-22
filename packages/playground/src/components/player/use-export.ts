@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ExportChoice } from "@/components/export-dialog";
+import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import { track } from "@/lib/analytics";
 import { downloadBytes } from "@/lib/export-common";
+import { type LottieLoss, lottieLosses } from "@/lib/lottie-loss";
 
 export type ExportFormat = "GIF" | "MP4" | "Lottie";
 
@@ -21,6 +23,8 @@ export interface ExportPrompt {
   stage: { width: number; height: number };
   scale?: { default: number; max: number };
   lengthMs?: number;
+  /** What a Lottie export would leave out. */
+  losses: LottieLoss[];
   resolve: (choice: ExportChoice | null) => void;
 }
 
@@ -50,7 +54,7 @@ const RASTER: Record<
 };
 
 /** Export state + the settings-dialog promise; `runExport` drives any format. */
-export function useExport(source: string) {
+export function useExport(source: string, compat: LottieCompat) {
   // null = idle; otherwise the in-flight export's format + 0..1 progress.
   const [exporting, setExporting] = useState<{
     format: ExportFormat;
@@ -60,7 +64,16 @@ export function useExport(source: string) {
   const [prompt, setPrompt] = useState<ExportPrompt | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  /** Asks for settings: raster formats always (scale), any format needing a length. */
+  /** What a Lottie export would lose; the live check's answer unless it is behind the source or the picked length changes it. */
+  async function findLosses(timed: boolean): Promise<LottieLoss[]> {
+    const fresh = compat.checked === source;
+    if (fresh && !(timed && compat.warnings.some((w) => w.includes("input()"))))
+      return lottieLosses(compat.warnings);
+    const { popkornExportWarnings } = await import("@popkorn/converters");
+    return lottieLosses(popkornExportWarnings(source, { timed }));
+  }
+
+  /** Asks for settings: raster formats always (scale), any format needing a length, Lottie when it would lose something. */
   async function askSettings(
     format: ExportFormat,
   ): Promise<ExportChoice | null> {
@@ -83,9 +96,11 @@ export function useExport(source: string) {
       MP4: { default: Math.min(2, mp4Max), max: mp4Max },
       Lottie: undefined,
     }[format];
-    if (!scale && lengthMs === undefined) return {};
+    const losses =
+      format === "Lottie" ? await findLosses(lengthMs !== undefined) : [];
+    if (!scale && lengthMs === undefined && !losses.length) return {};
     return new Promise((resolve) =>
-      setPrompt({ format, stage, scale, lengthMs, resolve }),
+      setPrompt({ format, stage, scale, lengthMs, losses, resolve }),
     );
   }
 
@@ -101,7 +116,7 @@ export function useExport(source: string) {
       if (!choice) return;
       if (format === "Lottie") {
         const { convertPopkorn } = await import("@popkorn/converters");
-        const { lottie, warnings } = convertPopkorn(source, {
+        const { lottie } = convertPopkorn(source, {
           durationMs: choice.durationMs,
         });
         downloadBytes(
@@ -109,13 +124,6 @@ export function useExport(source: string) {
           "scene.json",
           "application/json",
         );
-        if (warnings.length)
-          toast.warning(
-            `Lottie exported with ${warnings.length} warning${warnings.length > 1 ? "s" : ""}`,
-            {
-              description: `${warnings.join("; ")}. Each works as-is on the Popkorn player.`,
-            },
-          );
         track("export", { format, ok: 1 });
         return;
       }
