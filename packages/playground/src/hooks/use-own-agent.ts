@@ -225,12 +225,7 @@ export function useOwnAgent(
   const connect = useCallback(() => {
     wsRef.current?.close();
     const id = sessionId ?? crypto.randomUUID();
-    // Fires only on a first mint, so auto-reconnects don't inflate the count —
-    // pairs with mcp_client as the "minted a URL → an agent showed up" funnel.
-    if (!sessionId) {
-      track("mcp_session_start");
-      persist(id);
-    }
+    if (!sessionId) persist(id);
     setSessionId(id);
     setStatus("waiting");
     openSocket(id);

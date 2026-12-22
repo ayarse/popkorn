@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { OwnAgentStatus } from "@/hooks/use-own-agent";
+import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
 const CLIENTS = [
@@ -47,7 +48,7 @@ export const EDIT_PROMPTS = [
 ];
 
 // Copies `text` and reports true for a moment afterwards.
-function useCopy(text: string) {
+function useCopy(text: string, onCopied?: () => void) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timerRef.current), []);
@@ -57,6 +58,7 @@ function useCopy(text: string) {
     } catch {
       return;
     }
+    onCopied?.();
     setCopied(true);
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setCopied(false), 1200);
@@ -87,7 +89,8 @@ function Step({
 }
 
 function Command({ text, url }: { text: string; url: string }) {
-  const { copied, copy } = useCopy(text);
+  // Pairs with mcp_client: "copied the setup command → an agent showed up".
+  const { copied, copy } = useCopy(text, () => track("mcp_command_copy"));
   const [before, after] = text.split(url);
   return (
     <div className="relative rounded-lg border border-border bg-background">
