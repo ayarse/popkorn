@@ -1,35 +1,52 @@
 /* Author: AI Generated */
-/* Mask — big text revealed through a sweeping bar (luminance mask) */
+/* Mask: a popcorn-shaped window rolls over the word and uncovers a second layer */
 
 :root {
   width: 800px;
   height: 600px;
+  background: #fff3dc;
+  duration: 5s;
 }
 
-@keyframes sweep {
-  0%   { transform: translateX(-700px); }
-  100% { transform: translateX(700px); }
+@keyframes roll {
+  0%   { transform: translateX(170px) rotate(0deg); }
+  6%   { transform: translateX(170px) rotate(0deg); animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1); }
+  44%  { transform: translateX(630px) rotate(180deg); }
+  56%  { transform: translateX(630px) rotate(180deg); animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1); }
+  94%  { transform: translateX(170px) rotate(0deg); }
+  100% { transform: translateX(170px) rotate(0deg); }
 }
 
-#reveal {
+@define word {
   type: text;
   content: "POPKORN";
   x: 400px;
-  y: 360px;
+  y: 354px;
   font-size: 150px;
   font-weight: 700;
   text-anchor: middle;
-  fill: #ffe66d;
-  mask: #wipe luminance;
 }
 
-/* mask source: never drawn itself, only its brightness lets the text through */
-#wipe {
-  type: rect;
-  x: 100px;
-  y: 180px;
-  width: 240px;
-  height: 260px;
-  fill: linear-gradient(90deg, #000000 0%, #ffffff 50%, #000000 100%);
-  animation: sweep 3s ease-in-out infinite alternate;
+#front { use: word; fill: #2b1a3d; }
+
+/* Fills the whole stage, but shows only where #popcorn covers it */
+#back {
+  mask: #popcorn alpha;
+  > #red { type: rect; x: 0; y: 0; width: 800px; height: 600px; fill: #f0442e; }
+  > #stripes {
+    > #stripe { type: rect; repeat: 10; x: calc(sibling-index() * 80px - 80px); y: 0; width: 40px; height: 600px; fill: #d42f24; }
+  }
+  > #back-word { use: word; fill: #fff3dc; }
+}
+
+/* Mask source: never drawn itself. Any shape or group works, and it can animate */
+#popcorn {
+  transform: translateY(300px);
+  > #kernel {
+    animation: roll 5s infinite;
+    > #puff-a { type: circle; cx: 0; cy: -62px; r: 84px; fill: #ffffff; }
+    > #puff-b { type: circle; cx: 74px; cy: 4px; r: 72px; fill: #ffffff; }
+    > #puff-c { type: circle; cx: 26px; cy: 76px; r: 66px; fill: #ffffff; }
+    > #puff-d { type: circle; cx: -66px; cy: 36px; r: 78px; fill: #ffffff; }
+  }
 }
