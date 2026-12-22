@@ -8,6 +8,7 @@ import {
   Images,
   Menu,
   Send,
+  Sparkles,
   Upload,
 } from "lucide-react";
 import { useState } from "react";
@@ -58,6 +59,7 @@ export function AppHeader({
   onDismissImport,
   onImport,
   onShare,
+  onOpenCopilot,
 }: {
   currentExample: string | null;
   onSelectExample: (key: string) => void;
@@ -66,6 +68,8 @@ export function AppHeader({
   onDismissImport: () => void;
   onImport: () => void;
   onShare: () => void;
+  /** Opens the mobile Copilot drawer. */
+  onOpenCopilot: () => void;
 }) {
   const isMobile = useIsMobile();
   // Keyed on the scene id so opening another scene re-arms the button.
@@ -123,6 +127,10 @@ export function AppHeader({
             align="start"
             className="max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
           >
+            <DropdownMenuItem onSelect={onOpenCopilot}>
+              <Sparkles className="size-3.5" />
+              Copilot
+            </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link to="/docs/{-$section}">
                 <BookText className="size-3.5" />

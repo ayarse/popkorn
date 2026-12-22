@@ -40,7 +40,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { useIsMobile } from "@/hooks/use-is-mobile";
 import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import type { CommunityScene } from "@/hooks/use-scene";
 import type { ExportTarget } from "@/lib/export-target";
@@ -66,8 +65,6 @@ export function PlayerPanel({
   lottieCompat,
   selectedSelector,
   onClearSelection,
-  copilotOpen,
-  onToggleCopilot,
   onEdit,
   autoKey,
   onion = false,
@@ -97,8 +94,6 @@ export function PlayerPanel({
   lottieCompat: LottieCompat;
   selectedSelector?: string | null;
   onClearSelection?: () => void;
-  copilotOpen: boolean;
-  onToggleCopilot: () => void;
   /** Applies canvas edits (move/resize/rotate); without it edit mode only selects. */
   onEdit?: OnEdit;
   autoKey?: boolean;
@@ -116,7 +111,6 @@ export function PlayerPanel({
   // Right-click context menu over the player area ({x,y} | null).
   const [bgMenu, setBgMenu] = useState<{ x: number; y: number } | null>(null);
   const eventBadge = useEventBadge(player);
-  const isMobile = useIsMobile();
   const { exporting, prompt, closePrompt, runExport, cancelExport } =
     useExport(source);
 
@@ -247,22 +241,6 @@ export function PlayerPanel({
           />
           <div className="mx-1 h-5 w-px bg-border" />
           <BgPicker bgIndex={bgIndex} onSelect={setBgIndex} />
-          {/* Mobile only: the panel is a drawer there; on desktop it is always shown. */}
-          {isMobile && (
-            <>
-              <div className="mx-1 h-5 w-px bg-border" />
-              <Button
-                data-tour="copilot"
-                variant="outline"
-                aria-pressed={copilotOpen}
-                size="sm"
-                className="h-7 gap-1.5 px-2 text-xs"
-                onClick={onToggleCopilot}
-              >
-                <Sparkles className="size-3.5" />
-              </Button>
-            </>
-          )}
         </div>
       </div>
 

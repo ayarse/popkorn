@@ -95,6 +95,8 @@ export function useOwnAgent(
   onApplySource: (css: string, coalesceKey?: string) => void,
   exportTarget: ExportTarget = "lottie",
   selectedSelector: string | null = null,
+  /** Whether a stored session reconnects by itself. */
+  autoConnect = true,
 ) {
   // NOTE: no agent-liveness signal — "connected" persists after the agent
   // exits; a last-activity timestamp is the upgrade path.
@@ -253,12 +255,12 @@ export function useOwnAgent(
   // Auto-reconnect: a stored session id means an MCP client may already be
   // configured with its URL, so re-open the tab socket as soon as the
   // playground loads instead of waiting for the user to open the Copilot
-  // panel. Runs once on mount; the wsRef guard keeps StrictMode's
+  // panel. Runs once autoConnect is on; the wsRef guard keeps StrictMode's
   // double-invoke from opening two sockets.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only by design
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on autoConnect only by design
   useEffect(() => {
-    if (sessionId && !wsRef.current) connect();
-  }, []);
+    if (autoConnect && sessionId && !wsRef.current) connect();
+  }, [autoConnect]);
 
   // Account sync once Clerk loads: adopt the account's id (re-opening a live
   // socket on it), or upload this browser's existing pairing if it has none.

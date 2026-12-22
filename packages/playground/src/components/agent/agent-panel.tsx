@@ -61,11 +61,17 @@ function AgentPanel({
   fullscreen,
   tabs,
 }: AgentPanelProps) {
+  // A session has one live tab, so a phone only takes it once the panel is opened.
+  const [armed, setArmed] = useState(
+    () => !matchMedia("(max-width: 639px) and (pointer: coarse)").matches,
+  );
+  if (open && !armed) setArmed(true);
   const own = useOwnAgent(
     source,
     onApplySource,
     exportTarget,
     selectedSelector,
+    armed,
   );
   const [setupOpen, setSetupOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);

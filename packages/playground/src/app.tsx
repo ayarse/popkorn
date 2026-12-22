@@ -74,7 +74,7 @@ function App({
     onImportClose?.(imported);
   };
   const [showShare, setShowShare] = useState(false);
-  // The mobile drawer; on desktop the panel is always shown.
+  // The mobile drawer, opened from the header menu; on desktop the panel is always shown.
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [player, setPlayer] = useState<PopkornPlayer | null>(null);
   // The picked state (Edit mode only): where inspector edits go and what the canvas shows.
@@ -315,6 +315,7 @@ function App({
           onDismissImport={scene.dismissImport}
           onImport={() => setShowImport(true)}
           onShare={() => setShowShare(true)}
+          onOpenCopilot={() => setCopilotOpen(true)}
         />
 
         {/* DOM order is fixed [editor | divider | player] so neither panel
@@ -394,8 +395,6 @@ function App({
               lottieCompat={lottieCompat}
               selectedSelector={selectedSelector}
               onClearSelection={() => setSelection(null)}
-              copilotOpen={copilotOpen}
-              onToggleCopilot={() => setCopilotOpen(!copilotOpen)}
             />
           </div>
 
