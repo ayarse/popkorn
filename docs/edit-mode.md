@@ -281,7 +281,8 @@ layer in the scene, not only animated ones, and highlights the selected
 elements' rows; clicking a row selects that element, and Shift- or
 Cmd/Ctrl-clicking adds or removes it.
 
-- Drag an animation's bar to shift it in time.
+- Drag an animation's bar to shift it in time. Drag either end to make it
+  shorter or longer; its keyframes stretch with it.
 - Drag a keyframe diamond to move it.
 - Click a diamond to open its editor: the value at that keyframe, the easing to
   the next keyframe (or the animation's own easing), and **Delete keyframe**.
