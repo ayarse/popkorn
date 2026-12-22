@@ -103,7 +103,7 @@ export function PlayerPanel({
   /** The picked non-default state; canvas moves are refused while it shows. */
   lockedState?: string | null;
 }) {
-  const [bgIndex, setBgIndex] = useState(3); // Graphite
+  const [bgIndex, setBgIndex] = useState(1); // White
   const [controlsVisible, setControlsVisible] = useState(true);
   const [loop, setLoop] = useState(true);
   const [fit, setFit] = useState<FitMode>("contain");
