@@ -278,3 +278,17 @@ test("repeating tiles never step an offset backwards", () => {
   for (let i = 1; i < stops.length; i++)
     expect(stops[i].offset).toBeGreaterThanOrEqual(stops[i - 1].offset);
 });
+
+test("interpolateGradient keeps the interpolation space", () => {
+  for (const g of [
+    "linear-gradient(90deg in oklab, #0011ff, #fff300)",
+    "radial-gradient(in oklch longer hue, #0011ff, #fff300)",
+    "conic-gradient(in oklab, #0011ff, #fff300)",
+  ]) {
+    const a = gradientOf(
+      `#r { type: rect; width: 50px; height: 50px; fill: ${g}; }`,
+    );
+    expect(a.interpolate).toBeDefined();
+    expect(interpolateGradient(a, a, 0.5).interpolate).toEqual(a.interpolate);
+  }
+});

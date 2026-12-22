@@ -481,6 +481,7 @@ export function interpolateGradient(
       from: a.from && b.from ? lerpPt(a.from, b.from, t) : undefined,
       to: a.to && b.to ? lerpPt(a.to, b.to, t) : undefined,
       repeating: a.repeating,
+      interpolate: a.interpolate,
     };
   }
   if (a.type === "conic-gradient" && b.type === "conic-gradient") {
@@ -490,6 +491,7 @@ export function interpolateGradient(
       stops,
       at: a.at && b.at ? lerpPt(a.at, b.at, t) : undefined,
       repeating: a.repeating,
+      interpolate: a.interpolate,
     };
   }
   const ra = a as RadialGradientData,
@@ -504,6 +506,7 @@ export function interpolateGradient(
     at: ra.at && rb.at ? lerpPt(ra.at, rb.at, t) : undefined,
     focal: ra.focal && rb.focal ? lerpPt(ra.focal, rb.focal, t) : undefined,
     repeating: ra.repeating,
+    interpolate: ra.interpolate,
   };
 }
 
