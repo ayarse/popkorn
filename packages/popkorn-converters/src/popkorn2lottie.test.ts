@@ -1415,3 +1415,38 @@ test("popkornExportWarnings with timed drops what a chosen length captures", () 
   expect(popkornExportWarnings(src, { timed: true })).toEqual(warnings);
   expect(popkornExportWarnings(src)).not.toEqual(warnings);
 });
+
+test("a step landing on a frame switches on that frame, reversed too", () => {
+  for (const direction of ["normal", "reverse"]) {
+    const { lottie } = convertPopkorn(
+      `:root { width: 100px; height: 100px; duration: 0.5s; }
+       #a { type: rect; width: 10px; height: 10px; fill: #f00; animation: m 0.5s steps(3) ${direction} infinite; }
+       @keyframes m { from { transform: translateX(0px); } to { transform: translateX(90px); } }`,
+      { fps: 30 },
+    );
+    const times = new Set<number>();
+    JSON.stringify(lottie, (k, v) => {
+      if (k === "p" && v?.a === 1) for (const key of v.k) times.add(key.t);
+      return v;
+    });
+    expect([...times]).toEqual(expect.arrayContaining([5, 10]));
+    expect(times.has(6) || times.has(11)).toBe(false);
+  }
+});
+
+test("a blended group split by a child's clip blends once, as a precomp", () => {
+  const scene = (blend: string) =>
+    convertPopkorn(
+      `:root { width: 100px; height: 100px; }
+       #g { type: group; ${blend}
+         > #a { type: rect; width: 60px; height: 60px; fill: #f00; }
+         > #b { type: rect; x: 30px; width: 60px; height: 60px; fill: #0f0; clip-path: circle(20px at 50px 30px); }
+       }`,
+    ).lottie;
+  const { layers, assets } = scene("mix-blend-mode: multiply;");
+  expect(layers).toHaveLength(1);
+  expect(layers[0]).toMatchObject({ ty: 0, bm: 1, refId: assets[0].id });
+  expect(assets[0].layers).toHaveLength(2);
+  expect(assets[0].layers.every((l: any) => l.bm === 0)).toBe(true);
+  expect(scene("").assets).toEqual([]);
+});

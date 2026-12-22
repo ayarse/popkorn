@@ -102,6 +102,7 @@ const BLEND: Record<SceneNode["mixBlendMode"], number> = {
 interface Segment {
   ctx: SceneNode[];
   items: Item[];
+  comp?: Segment[]; // content composited together before ctx applies
 }
 
 const TRACK_MATTE: Record<MaskMode, number> = {
@@ -173,6 +174,32 @@ const layer = (nm: string, shapes: Item[], op: number, extra: Item = {}) => ({
   op,
   st: 0,
 });
+
+/** Runs split under one blend, matte or effect go in a precomp, so it applies to them once, as a whole. */
+function nest(segs: Segment[], recs: Map<SceneNode, Rec>, from = 0): Segment[] {
+  const out: Segment[] = [];
+  for (let i = 0, j = 0; i < segs.length; i = j) {
+    const { ctx } = segs[i];
+    j = i + 1;
+    while (j < segs.length && ctx[from] && segs[j].ctx[from] === ctx[from]) j++;
+    const run = segs.slice(i, j);
+    if (run.length === 1) {
+      out.push(run[0]);
+      continue;
+    }
+    let to = from + 1;
+    while (ctx[to] && run.every((s) => s.ctx[to] === ctx[to])) to++;
+    const whole = ctx.slice(from, to).some((n) => {
+      const rec = recs.get(n)!;
+      return n.mask || rec.blurred || rec.shadowed || rec.blend !== "normal";
+    });
+    if (whole) {
+      const inner = run.map((s) => ({ ...s, ctx: s.ctx.slice(to) }));
+      out.push({ ctx: ctx.slice(0, to), items: [], comp: nest(inner, recs) });
+    } else out.push(...nest(run, recs, to));
+  }
+  return out;
+}
 
 /** AE effects for a node's filter and box-shadow: leading blurs, then at most one drop shadow; null otherwise. */
 function effectsOf(n: SceneNode, scale: number): Fx | null {
@@ -1192,6 +1219,7 @@ export class Converter {
   warnings: string[] = [];
   private skipped = new Map<string, string[]>();
   private variables: VariableDefinition[] = [];
+  private assets: Item[] = [];
   private timeSampled = false;
   private size = [0, 0];
   /** False keys every sampled frame linearly (fidelity tests). */
@@ -1263,7 +1291,8 @@ export class Converter {
 
     // The last frame samples just before the loop wraps to 0.
     const seek = (fi: number) => {
-      const t = Math.min((fi * 1000) / fr, duration);
+      // A hair late, so a step landing on the frame has already switched.
+      const t = Math.min((fi * 1000) / fr + 1e-3, duration);
       loop.seek(duration > 0 && t >= duration ? duration - 1e-3 : t);
     };
     for (let f = 0; f <= op; f++) {
@@ -1314,7 +1343,8 @@ export class Converter {
       }
     }
 
-    const layers = this.layers(segs, recs, op);
+    this.assets = [];
+    const layers = this.layers(nest(segs, recs), recs, op);
     basisCache.clear();
     for (const [feature, ids] of this.skipped) {
       const list = ids
@@ -1334,7 +1364,7 @@ export class Converter {
       h,
       nm: "popkorn",
       ddd: 0,
-      assets: [],
+      assets: this.assets,
       layers,
     };
   }
@@ -1383,21 +1413,25 @@ export class Converter {
       for (const n of blended.slice(1))
         if (recs.get(n)!.blend !== recs.get(blended[0])!.blend)
           this.skip("nested mix-blend-mode keeps the outermost", n);
-      out.push(
-        layer(
-          seg.ctx.length ? seg.ctx.map((n) => `#${n.id}`).join(" ") : "scene",
-          seg.items,
-          op,
-          {
-            ...(blended.length
-              ? { bm: BLEND[recs.get(blended[0])!.blend] }
-              : {}),
-            ...(masks.length ? { hasMask: true, masksProperties: masks } : {}),
-            ...(matte ? { tt: TRACK_MATTE[matte.mode] } : {}),
-            ...(ef.length ? { ef } : {}),
-          },
-        ),
+      const main = layer(
+        seg.ctx.length ? seg.ctx.map((n) => `#${n.id}`).join(" ") : "scene",
+        seg.items,
+        op,
+        {
+          ...(blended.length ? { bm: BLEND[recs.get(blended[0])!.blend] } : {}),
+          ...(masks.length ? { hasMask: true, masksProperties: masks } : {}),
+          ...(matte ? { tt: TRACK_MATTE[matte.mode] } : {}),
+          ...(ef.length ? { ef } : {}),
+        },
       );
+      if (seg.comp) {
+        const { shapes: _, ...rest } = main;
+        const [w, h] = this.size;
+        const content = this.layers(seg.comp, recs, op);
+        const refId = `comp_${this.assets.length}`;
+        this.assets.push({ id: refId, layers: content });
+        out.push({ ...rest, ty: 0, refId, w, h });
+      } else out.push(main);
     }
     out.forEach((l, i) => {
       l.ind = i + 1;
@@ -1658,7 +1692,6 @@ export class Converter {
     ctx: SceneNode[],
   ): Segment[] {
     const rec = recs.get(node)!;
-    // NOTE: a blurred subtree split into several layers (inner clip/mask/blur) blurs per layer, not as one composite.
     const layered =
       node.clipPath ||
       node.mask ||
