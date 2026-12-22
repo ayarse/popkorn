@@ -219,15 +219,20 @@ export function AppHeader({
         {/* Owning a scene means editing it, not republishing it — the save,
             retag and delete controls live in the player toolbar. */}
         {!community?.mine && (
-          <Button
-            data-tour="publish"
-            size="sm"
-            className="gap-1.5"
-            onClick={onShare}
-          >
-            <Send className="size-3.5" />
-            <span className="hidden sm:inline">Publish an animation</span>
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                data-tour="publish"
+                size="sm"
+                className="gap-1.5"
+                onClick={onShare}
+              >
+                <Send className="size-3.5" />
+                <span className="hidden sm:inline">Publish</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Share with the community</TooltipContent>
+          </Tooltip>
         )}
         {community && !community.mine && (
           <Show
