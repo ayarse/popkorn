@@ -60,6 +60,7 @@ export function ExportMenu({
                 variant="ghost"
                 size="sm"
                 className="gap-1.5"
+                aria-label={exporting === null ? "Export" : undefined}
                 disabled={exporting !== null}
               >
                 <Film className="size-3.5" />

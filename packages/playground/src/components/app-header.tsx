@@ -211,6 +211,7 @@ export function AppHeader({
           variant="secondary"
           size="sm"
           className="beam-border gap-1.5"
+          aria-label="Import Lottie/SVG"
           onClick={onImport}
         >
           <Upload className="size-3.5" />
@@ -225,6 +226,7 @@ export function AppHeader({
                 data-tour="publish"
                 size="sm"
                 className="gap-1.5"
+                aria-label="Publish"
                 onClick={onShare}
               >
                 <Send className="size-3.5" />

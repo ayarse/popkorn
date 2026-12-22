@@ -73,7 +73,7 @@ export function BgPicker({
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon">
+            <Button variant="ghost" size="icon" aria-label="Background color">
               <BgSwatch
                 bg={PLAYER_BACKGROUNDS[bgIndex]}
                 className="size-4 border-border/60"
