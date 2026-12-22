@@ -68,12 +68,13 @@ function cloneShapeData(sd: ShapeData): ShapeData {
 export function cloneGradient(g: GradientData | null): GradientData | null {
   if (!g) return null;
   const stops = g.stops.map((s) => ({ offset: s.offset, color: s.color }));
-  const pt = (p?: GradientPoint) => (p ? { x: p.x, y: p.y } : undefined);
+  const pt = (p?: GradientPoint) => (p ? { ...p } : undefined);
   const interpolate = g.interpolate ? { ...g.interpolate } : undefined;
   if (g.type === "linear-gradient")
     return {
       type: "linear-gradient",
       angle: g.angle,
+      corner: g.corner,
       stops,
       from: pt(g.from),
       to: pt(g.to),
@@ -93,6 +94,7 @@ export function cloneGradient(g: GradientData | null): GradientData | null {
     type: "radial-gradient",
     stops,
     radius: g.radius,
+    size: g.size,
     at: pt(g.at),
     focal: pt(g.focal),
     repeating: g.repeating,

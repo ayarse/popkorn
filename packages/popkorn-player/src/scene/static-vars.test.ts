@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { parse, type Value } from "@popkorn/parser";
+import { buildSceneGraph } from "./builder.js";
 import { foldSiblingFns } from "./sibling.js";
 import { hasVariableReference, resolveStaticVars } from "./static-vars.js";
 
@@ -37,4 +38,20 @@ test("foldSiblingFns: folds sibling-index() inside random() operands", () => {
     count: 5,
   });
   expect(JSON.stringify(out)).not.toContain("sibling-index");
+});
+
+test("time-remap resolves a shared var() easing", () => {
+  const scene = buildSceneGraph(
+    parse(
+      ":root { --e0: cubic-bezier(0, 0, 1, 1); } #a { type: group; time-remap: 0s 0s var(--e0), 1s 3s; }",
+    ),
+  );
+  expect(scene.children[0].timeRemap).toEqual([
+    {
+      input: 0,
+      output: 0,
+      easing: { type: "cubic-bezier", x1: 0, y1: 0, x2: 1, y2: 1 },
+    },
+    { input: 1000, output: 3000, easing: undefined },
+  ]);
 });

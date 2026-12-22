@@ -440,10 +440,16 @@ auto-distributes it evenly; a `linear-gradient` with no angle defaults to
 
 #b {
   type: circle;
-  /* radial is centered on the shape's bbox, radius = half its diagonal */
+  /* radial is centered on the shape's bbox and reaches its farthest corner */
   fill: radial-gradient(#ffffff 0%, #000000 100%);
 }
 ```
+
+The usual CSS directions and positions work too: `to right`, `to top left`,
+`circle at 30% 30%`, `at top`, and the radial sizes `closest-side`,
+`closest-corner`, `farthest-side` and `farthest-corner` (the default).
+Percentages and side keywords are relative to the bbox, while `px` positions are
+in the shape's local space. An `ellipse` is drawn as a circle.
 
 A `linear-gradient` may instead give explicit `from`/`to` endpoints, and a
 `radial-gradient` an explicit center/`radius` and a `focal` highlight point
@@ -451,8 +457,7 @@ A `linear-gradient` may instead give explicit `from`/`to` endpoints, and a
 
 `conic-gradient` sweeps its stops around a center (pie slices, sunbursts). It
 takes an optional `from <angle>` start (0deg = up, clockwise, as CSS) and an
-optional `at <x>px <y>px` center in the shape's local space (defaults to the
-bbox center). Stop positions may be `%` or an angle in `deg` (fraction of the
+optional `at <x> <y>` center (defaults to the bbox center). Stop positions may be `%` or an angle in `deg` (fraction of the
 turn):
 
 ```css
@@ -477,7 +482,8 @@ A gradient `fill`/`stroke` is animatable in `@keyframes`: each stop's offset and
 color are interpolated, along with the linear angle, the conic `from`/`at`, and
 the radial radius/center/focal. The two endpoints must be *compatible*: same
 gradient type, same stop count, the same `repeating` flag, and the same
-explicit-geometry presence (both or neither specify `from`/`to`, `at`/`focal`),
+explicit geometry (both or neither specify `from`/`to`, `at`/`focal`, a radius
+or a corner, with positions in the same units),
 so stops pair up index-for-index. Incompatible gradients step (hold the
 departing value) instead of interpolating.
 

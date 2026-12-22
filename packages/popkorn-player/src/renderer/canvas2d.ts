@@ -4,7 +4,7 @@ import {
   applyCommandsToPath,
   computePathBounds,
 } from "../scene/path-parser.js";
-import { anchorX } from "../scene/shape-bounds.js";
+import { anchorX, cssFontFamily } from "../scene/shape-bounds.js";
 import type {
   BlendMode,
   FontStyle,
@@ -161,7 +161,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       if (document.fonts && document.fonts.status !== "loaded")
         this.rasterIncomplete = true;
     }
-    this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
+    this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${cssFontFamily(fontFamily)}`;
     this.ctx.textAlign =
       anchor === "middle" ? "center" : anchor === "end" ? "right" : "left";
     this.ctx.textBaseline = "alphabetic";
@@ -178,18 +178,22 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       height: fontSize,
     };
 
-    if (this.fillGradient) {
-      this.ctx.fillStyle = this.realizeGradient(this.fillGradient, bounds);
-      this.ctx.fillText(text, x, y);
-    } else if (this.fillColor) {
-      this.ctx.fillStyle = this.fillColor;
-      this.ctx.fillText(text, x, y);
-    }
-
-    const stroke = this.strokeGradient
-      ? this.realizeGradient(this.strokeGradient, bounds)
-      : this.strokeColor;
-    if (stroke) {
+    for (const which of paintOrderSequence(this.paintOrder)) {
+      if (which === "fill") {
+        const fill = this.fillGradient
+          ? this.realizeGradient(this.fillGradient, bounds)
+          : this.fillColor;
+        if (!fill) continue;
+        this.ctx.fillStyle = fill;
+        this.ctx.fillText(text, x, y);
+        continue;
+      }
+      const stroke = this.strokeGradient
+        ? this.realizeGradient(this.strokeGradient, bounds)
+        : this.strokeColor;
+      if (!stroke) continue;
+      this.ctx.lineJoin = this.lineJoin;
+      this.ctx.miterLimit = this.miterLimit;
       this.ctx.strokeStyle = stroke;
       this.ctx.lineWidth = this.strokeWidth;
       this.ctx.strokeText(text, x, y);

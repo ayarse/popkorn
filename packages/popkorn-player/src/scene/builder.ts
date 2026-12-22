@@ -179,6 +179,7 @@ const NUMERIC_SHAPE_PROPS = new Map<string, NumericShapeProp>([
 
 // Static :root var() folds at build only here; elsewhere var() stays a live binding.
 const STRUCTURAL_FOLD_PROPERTIES = new Set([
+  "time-remap",
   "d",
   "offset-path",
   "clip-path",

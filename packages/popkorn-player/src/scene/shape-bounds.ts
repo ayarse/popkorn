@@ -53,6 +53,16 @@ export function getShapeBounds(node: SceneNode): {
   }
 }
 
+/** Quote family names CSS can't read bare (a word starting with a digit); one invalid name voids ctx.font. */
+export function cssFontFamily(stack: string): string {
+  if (!/(^|[\s,])\d/.test(stack)) return stack;
+  return stack
+    .split(",")
+    .map((f) => f.trim())
+    .map((f) => (/(^|\s)\d/.test(f) && !/["']/.test(f) ? `"${f}"` : f))
+    .join(", ");
+}
+
 /** Left edge of a text run of `width` anchored at `x`, shifting like ctx.textAlign. */
 export function anchorX(x: number, width: number, anchor: TextAnchor): number {
   return anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
@@ -137,7 +147,7 @@ export function measureText(
     if (w === null) {
       const ctx = getScratchContext();
       if (ctx) {
-        ctx.font = `${t.fontStyle} ${t.fontWeight} ${t.fontSize}px ${t.fontFamily}`;
+        ctx.font = `${t.fontStyle} ${t.fontWeight} ${t.fontSize}px ${cssFontFamily(t.fontFamily)}`;
         w = ctx.measureText(line).width;
       } else {
         // NOTE: headless (no canvas) — estimate so tests/bun stay DOM-free.

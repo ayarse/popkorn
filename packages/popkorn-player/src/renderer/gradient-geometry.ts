@@ -3,7 +3,9 @@ import { mixOklab, mixOklch, oklabToRgba, rgbaToOklab } from "./oklab.js";
 import type {
   GradientData,
   GradientInterpolation,
+  GradientPoint,
   GradientStop,
+  RadialSize,
 } from "./types.js";
 
 // The shape's local bounding box a gradient is realized against.
@@ -163,7 +165,27 @@ function realizeStops(
   return finish(out);
 }
 
-/** Resolve against the local box: linear 0deg = up; radial defaults to box centre, half-diagonal radius. */
+/** A point in local space; box-relative axes are fractions of the paint box. */
+const resolvePoint = (p: GradientPoint, b: PaintBox) => ({
+  x: p.xBox ? b.x + p.x * b.width : p.x,
+  y: p.yBox ? b.y + p.y * b.height : p.y,
+});
+
+/** CSS circle sizing from its centre to the box. */
+function radialSize(
+  c: { x: number; y: number },
+  b: PaintBox,
+  size: RadialSize = "farthest-corner",
+): number {
+  const dx = [Math.abs(c.x - b.x), Math.abs(b.x + b.width - c.x)];
+  const dy = [Math.abs(c.y - b.y), Math.abs(b.y + b.height - c.y)];
+  const pick = size.startsWith("closest") ? Math.min : Math.max;
+  return size.endsWith("side")
+    ? pick(...dx, ...dy)
+    : Math.hypot(pick(...dx), pick(...dy));
+}
+
+/** Resolve against the local box: linear 0deg = up; radial defaults to box centre, farthest corner. */
 export function resolveGradient(
   g: GradientData,
   b: PaintBox,
@@ -173,7 +195,7 @@ export function resolveGradient(
   const stops = realizeStops(g.stops, g.repeating ?? false, g.interpolate);
 
   if (g.type === "conic-gradient") {
-    const c = g.at ?? { x: cx, y: cy };
+    const c = g.at ? resolvePoint(g.at, b) : { x: cx, y: cy };
     // CSS conic 0deg is up; Canvas startAngle is from +x, so shift by −90°.
     return {
       type: "conic",
@@ -186,16 +208,21 @@ export function resolveGradient(
 
   if (g.type === "linear-gradient") {
     if (g.from && g.to) {
+      const from = resolvePoint(g.from, b);
+      const to = resolvePoint(g.to, b);
       return {
         type: "linear",
-        x1: g.from.x,
-        y1: g.from.y,
-        x2: g.to.x,
-        y2: g.to.y,
+        x1: from.x,
+        y1: from.y,
+        x2: to.x,
+        y2: to.y,
         stops,
       };
     }
-    const rad = (g.angle * Math.PI) / 180;
+    // CSS aims a corner so the midpoint colour runs through the two beside it.
+    const rad = g.corner
+      ? Math.atan2(g.corner.x * b.height, -g.corner.y * b.width)
+      : (g.angle * Math.PI) / 180;
     const dx = Math.sin(rad);
     const dy = -Math.cos(rad);
     const len = Math.abs(b.width * dx) + Math.abs(b.height * dy);
@@ -209,19 +236,9 @@ export function resolveGradient(
     };
   }
 
-  if (g.at && g.radius != null) {
-    // Inner circle at the focal point when given, else concentric.
-    const f = g.focal ?? g.at;
-    return {
-      type: "radial",
-      cx: g.at.x,
-      cy: g.at.y,
-      r: g.radius,
-      fx: f.x,
-      fy: f.y,
-      stops,
-    };
-  }
-  const r = Math.hypot(b.width, b.height) / 2;
-  return { type: "radial", cx, cy, r, fx: cx, fy: cy, stops };
+  // Inner circle at the focal point when given, else concentric.
+  const c = g.at ? resolvePoint(g.at, b) : { x: cx, y: cy };
+  const f = g.focal ? resolvePoint(g.focal, b) : c;
+  const r = g.radius ?? radialSize(c, b, g.size);
+  return { type: "radial", cx: c.x, cy: c.y, r, fx: f.x, fy: f.y, stops };
 }

@@ -15,10 +15,12 @@ export interface GradientStop {
   color: string; // any CSS color string (hex or rgb/rgba)
 }
 
-// A 2D point in the shape's local coordinate space.
+// A 2D point in the shape's local coordinate space; an axis flagged `Box` is a fraction of the paint box.
 export interface GradientPoint {
   x: number;
   y: number;
+  xBox?: boolean;
+  yBox?: boolean;
 }
 
 // `in <space>` (CSS Images 4); absent = sRGB. Densified to sRGB stops before any backend sees it.
@@ -30,6 +32,7 @@ export interface GradientInterpolation {
 export interface LinearGradientData {
   type: "linear-gradient";
   angle: number; // CSS degrees: 0 = up, 90 = right
+  corner?: { x: -1 | 1; y: -1 | 1 }; // `to <side> <side>`; overrides `angle`, depends on the box
   stops: GradientStop[];
   // Explicit local-space endpoints (`from x y to x y`); override `angle`.
   from?: GradientPoint;
@@ -39,11 +42,18 @@ export interface LinearGradientData {
   interpolate?: GradientInterpolation;
 }
 
+export type RadialSize =
+  | "closest-side"
+  | "closest-corner"
+  | "farthest-side"
+  | "farthest-corner";
+
 export interface RadialGradientData {
   type: "radial-gradient";
   stops: GradientStop[];
   // Explicit local-space circle (`circle r at cx cy [from fx fy]`).
   radius?: number;
+  size?: RadialSize; // without a radius; defaults to farthest-corner
   at?: GradientPoint;
   focal?: GradientPoint; // inner-circle center (Lottie highlight); defaults to `at`
   repeating?: boolean; // `repeating-radial-gradient()` — tiles outward

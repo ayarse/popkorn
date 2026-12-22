@@ -361,8 +361,8 @@ fill: linear-gradient(45deg, #e94560, #4ecdc4 60%, #ffe66d);
 fill: radial-gradient(#fff, #000 100%);
 ```
 
-- Linear: optional leading angle (**default 180 = to-bottom**; render convention `0deg = up, 90deg = right`). Stops `color [offset%]`; omitted offsets evenly distributed.
-- Radial: centered on bounding box, radius = half box diagonal.
+- Linear: optional leading angle or `to right` / `to top left` (**default 180 = to-bottom**; render convention `0deg = up, 90deg = right`). Stops `color [offset%]`; omitted offsets evenly distributed.
+- Radial: centered on bounding box, reaching its farthest corner. `circle at 30% 30%`, `at top left` and `closest-side` / `farthest-side` / `closest-corner` work as in CSS; `%` and side keywords are bbox-relative. `ellipse` is drawn as a circle.
 
 **Explicit geometry** (leading keyword args, before the stops; coordinates in the shape's **local space**, `px`):
 

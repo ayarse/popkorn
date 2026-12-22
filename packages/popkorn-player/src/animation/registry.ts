@@ -7,6 +7,7 @@ import {
 } from "../renderer/oklab.js";
 import type {
   GradientData,
+  GradientPoint,
   PathCommand,
   RadialGradientData,
 } from "../renderer/types.js";
@@ -431,6 +432,10 @@ function interpolateFilter(
 
 // --- gradients ---
 
+// Both absent, or both in the same units per axis.
+const samePoint = (a?: GradientPoint, b?: GradientPoint): boolean =>
+  !!a === !!b && !!a?.xBox === !!b?.xBox && !!a?.yBox === !!b?.yBox;
+
 // Same type and stop count so stops pair index-for-index.
 export function gradientsCompatible(a: GradientData, b: GradientData): boolean {
   if (a.type !== b.type || a.stops.length !== b.stops.length) return false;
@@ -443,22 +448,33 @@ export function gradientsCompatible(a: GradientData, b: GradientData): boolean {
   )
     return false;
   if (a.type === "linear-gradient" && b.type === "linear-gradient") {
-    return !!a.from === !!b.from && !!a.to === !!b.to;
+    return (
+      samePoint(a.from, b.from) &&
+      samePoint(a.to, b.to) &&
+      a.corner?.x === b.corner?.x &&
+      a.corner?.y === b.corner?.y
+    );
   }
   if (a.type === "radial-gradient" && b.type === "radial-gradient") {
-    return !!a.at === !!b.at && !!a.focal === !!b.focal;
+    return (
+      samePoint(a.at, b.at) &&
+      samePoint(a.focal, b.focal) &&
+      a.size === b.size &&
+      (a.radius == null) === (b.radius == null)
+    );
   }
   if (a.type === "conic-gradient" && b.type === "conic-gradient") {
-    return !!a.at === !!b.at;
+    return samePoint(a.at, b.at);
   }
   return true;
 }
 
 const lerpPt = (
-  a: { x: number; y: number },
-  b: { x: number; y: number },
+  a: GradientPoint,
+  b: GradientPoint,
   t: number,
-) => ({
+): GradientPoint => ({
+  ...a,
   x: lerp(a.x, b.x, t),
   y: lerp(a.y, b.y, t),
 });
@@ -477,6 +493,7 @@ export function interpolateGradient(
     return {
       type: "linear-gradient",
       angle: lerp(a.angle, b.angle, t),
+      corner: a.corner,
       stops,
       from: a.from && b.from ? lerpPt(a.from, b.from, t) : undefined,
       to: a.to && b.to ? lerpPt(a.to, b.to, t) : undefined,
@@ -503,6 +520,7 @@ export function interpolateGradient(
       ra.radius != null && rb.radius != null
         ? lerp(ra.radius, rb.radius, t)
         : undefined,
+    size: ra.size,
     at: ra.at && rb.at ? lerpPt(ra.at, rb.at, t) : undefined,
     focal: ra.focal && rb.focal ? lerpPt(ra.focal, rb.focal, t) : undefined,
     repeating: ra.repeating,

@@ -292,3 +292,82 @@ test("interpolateGradient keeps the interpolation space", () => {
     expect(interpolateGradient(a, a, 0.5).interpolate).toEqual(a.interpolate);
   }
 });
+
+const BOX = { x: 10, y: 20, width: 100, height: 50 };
+const resolved = (fill: string) =>
+  resolveGradient(
+    gradientOf(`#r { type: rect; width: 50px; height: 50px; fill: ${fill} }`),
+    BOX,
+  );
+
+test("linear-gradient(to <side>) matches its CSS angle", () => {
+  const stops = "#f00, #00f";
+  for (const [side, deg] of [
+    ["top", 0],
+    ["right", 90],
+    ["bottom", 180],
+    ["left", 270],
+  ])
+    expect(resolved(`linear-gradient(to ${side}, ${stops})`)).toEqual(
+      resolved(`linear-gradient(${deg}deg, ${stops})`),
+    );
+  expect(resolved("linear-gradient(to right in oklab, red, blue)")).toEqual(
+    resolved("linear-gradient(90deg in oklab, red, blue)"),
+  );
+});
+
+test("linear-gradient(to <corner>) puts the midpoint on the neighbouring corners", () => {
+  for (const corner of ["top right", "right top"]) {
+    const g = resolved(`linear-gradient(to ${corner}, #f00, #00f)`);
+    if (g.type !== "linear") throw new Error(g.type);
+    const [dx, dy] = [g.x2 - g.x1, g.y2 - g.y1];
+    const at = (x: number, y: number) =>
+      ((x - g.x1) * dx + (y - g.y1) * dy) / (dx * dx + dy * dy);
+    expect(at(10, 20)).toBeCloseTo(0.5);
+    expect(at(110, 70)).toBeCloseTo(0.5);
+    expect(at(110, 20)).toBeCloseTo(1);
+  }
+});
+
+test("radial and conic positions take %, keywords and px, with CSS sizing", () => {
+  const radial = (prelude: string) => {
+    const g = resolved(`radial-gradient(${prelude}, #f00, #00f)`);
+    if (g.type !== "radial") throw new Error(g.type);
+    expect(g.stops.map((s) => s.color)).toEqual(["#f00", "#00f"]);
+    return [g.cx, g.cy, g.r];
+  };
+  const corner = Math.hypot(50, 25);
+  expect(radial("circle")).toEqual([60, 45, corner]);
+  expect(radial("ellipse at center")).toEqual([60, 45, corner]);
+  expect(radial("circle at 20% 20%")).toEqual([30, 30, Math.hypot(80, 40)]);
+  expect(radial("at top left")).toEqual([10, 20, Math.hypot(100, 50)]);
+  expect(radial("closest-side at 20% 20%")).toEqual([30, 30, 10]);
+  expect(radial("circle farthest-side at left")).toEqual([10, 45, 100]);
+  expect(radial("circle 7px at 50% 30px")).toEqual([60, 30, 7]);
+  expect(
+    resolved("conic-gradient(from 90deg at 0% 100%, #f00, #00f)"),
+  ).toMatchObject({ cx: 10, cy: 70, startAngle: 0 });
+});
+
+test("a word that is no colour never becomes a stop", () => {
+  const g = gradientOf(
+    "#r { type: rect; width: 50px; height: 50px; fill: linear-gradient(sideways, red, currentColor, blue) }",
+  );
+  expect(g.stops.map((s) => s.color)).toEqual([
+    "#ff0000",
+    "currentColor",
+    "#0000ff",
+  ]);
+});
+
+test("box-relative and px centres don't blend; matching units do", () => {
+  const g = (at: string) =>
+    gradientOf(
+      `#r { type: rect; width: 50px; height: 50px; fill: radial-gradient(circle at ${at}, #f00, #00f) }`,
+    );
+  expect(gradientsCompatible(g("0% 0%"), g("10px 10px"))).toBe(false);
+  expect(gradientsCompatible(g("0% 0%"), g("100% 50%"))).toBe(true);
+  expect(interpolateGradient(g("0% 0%"), g("100% 50%"), 0.5)).toMatchObject({
+    at: { x: 0.5, y: 0.25, xBox: true, yBox: true },
+  });
+});

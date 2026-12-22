@@ -5,7 +5,7 @@ import {
   multiplyMatrices,
 } from "../scene/matrix.js";
 import { computePathBounds, roundedRectPath } from "../scene/path-parser.js";
-import { anchorX } from "../scene/shape-bounds.js";
+import { anchorX, cssFontFamily } from "../scene/shape-bounds.js";
 import type {
   BlendMode,
   FontStyle,
@@ -460,7 +460,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     const el = this.allocShape("text");
     this.setAttr(el, "x", String(x));
     this.setAttr(el, "y", String(y));
-    this.setAttr(el, "font-family", fontFamily);
+    this.setAttr(el, "font-family", cssFontFamily(fontFamily));
     this.setAttr(el, "font-size", String(fontSize));
     this.setAttr(el, "font-weight", fontWeight);
     this.setAttr(el, "font-style", fontStyle === "normal" ? null : fontStyle);

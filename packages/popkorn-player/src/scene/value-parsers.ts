@@ -18,10 +18,12 @@ import type { HueMethod } from "../renderer/oklab.js";
 import type {
   GradientData,
   GradientInterpolation,
+  GradientPoint,
   GradientStop,
   PathCommand,
+  RadialSize,
 } from "../renderer/types.js";
-import { colorStringFromValue } from "./color.js";
+import { canonicalColor, colorStringFromValue } from "./color.js";
 import { parsePath } from "./path-parser.js";
 import type { PendingMask } from "./post-build.js";
 import type {
@@ -140,6 +142,54 @@ export function parsePaint(
 
 const ANGLE_UNITS: readonly string[] = ["deg", "rad", "grad", "turn"];
 
+const RADIAL_SIZES: ReadonlySet<string> = new Set<RadialSize>([
+  "closest-side",
+  "closest-corner",
+  "farthest-side",
+  "farthest-corner",
+]);
+
+const isColorKeyword = (color: string): boolean =>
+  canonicalColor(color) !== null || color.toLowerCase() === "currentcolor";
+
+// CSS <position> from args[i]: lengths, percentages or side keywords; a lone value centres the other axis.
+function readPosition(
+  args: Value[],
+  i: number,
+): { point: GradientPoint; next: number } | null {
+  const sides: Record<string, number> = {
+    left: 0,
+    top: 0,
+    right: 1,
+    bottom: 1,
+  };
+  const read = (v?: Value) => {
+    if (!v) return null;
+    if (isKeywordValue(v)) {
+      if (v.value === "center") return { v: 0.5, box: true, axis: null };
+      const at = sides[v.value];
+      if (at === undefined) return null;
+      const axis = v.value === "left" || v.value === "right" ? "x" : "y";
+      return { v: at, box: true, axis };
+    }
+    if (isLengthValue(v) && v.unit === "%")
+      return { v: v.value / 100, box: true, axis: null };
+    if (isLengthValue(v) || isNumberValue(v))
+      return { v: getNumericValue(v), box: false, axis: null };
+    return null;
+  };
+  const a = read(args[i]);
+  if (!a) return null;
+  const b = read(args[i + 1]);
+  const centre = { v: 0.5, box: true, axis: null };
+  const swap = a.axis === "y" || b?.axis === "x";
+  const [x, y] = swap ? [b ?? centre, a] : [a, b ?? centre];
+  const point: GradientPoint = { x: x.v, y: y.v };
+  if (x.box) point.xBox = true;
+  if (y.box) point.yBox = true;
+  return { point, next: i + (b ? 2 : 1) };
+}
+
 // Flattened gradient args → GradientData; null without color stops.
 function parseGradient(func: FunctionValue): GradientData | null {
   // `repeating-<kind>()` tiles the stop run; otherwise the kind carries through.
@@ -201,69 +251,66 @@ function parseGradient(func: FunctionValue): GradientData | null {
   }
   eatInterpolation();
 
-  // `at <x>px <y>px` centre, shared by conic and radial.
-  let at: { x: number; y: number } | undefined;
-
-  // conic: `from <angle>` (0 = up, clockwise), `at` defaults to the box centre.
-  let fromAngle = 0;
-  if (isConic) {
-    for (;;) {
-      const kw = keywordAt(i);
-      if (kw === "from" && args[i + 1] && num(args[i + 1]) != null) {
-        fromAngle = num(args[i + 1])!;
-        i += 2;
-        continue;
-      }
-      if (kw === "at") {
-        const x = num(args[i + 1]);
-        const y = num(args[i + 2]);
-        if (x != null && y != null) {
-          at = { x, y };
-          i += 3;
-          continue;
-        }
-      }
-      break;
+  // `to right`, `to top left`: a side is an angle, a corner depends on the box.
+  let corner: { x: -1 | 1; y: -1 | 1 } | undefined;
+  if (isLinear && keywordAt(i) === "to") {
+    const p = readPosition(args, i + 1);
+    if (p && args.slice(i + 1, p.next).every(isKeywordValue)) {
+      const x = Math.sign(p.point.x - 0.5);
+      const y = Math.sign(p.point.y - 0.5);
+      if (x && y) corner = { x: x as -1 | 1, y: y as -1 | 1 };
+      else angle = x ? (x > 0 ? 90 : 270) : y > 0 ? 180 : 0;
+      i = p.next;
     }
   }
 
+  // Centre, shared by conic and radial.
+  let at: GradientPoint | undefined;
+  // conic: `from <angle>` (0 = up, clockwise).
+  let fromAngle = 0;
   // Lottie geometry: linear `from/to`, radial `circle <r> at … [from <focal>]`.
-  let from: { x: number; y: number } | undefined;
-  let to: { x: number; y: number } | undefined;
+  let from: GradientPoint | undefined;
+  let to: GradientPoint | undefined;
   let radius: number | undefined;
-  let focal: { x: number; y: number } | undefined;
-  while (!isConic && keywordAt(i) !== null) {
+  let size: RadialSize | undefined;
+  let focal: GradientPoint | undefined;
+  for (;;) {
     const kw = keywordAt(i);
     const x = num(args[i + 1]);
-    if (kw === "circle" && x != null) {
-      radius = x;
+    if (isConic && kw === "from" && x != null) {
+      fromAngle = x;
       i += 2;
       continue;
     }
-    const y = num(args[i + 2]);
-    if (kw === "at" && x != null && y != null) {
-      at = { x, y };
-      i += 3;
+    if (kw === "at" || (!isConic && (kw === "to" || kw === "from"))) {
+      const p = readPosition(args, i + 1);
+      if (!p) break;
+      if (kw === "at") at = p.point;
+      else if (kw === "to") to = p.point;
+      else if (isLinear) from = p.point;
+      else focal = p.point;
+      i = p.next;
       continue;
     }
-    if (kw === "to" && x != null && y != null) {
-      to = { x, y };
-      i += 3;
-      continue;
-    }
-    if (kw === "from" && x != null && y != null) {
-      if (isLinear) from = { x, y };
-      else focal = { x, y };
-      i += 3;
-      continue;
-    }
-    break; // unknown keyword — leave it for the stop loop to skip
+    if (kind !== "radial-gradient") break;
+    // NOTE: an ellipse paints as a circle of its longer radius; the backends have no elliptical gradient.
+    if (kw === "circle" || kw === "ellipse") i++;
+    else if (kw !== null && RADIAL_SIZES.has(kw)) {
+      size = kw as RadialSize;
+      i++;
+    } else if (num(args[i]) != null)
+      radius = Math.max(radius ?? 0, num(args[i++])!);
+    else break;
   }
+  eatInterpolation();
 
   const stops: GradientStop[] = [];
   while (i < args.length) {
-    const color = colorStringFromValue(args[i++]);
-    if (color === null) continue; // skip anything that isn't a color
+    const arg = args[i++];
+    const color = colorStringFromValue(arg);
+    // Skip anything that isn't a color; a bad stop makes the canvas throw.
+    if (color === null || (isKeywordValue(arg) && !isColorKeyword(color)))
+      continue;
     let offset: number | null = null;
     const next = args[i];
     // `%` for every kind; conic also accepts `deg` (fraction of a turn).
@@ -305,6 +352,7 @@ function parseGradient(func: FunctionValue): GradientData | null {
     ? {
         type: "linear-gradient",
         angle,
+        corner,
         stops,
         from,
         to,
@@ -315,6 +363,7 @@ function parseGradient(func: FunctionValue): GradientData | null {
         type: "radial-gradient",
         stops,
         radius,
+        size,
         at,
         focal,
         repeating,
