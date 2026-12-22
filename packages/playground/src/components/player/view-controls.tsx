@@ -83,7 +83,7 @@ export function BgPicker({
         </TooltipTrigger>
         <TooltipContent>Background color</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" className="w-48 p-1.5">
+      <PopoverContent align="end" className="w-64 p-1.5">
         <BgSwatchGrid bgIndex={bgIndex} onSelect={onSelect} />
       </PopoverContent>
     </Popover>
