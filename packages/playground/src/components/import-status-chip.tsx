@@ -66,7 +66,9 @@ export function ImportStatusChip({
             ) : (
               <Check className="size-3.5 text-emerald-500" />
             )}
-            <span className="max-w-[160px] truncate">{label}</span>
+            <span className="max-w-[160px] truncate max-xl:hidden">
+              {label}
+            </span>
             {warnings.length > 0 && (
               <Badge variant="warning" shape="count">
                 {warnings.length}w

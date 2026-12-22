@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import {
   BookText,
   ChevronDown,
+  CircleUser,
   Flag,
   HelpCircle,
   Images,
@@ -31,7 +32,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { exampleIndex } from "@/examples";
-import { useIsMobile } from "@/hooks/use-is-mobile";
+import { useIsMobile, useMediaQuery } from "@/hooks/use-is-mobile";
 import type { CommunityScene } from "@/hooks/use-scene";
 import { track } from "@/lib/analytics";
 import type { ImportResult } from "@/lib/import-size";
@@ -72,6 +73,8 @@ export function AppHeader({
   onOpenCopilot: () => void;
 }) {
   const isMobile = useIsMobile();
+  // The full row needs about 860px, plus the import chip.
+  const compact = useMediaQuery("(max-width: 1151px)");
   // Keyed on the scene id so opening another scene re-arms the button.
   const [reportedId, setReportedId] = useState<string | null>(null);
   const reported = community !== null && reportedId === community.id;
@@ -98,28 +101,23 @@ export function AppHeader({
   );
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 max-sm:gap-1">
       <BrandMark
         suffix={
-          <span className="ml-1.5 hidden text-[13px] font-normal text-muted-foreground sm:inline">
+          <span className="ml-1.5 hidden text-[13px] font-normal text-muted-foreground lg:inline">
             Workspace
           </span>
         }
       />
 
-      {/* Below `sm` the three destinations, the tour and the repo link fold
+      {/* When compact the three destinations, the tour and the repo link fold
           into one menu — the scene actions are what people came to press, and
           they're what the row has width for. Swapped by media query rather
           than CSS-hidden twins so `[data-tour]` matches one live element. */}
-      {isMobile ? (
+      {compact ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button
-              data-tour="examples"
-              variant="ghost"
-              size="icon"
-              aria-label="Menu"
-            >
+            <Button variant="ghost" size="icon" aria-label="Menu">
               <Menu className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -127,10 +125,19 @@ export function AppHeader({
             align="start"
             className="max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
           >
-            <DropdownMenuItem onSelect={onOpenCopilot}>
-              <Sparkles className="size-3.5" />
-              Copilot
-            </DropdownMenuItem>
+            {isMobile && (
+              <>
+                <DropdownMenuItem onSelect={onOpenCopilot}>
+                  <Sparkles className="size-3.5" />
+                  Copilot
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onImport}>
+                  <Upload className="size-3.5" />
+                  Import Lottie/SVG
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem asChild>
               <Link to="/docs/{-$section}">
                 <BookText className="size-3.5" />
@@ -158,8 +165,6 @@ export function AppHeader({
                 GitHub
               </a>
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {exampleItems}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
@@ -187,44 +192,46 @@ export function AppHeader({
             <Images className="size-3.5" />
             Community
           </Link>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                data-tour="examples"
-                variant="ghost"
-                size="sm"
-                className="gap-1.5"
-              >
-                Examples
-                <ChevronDown className="size-3.5 opacity-60" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              className="max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
-            >
-              {exampleItems}
-            </DropdownMenuContent>
-          </DropdownMenu>
         </>
       )}
 
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            data-tour="examples"
+            variant="ghost"
+            size="sm"
+            className="gap-1.5"
+          >
+            Examples
+            <ChevronDown className="size-3.5 opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
+        >
+          {exampleItems}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
       <div className="ml-auto flex min-w-0 items-center gap-2">
-        {importResult && (
+        {importResult && !isMobile && (
           <ImportStatusChip result={importResult} onDismiss={onDismissImport} />
         )}
-        <Button
-          data-tour="import"
-          variant="secondary"
-          size="sm"
-          className="beam-border gap-1.5"
-          aria-label="Import Lottie/SVG"
-          onClick={onImport}
-        >
-          <Upload className="size-3.5" />
-          <span className="hidden sm:inline">Import Lottie/SVG</span>
-        </Button>
+        {!isMobile && (
+          <Button
+            data-tour="import"
+            variant="secondary"
+            size="sm"
+            className="beam-border gap-1.5"
+            aria-label="Import Lottie/SVG"
+            onClick={onImport}
+          >
+            <Upload className="size-3.5" />
+            <span className="hidden md:inline">Import Lottie/SVG</span>
+          </Button>
+        )}
         {/* Owning a scene means editing it, not republishing it — the save,
             retag and delete controls live in the player toolbar. */}
         {!community?.mine && (
@@ -238,7 +245,7 @@ export function AppHeader({
                 onClick={onShare}
               >
                 <Send className="size-3.5" />
-                <span className="hidden sm:inline">Publish</span>
+                <span className="hidden md:inline">Publish</span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>Share with the community</TooltipContent>
@@ -287,7 +294,7 @@ export function AppHeader({
             </Tooltip>
           </Show>
         )}
-        {!isMobile && (
+        {!compact && (
           <>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -319,9 +326,15 @@ export function AppHeader({
           when="signed-in"
           fallback={
             <SignInButton mode="modal">
-              <Button variant="ghost" size="sm">
-                Sign in
-              </Button>
+              {isMobile ? (
+                <Button variant="ghost" size="icon" aria-label="Sign in">
+                  <CircleUser className="size-4" />
+                </Button>
+              ) : (
+                <Button variant="ghost" size="sm">
+                  Sign in
+                </Button>
+              )}
             </SignInButton>
           }
         >
