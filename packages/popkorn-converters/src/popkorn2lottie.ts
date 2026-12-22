@@ -552,8 +552,17 @@ function shapeCommands(sd: ShapeData): PathCommand[] | null {
     case "rect": {
       const { x, y, width: w, height: h } = sd;
       if (sd.cornerRadii) return roundedRectPath(x, y, w, h, sd.cornerRadii);
-      const r = cornerRadius(sd);
-      if (r > 0) return roundedRectPath(x, y, w, h, [r, r, r, r]);
+      const [rx, ry] = cornerRadius(sd);
+      // Oval corners are round ones in a space squashed by k.
+      const k = rx > 0 && ry > 0 ? ry / rx : 1;
+      if (rx > 0 && ry > 0)
+        return roundedRectPath(x, y / k, w, h / k, [rx, rx, rx, rx]).map((c) =>
+          c.type === "A"
+            ? { ...c, ry: c.ry * k, y: c.y * k }
+            : c.type === "M" || c.type === "L"
+              ? { ...c, y: c.y * k }
+              : c,
+        );
       return [
         { type: "M", x, y },
         { type: "L", x: x + w, y },
@@ -596,10 +605,11 @@ function shapeCommands(sd: ShapeData): PathCommand[] | null {
   }
 }
 
-/** Uniform corner radius; an unset radius follows the other, as in SVG and the player. */
-function cornerRadius(sd: { rx: number; ry: number }): number {
-  // NOTE: elliptical corners (rx != ry) round to the smaller radius; Lottie rc has one r.
-  return Math.max(0, Math.min(sd.rx || sd.ry, sd.ry || sd.rx));
+type RectShape = Extract<ShapeData, { type: "rect" }>;
+
+/** Corner radii; an unset one follows the other, as in SVG and the player. */
+function cornerRadius(sd: RectShape): [number, number] {
+  return [Math.max(0, sd.rx || sd.ry), Math.max(0, sd.ry || sd.rx)];
 }
 
 function paintBox(sd: ShapeData) {
@@ -1683,17 +1693,6 @@ export class Converter {
     );
     // Lottie el/rc start at a different point than Popkorn's outline, so trims and dashes need the exact path.
     const geom = this.geometry(rec, trimmed || n.strokeDashArray.length > 0);
-    if (
-      snaps.some(
-        (s) =>
-          s.shape.type === "rect" &&
-          !s.shape.cornerRadii &&
-          s.shape.rx > 0 &&
-          s.shape.ry > 0 &&
-          s.shape.rx !== s.shape.ry,
-      )
-    )
-      this.skip("elliptical rect corners exported with the smaller radius", n);
 
     const fillOn = snaps.some((s) => s.fill && !s.fillG);
     const fillGOn = snaps.some((s) => s.fillG);
@@ -1789,8 +1788,13 @@ export class Converter {
   private geometry(rec: Rec, trimmed: boolean): Item[] {
     const snaps = rec.snaps;
     const sd0 = snaps[0].shape;
-    if (!trimmed && sd0.type === "rect" && !sd0.cornerRadii) {
-      type RectShape = Extract<ShapeData, { type: "rect" }>;
+    // Lottie rects have one corner radius, so oval corners need the exact path.
+    const oval = snaps.some((s) => {
+      if (s.shape.type !== "rect") return false;
+      const [rx, ry] = cornerRadius(s.shape);
+      return rx !== ry;
+    });
+    if (!trimmed && !oval && sd0.type === "rect" && !sd0.cornerRadii) {
       const rs = (fn: (r: RectShape) => Vec) =>
         chan(rec, (s) => fn(s.shape as RectShape));
       return [
@@ -1806,7 +1810,7 @@ export class Converter {
             EPS,
           ),
           r: prop(
-            rs((r) => [cornerRadius(r)]),
+            rs((r) => [cornerRadius(r)[0]]),
             EPS,
             true,
           ),

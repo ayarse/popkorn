@@ -23,8 +23,6 @@ const PLAIN: Record<string, string> = {
     "Effects inside a mask",
   "clip-path/mask under a blur exported with a sharp edge":
     "Soft edges on blurred, clipped shapes",
-  "elliptical rect corners exported with the smaller radius":
-    "Oval rounded corners (become circular)",
 };
 
 export interface LottieLoss {

@@ -267,11 +267,22 @@ describe("popkorn2lottie", () => {
     expect(shape[0]).toMatchObject({ ty: "rc", r: { k: 8 } });
   });
 
-  test("elliptical rect corners warn", () => {
-    const { warnings } = node(
+  test("oval rect corners export as the exact path", () => {
+    const { shape, warnings } = node(
       `#r { type: rect; width: 40px; height: 20px; rx: 12px; ry: 4px; fill: #f00; }`,
     );
-    expect(warnings.some((w) => w.includes("elliptical"))).toBe(true);
+    expect(warnings).toEqual([]);
+    expect(shape[0].ty).toBe("sh");
+    expect(shape[0].ks.k.v).toEqual([
+      [12, 0],
+      [28, 0],
+      [40, 4],
+      [40, 16],
+      [28, 20],
+      [12, 20],
+      [0, 16],
+      [0, 4],
+    ]);
   });
 
   test("backwards trim exports an empty window, not Lottie's swapped one", () => {
