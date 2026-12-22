@@ -67,7 +67,7 @@ test("keyword points match the player's named curves", () => {
 test("every preset is a player-supported easing and matches itself", () => {
   for (const p of EASING_PRESETS) {
     expect(isEasing(p.value)).toBe(true);
-    expect(parseEasing(p.value).kind).not.toBe("raw");
+    expect(toTimingFunction(p.value)).not.toBeNull();
     expect(matchPreset(p.value)).toBe(p);
   }
   expect(matchPreset("cubic-bezier(.34,1.56,.64,1)")?.label).toBe("Back out");
@@ -113,4 +113,26 @@ test("formatTimingFunction round-trips player values", () => {
   });
   expect(lin).toBe("linear(0 0%, 1.2 40%, 1 100%)");
   expect(isEasing(lin)).toBe(true);
+});
+
+test("bounce and elastic presets start at 0, end at 1 and read back as drawn", () => {
+  const at = (label: string, t: number) => {
+    const p = EASING_PRESETS.find((x) => x.label === label)!;
+    return applyEasing(t, toTimingFunction(p.value)!);
+  };
+  for (const label of ["Bounce out", "Elastic out"]) {
+    expect(at(label, 0)).toBe(0);
+    expect(at(label, 1)).toBe(1);
+  }
+  expect(at("Bounce out", 1 / 2.75)).toBeCloseTo(1, 1); // first landing
+  expect(at("Bounce out", 1.5 / 2.75)).toBeCloseTo(0.75, 2); // top of the rebound
+  expect(at("Elastic out", 0.15)).toBeGreaterThan(1.3);
+  expect(toTimingFunction("linear(0, 0.5 40%, 1)")).toEqual({
+    type: "linear",
+    points: [
+      { input: 0, output: 0 },
+      { input: 0.4, output: 0.5 },
+      { input: 1, output: 1 },
+    ],
+  });
 });

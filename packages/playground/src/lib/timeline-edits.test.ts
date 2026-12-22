@@ -844,3 +844,16 @@ test("with an authored duration, a track stretches up to it but not past it", ()
   expect(ok(setSceneDuration(src, 6500))).toContain("duration: 6.5s;");
   expect(setSceneDuration(plain, 1000).ok).toBe(false);
 });
+
+test("a linear() easing goes in and out of the shorthand whole", () => {
+  const src = `@keyframes a { 100% { opacity: 0; } }
+@keyframes b { 100% { r: 2px; } }
+#d { type: circle; animation: a 1s linear(0 0%, 1.1 40%, 1 100%), b 2s ease; }`;
+  const out = ok(
+    setAnimationTimingFunction(src, "#d", "b", "linear(0 0%, 0.5 20%, 1 100%)"),
+  );
+  expect(out).toContain(
+    "a 1s linear(0 0%, 1.1 40%, 1 100%), b 2s linear(0 0%, 0.5 20%, 1 100%)",
+  );
+  expect(ok(setAnimationTimingFunction(out, "#d", "b", "ease"))).toBe(src);
+});

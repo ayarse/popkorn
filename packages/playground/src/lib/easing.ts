@@ -1,4 +1,5 @@
-import type { TimingFunction } from "@popkorn/player";
+import { parse } from "@popkorn/parser";
+import { buildSceneGraph, type TimingFunction } from "@popkorn/player";
 
 /** Cubic-bezier control points `[x1, y1, x2, y2]`. */
 export type BezierPoints = [number, number, number, number];
@@ -65,6 +66,7 @@ export function toTimingFunction(value: string): TimingFunction | null {
     const [x1, y1, x2, y2] = parsed.points;
     return { type: "cubic-bezier", x1, y1, x2, y2 };
   }
+  if (/^linear\([^;{}]+\)$/.test(t)) return linearPoints(t);
   const s = STEPS_RE.exec(t);
   if (!s) return null;
   const pos =
@@ -78,6 +80,56 @@ export function toTimingFunction(value: string): TimingFunction | null {
     >["position"],
   };
 }
+
+/** `linear()` as the player reads it (missing inputs filled in). */
+function linearPoints(value: string): TimingFunction | null {
+  try {
+    const scene = parse(
+      `#e { animation: k 1s; animation-timing-function: ${value}; } @keyframes k { 100% { opacity: 0; } }`,
+    );
+    const tf = buildSceneGraph(scene).children[0].animations[0].timingFunction;
+    return typeof tf === "object" && tf.type === "linear" ? tf : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `fn` as `linear()` through the given inputs. */
+const sampled = (fn: (t: number) => number, inputs: number[]): string =>
+  formatTimingFunction({
+    type: "linear",
+    points: inputs.map((input) => ({ input, output: fn(input) })),
+  });
+
+/** `count` even steps from `a` up to, not including, `b`. */
+const steps = (a: number, b: number, count: number): number[] =>
+  Array.from({ length: count }, (_, i) => a + ((b - a) * i) / count);
+
+// Penner's bounce: parabolas landing at these inputs.
+const LANDINGS = [1 / 2.75, 2 / 2.75, 2.5 / 2.75];
+function bounceOut(t: number): number {
+  const i = LANDINGS.filter((l) => t >= l).length;
+  const [top, height] = [
+    [0, 0],
+    [1.5 / 2.75, 0.75],
+    [2.25 / 2.75, 0.9375],
+    [2.625 / 2.75, 0.984375],
+  ][i];
+  return 7.5625 * (t - top) ** 2 + height;
+}
+const elasticOut = (t: number): number =>
+  t <= 0 || t >= 1
+    ? t
+    : 2 ** (-10 * t) * Math.sin(((t * 10 - 0.75) * 2 * Math.PI) / 3) + 1;
+
+const BOUNCE_INPUTS = [
+  ...steps(0, LANDINGS[0], 6),
+  ...steps(LANDINGS[0], LANDINGS[1], 6),
+  ...steps(LANDINGS[1], LANDINGS[2], 4),
+  ...steps(LANDINGS[2], 1, 2),
+  1,
+];
+const ELASTIC_INPUTS = [...steps(0, 0.6, 24), ...steps(0.6, 1, 6), 1];
 
 export interface EasingPreset {
   label: string;
@@ -95,6 +147,8 @@ export const EASING_PRESETS: EasingPreset[] = [
   { label: "Back in", value: "cubic-bezier(0.36, 0, 0.66, -0.56)" },
   { label: "Back out", value: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
   { label: "Back in-out", value: "cubic-bezier(0.68, -0.6, 0.32, 1.6)" },
+  { label: "Bounce out", value: sampled(bounceOut, BOUNCE_INPUTS) },
+  { label: "Elastic out", value: sampled(elasticOut, ELASTIC_INPUTS) },
   { label: "Hold", value: "step-end" },
   { label: "Jump", value: "step-start" },
 ];

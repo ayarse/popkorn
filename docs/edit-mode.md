@@ -212,8 +212,10 @@ same popover.
 ### Easing
 
 An animation's easing field opens a curve editor: drag the two handles, or pick
-a preset (Linear, the CSS eases, Expo out, Back in/out, and the Hold and Jump
-steps). With a handle focused, the arrow keys move it in small steps.
+a preset (Linear, the CSS eases, Expo out, Back in/out, Bounce out, Elastic out,
+and the Hold and Jump steps). With a handle focused, the arrow keys move it in
+small steps. Bounce and Elastic are written as `linear()` curves, which have no
+handles to drag; edit them as text.
 
 ### Scene settings
 
