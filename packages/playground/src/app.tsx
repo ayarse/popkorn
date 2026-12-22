@@ -270,9 +270,8 @@ function App({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Desktop collapses source by default (canvas-first); mobile keeps its stacked
-  // player-on-top / editor-below layout.
-  const [sourceCollapsed, setSourceCollapsedState] = useState(false);
+  // Source starts collapsed: the canvas comes first.
+  const [sourceCollapsed, setSourceCollapsedState] = useState(true);
 
   const setSourceCollapsed = (collapsed: boolean) => {
     setSourceCollapsedState(collapsed);
@@ -282,7 +281,6 @@ function App({
   };
 
   useEffect(() => {
-    if (window.matchMedia("(max-width: 639px)").matches) return;
     let storedSource: string | null = null;
     let savedMode: string | null = null;
     try {
@@ -295,9 +293,7 @@ function App({
       setStoredMode("edit");
       setPanelTab("inspector");
     }
-    setSourceCollapsedState(
-      storedSource !== null ? storedSource === "1" : true,
-    );
+    setSourceCollapsedState(storedSource !== "0");
   }, []);
 
   // First-run onboarding tour — fire once the layout has painted so every
