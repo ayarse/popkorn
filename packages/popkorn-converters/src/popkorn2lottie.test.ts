@@ -1230,13 +1230,61 @@ test("a morph between mismatched paths exports as one keyed shape", () => {
   }
 });
 
+test("a path that starts late or swaps structure keeps one vertex count", () => {
+  const ks = (rule: string, frames: string) => {
+    const { lottie, warnings } = convertPopkorn(`
+      :root { width: 100px; height: 100px; }
+      #p { type: path; fill: #000; ${rule} }
+      @keyframes m { ${frames} }
+    `);
+    expect(warnings).toEqual([]);
+    let k: any[] = [];
+    JSON.stringify(lottie, (_, v) => {
+      if (v?.ty === "sh") k = v.ks.k;
+      return v;
+    });
+    const shapes = k.map((x) => x.s[0]);
+    expect(new Set(shapes.map((s) => `${s.c}:${s.v.length}`)).size).toBe(1);
+    return { k, shapes };
+  };
+  // A point until the delayed animation starts, then one smooth morph.
+  const late = ks(
+    "animation: m 1s linear 1s 1 forwards;",
+    "0% { d: 'M0 0 L9 0 L9 9 Z'; } 100% { d: 'M0 0 L50 0 L50 50 Z'; }",
+  );
+  expect(new Set(late.shapes[0].v.map(String)).size).toBe(1);
+  expect(late.k.length).toBeLessThanOrEqual(4);
+  expect(late.shapes[late.shapes.length - 1].v).toEqual([
+    [0, 0],
+    [50, 0],
+    [50, 50],
+  ]);
+  // An authored swap stays one jump.
+  const swap = ks(
+    "d: 'M0 0 L9 0 L9 9 Z'; animation: m 1s step-end infinite;",
+    "50% { d: 'M0 0 L9 0 L9 9 L0 9 Z'; }",
+  );
+  expect(swap.k[0].h).toBe(1);
+  expect(swap.shapes.map((s) => s.v)).toContainEqual([
+    [0, 0],
+    [9, 0],
+    [9, 9],
+    [9, 9],
+  ]);
+  // Closed beside open: the closing edge is drawn.
+  const open = ks(
+    "d: 'M0 0 L9 0 L9 9 Z'; animation: m 1s step-end infinite;",
+    "50% { d: 'M0 0 L9 0 L9 9'; }",
+  );
+  expect(open.shapes[0].v[3]).toEqual([0, 0]);
+});
+
 test("popkornExportWarnings gives the export's warnings", () => {
   const src = `
     :root { width: 100px; height: 100px; }
-    #p { type: path; d: 'M0 0 L9 0 L9 9 Z'; fill: #000; animation: m 1s step-end infinite; }
+    #p { type: rect; width: 9px; height: 9px; fill: conic-gradient(#000, #fff); }
     #b { type: rect; width: 50px; height: 50px; fill: #f00; filter: hue-rotate(40deg);
       clip-path: path('M0 0 L20 0 L20 20 Z'); animation: x 1s ease infinite; }
-    @keyframes m { 50% { d: 'M0 0 L9 0 L9 9 L0 9 Z'; } }
     @keyframes x { 50% { transform: translate(40px, 10px); } }
   `;
   const { warnings } = convertPopkorn(src);

@@ -78,7 +78,6 @@ results. Every warning names the exact node id(s) affected:
 | `text not exported` / `image not exported` | Text and raster image nodes are not emitted by the Lottie exporter today. | Yes, as-is |
 | `filter/box-shadow not exported` | Lottie effects support `blur()` and `drop-shadow()` (in that order), not `box-shadow` or other CSS filters. | Yes, as-is |
 | `conic gradient not exported` | Lottie only defines linear and radial gradients. | Yes, as-is |
-| `morph between incompatible paths exported as holds` | Lottie shape morphs require the same vertex count and closedness across keyframes. Popkorn matches paths for you, so this is left for held (`step-end`) swaps between different paths and for paths too detailed to match. | Yes, as-is |
 | `animated z-index uses its first-frame order` | Lottie layer order is fixed at export time. | Yes, as-is |
 | `nested mix-blend-mode keeps the outermost` / `nested mask keeps only its outermost matte` | Lottie allows one blend mode and one track matte per layer. | Yes, as-is |
 | `clip-path/mask under a blur exported with a sharp edge` | Lottie applies effects before masks/mattes; Popkorn blurs after clipping. | Yes, as-is |

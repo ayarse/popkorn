@@ -993,27 +993,58 @@ const signature = (c: Contour | undefined) =>
   c ? `${+c.c}:${c.v.length}` : "-";
 const EMPTY: Contour = { c: false, v: [], i: [], o: [] };
 
-/** One `sh` item's `ks` from per-frame contours of a compatible structure. */
-function shapeProp(
+/** Contours with one vertex count and closedness: players read both from the first key only. */
+function matchContours(
   frames: (Contour | undefined)[],
   mids: (Contour | undefined)[],
-  held: boolean,
+): [Contour[], Contour[]] {
+  const drawn = [...frames, ...mids].filter((c): c is Contour => !!c?.v.length);
+  if (!drawn.length) return [frames.map(() => EMPTY), mids.map(() => EMPTY)];
+  const closed = drawn.every((c) => c.c);
+  // Next to an open contour, a closed one returns to its start explicitly.
+  const reopen = (c: Contour): Contour =>
+    closed || !c.c
+      ? c
+      : {
+          c: false,
+          v: [...c.v, c.v[0]],
+          i: [[0, 0], ...c.i.slice(1), c.i[0]],
+          o: [...c.o, [0, 0]],
+        };
+  const size = Math.max(...drawn.map((c) => reopen(c).v.length));
+  // NOTE: nothing drawn is a single point, which a round-capped stroke still dots; an opacity hold would hide it.
+  const point: Contour = {
+    c: closed,
+    v: [drawn[0].v[0]],
+    i: [[0, 0]],
+    o: [[0, 0]],
+  };
+  const pad = (c: Contour | undefined): Contour => {
+    const { v, i, o, c: shut } = c?.v.length ? reopen(c) : point;
+    const extra = size - v.length;
+    if (!extra) return { c: shut, v, i, o };
+    const zero = Array.from({ length: extra }, () => [0, 0]);
+    // Repeats of the last vertex; its out-tangent leaves from the final one.
+    return {
+      c: shut,
+      v: [...v, ...zero.map(() => v[v.length - 1])],
+      i: [...i, ...zero],
+      o: [...o.slice(0, -1), ...zero, o[o.length - 1]],
+    };
+  };
+  return [frames.map(pad), mids.map(pad)];
+}
+
+/** One `sh` item's `ks` from per-frame contours. */
+function shapeProp(
+  rawFrames: (Contour | undefined)[],
+  rawMids: (Contour | undefined)[],
 ): Item {
-  if (held) {
-    const k: Item[] = [];
-    let last = "";
-    frames.forEach((c, f) => {
-      const key = JSON.stringify(shapeObj(c ?? EMPTY));
-      if (key === last) return;
-      last = key;
-      k.push({ t: f, s: [shapeObj(c ?? EMPTY)], h: 1 });
-    });
-    return k.length === 1 ? { a: 0, k: (k[0].s as unknown[])[0] } : { a: 1, k };
-  }
-  const flat = frames.map((c) => flatten(c!));
-  if (isStatic(flat, EPS)) return { a: 0, k: shapeObj(frames[0]!) };
-  const ks = keys([flat, mids.map((c) => flatten(c ?? EMPTY))], EPS);
-  return { a: 1, k: keyframes(ks, (f) => [shapeObj(frames[f]!)]) };
+  const [frames, mids] = matchContours(rawFrames, rawMids);
+  const flat = frames.map(flatten);
+  if (isStatic(flat, EPS)) return { a: 0, k: shapeObj(frames[0]) };
+  const ks = keys([flat, mids.map(flatten)], EPS);
+  return { a: 1, k: keyframes(ks, (f) => [shapeObj(frames[f])]) };
 }
 
 // Transform decomposition (anchor = transform-origin, so pure spins hold `p`)
@@ -1358,13 +1389,6 @@ export class Converter {
       const rec = recs.get(node)!;
       const frames = rec.snaps.map((s) => s.clip ?? []);
       const mids = rec.mids.map((s) => s.clip ?? []);
-      const sig = (cs: Contour[]) => cs.map(signature).join(",");
-      const held = frames.some((cs) => sig(cs) !== sig(frames[0]));
-      if (held)
-        this.skip(
-          "clip-path morph between incompatible paths exported as holds",
-          node,
-        );
       const count = Math.max(...frames.map((cs) => cs.length));
       // NOTE: Lottie masks are single contours; compound clips union (holes fill in), nested ones keep the first.
       if (count > 1)
@@ -1380,7 +1404,6 @@ export class Converter {
             shapeProp(
               frames.map((cs) => cs[j]),
               mids.map((cs) => cs[j]),
-              held,
             ),
             { a: 0, k: 100 },
             `#${node.id}`,
@@ -1490,7 +1513,6 @@ export class Converter {
       pt: shapeProp(
         frames.map((cs) => cs[0]),
         mids.map((cs) => cs[0]),
-        false,
       ),
       o: prop(o, EPS_OPACITY, true),
       opaque: [...o[0], ...o[1]].every((v) => v[0] >= 100 - 1e-6),
@@ -1823,10 +1845,6 @@ export class Converter {
     };
     const frames = contours(snaps);
     const mids = contours(rec.mids);
-    const sig = (cs: Contour[]) => cs.map(signature).join(",");
-    const held = frames.some((cs) => sig(cs) !== sig(frames[0]));
-    if (held)
-      this.skip("morph between incompatible paths exported as holds", rec.node);
     const count = Math.max(...frames.map((cs) => cs.length));
     const out: Item[] = [];
     for (let j = 0; j < count; j++)
@@ -1835,7 +1853,6 @@ export class Converter {
         ks: shapeProp(
           frames.map((cs) => cs[j]),
           mids.map((cs) => cs[j]),
-          held,
         ),
       });
     return out;
