@@ -699,8 +699,7 @@ describe("popkorn2lottie", () => {
       }
       #d { type: rect; width: 10px; height: 10px; fill: #fff; mix-blend-mode: plus-lighter; }
     `) as { lottie: any; warnings: string[] };
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("plus-lighter");
+    expect(warnings).toEqual([]);
     expect(lottie.layers.map((l: any) => [l.nm, l.bm])).toEqual([
       ["#d", 16],
       ["#g", 1],

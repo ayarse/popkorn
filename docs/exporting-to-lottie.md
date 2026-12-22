@@ -63,6 +63,10 @@ Measured parity in `tools/harness/`:
   you provide a length (`durationMs` in code, or the length prompt in the
   workspace).
 
+Players differ in what they draw from a correct file, and those gaps are not
+reported as warnings. For example, `mix-blend-mode: plus-lighter` exports as
+Lottie's Add mode, which lottie-web draws as normal blending.
+
 ## What the warnings mean
 
 When the workspace target is **Lottie** (the default), Popkorn runs

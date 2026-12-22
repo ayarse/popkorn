@@ -1321,11 +1321,6 @@ export class Converter {
       for (const n of blended.slice(1))
         if (recs.get(n)!.blend !== recs.get(blended[0])!.blend)
           this.skip("nested mix-blend-mode keeps the outermost", n);
-      if (blended.length && recs.get(blended[0])!.blend === "plus-lighter")
-        this.skip(
-          "plus-lighter exports as Add (bm 16), which lottie-web draws as normal",
-          blended[0],
-        );
       out.push(
         layer(
           seg.ctx.length ? seg.ctx.map((n) => `#${n.id}`).join(" ") : "scene",
