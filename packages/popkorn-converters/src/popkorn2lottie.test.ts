@@ -11,7 +11,11 @@ import {
   RenderLoop,
 } from "@popkorn/player";
 import { convertLottie } from "./lottie2popkorn.js";
-import { Converter, convertPopkorn } from "./popkorn2lottie.js";
+import {
+  Converter,
+  convertPopkorn,
+  popkornExportWarnings,
+} from "./popkorn2lottie.js";
 
 const GALLERY = join(import.meta.dir, "..", "..", "..", "examples", "popkorn");
 
@@ -1224,4 +1228,18 @@ test("a morph between mismatched paths exports as one keyed shape", () => {
     expect(new Set(s.ks.k.map((k: any) => k.s[0].v.length)).size).toBe(1);
     expect(s.ks.k.some((k: any) => k.h === 1)).toBe(false);
   }
+});
+
+test("popkornExportWarnings gives the export's warnings", () => {
+  const src = `
+    :root { width: 100px; height: 100px; }
+    #p { type: path; d: 'M0 0 L9 0 L9 9 Z'; fill: #000; animation: m 1s step-end infinite; }
+    #b { type: rect; width: 50px; height: 50px; fill: #f00; filter: hue-rotate(40deg);
+      clip-path: path('M0 0 L20 0 L20 20 Z'); animation: x 1s ease infinite; }
+    @keyframes m { 50% { d: 'M0 0 L9 0 L9 9 L0 9 Z'; } }
+    @keyframes x { 50% { transform: translate(40px, 10px); } }
+  `;
+  const { warnings } = convertPopkorn(src);
+  expect(warnings.length).toBeGreaterThan(1);
+  expect(popkornExportWarnings(src)).toEqual(warnings);
 });

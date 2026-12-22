@@ -22,6 +22,7 @@ export {
   Converter as PopkornToLottieConverter,
   convertPopkorn,
   type LottieJson,
+  popkornExportWarnings,
 } from "./popkorn2lottie.js";
 export { parseXml, type SvgNode } from "./svg-xml.js";
 export { Converter as SvgConverter, convertSvg } from "./svg2popkorn.js";

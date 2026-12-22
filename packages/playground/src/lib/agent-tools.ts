@@ -1,4 +1,4 @@
-import { convertPopkorn } from "@popkorn/converters";
+import { popkornExportWarnings } from "@popkorn/converters";
 import {
   type Diagnostic,
   NAMED_COLOR_RGB,
@@ -731,11 +731,11 @@ function tryParse(source: string): StyleSheet | null {
 }
 
 // Lottie-target edits report what the exporter would drop.
-// NOTE: runs the exporter inline, about 0.1-1s on 200KB+ imports; share the compat worker if agent edits feel slow.
+// NOTE: samples the whole scene inline, up to about 2s on heavy ones; move to a worker if agent edits feel slow.
 function lottieExportWarnings(next: string, target: ExportTarget): string {
   if (target !== "lottie") return "";
   try {
-    const { warnings } = convertPopkorn(next);
+    const warnings = popkornExportWarnings(next);
     if (warnings.length === 0) return "";
     const shown = warnings.slice(0, DIAGNOSTIC_CAP).map((w) => `- ${w}`);
     if (warnings.length > shown.length) {

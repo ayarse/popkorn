@@ -1983,3 +1983,11 @@ export function convertPopkorn(
   const lottie = c.convert(source, opts);
   return { lottie, warnings: c.warnings };
 }
+
+/** The warnings `convertPopkorn` would give, without fitting curves (most of its cost). */
+export function popkornExportWarnings(source: string): string[] {
+  const c = new Converter();
+  c.reduce = false;
+  c.convert(source);
+  return c.warnings;
+}
