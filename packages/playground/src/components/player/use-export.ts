@@ -6,6 +6,16 @@ import { downloadBytes } from "@/lib/export-common";
 
 export type ExportFormat = "GIF" | "MP4" | "Lottie";
 
+/** Saves the scene itself. */
+export function downloadScene(source: string) {
+  downloadBytes(
+    new TextEncoder().encode(source),
+    "scene.css",
+    "text/css;charset=utf-8",
+  );
+  track("export", { format: "Popkorn", ok: 1 });
+}
+
 export interface ExportPrompt {
   format: ExportFormat;
   stage: { width: number; height: number };

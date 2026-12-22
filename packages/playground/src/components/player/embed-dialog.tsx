@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, Download, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { downloadScene } from "@/components/player/use-export";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { track } from "@/lib/analytics";
-import { downloadBytes } from "@/lib/export-common";
 import { fmtPct, humanBytes, pct } from "@/lib/import-size";
 
 const EMBED_SNIPPET = `<script type="module">
@@ -45,14 +45,6 @@ export function EmbedDialog({
       clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => setCopied(false), 1200);
     } catch {}
-  };
-
-  const downloadCss = () => {
-    downloadBytes(
-      new TextEncoder().encode(source),
-      "scene.css",
-      "text/css;charset=utf-8",
-    );
   };
 
   const delta =
@@ -160,7 +152,7 @@ export function EmbedDialog({
             type="button"
             size="sm"
             className="gap-1.5"
-            onClick={downloadCss}
+            onClick={() => downloadScene(source)}
           >
             <Download className="size-3.5" />
             Download scene.css

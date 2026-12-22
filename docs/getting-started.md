@@ -60,6 +60,7 @@ Open the **Export** menu in the player toolbar:
 - **Lottie (.json):** compiles the scene into standard Bodymovin Lottie JSON
   ready for `lottie-web`, `lottie-ios`, `lottie-android`, or ThorVG.
 - **MP4 / GIF:** renders frame-accurate video or animated GIF in the browser.
+- **Popkorn (.css):** downloads the scene's own source file.
 - **Popkorn player (embed):** downloads `scene.css` and gives you the
   `<popkorn-player>` embed snippet if you want native interactivity, state
   machines, or the smaller raw source file directly in your app.

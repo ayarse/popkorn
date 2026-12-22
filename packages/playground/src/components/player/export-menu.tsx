@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ChevronDown,
   Code2,
+  FileCode,
   FileJson,
   Film,
   Video,
@@ -30,6 +31,7 @@ import type { ExportFormat } from "./use-export";
 export function ExportMenu({
   exporting,
   onExport,
+  onDownloadScene,
   onEmbedPopkorn,
   onCancel,
   lottieBytes,
@@ -40,6 +42,7 @@ export function ExportMenu({
 }: {
   exporting: { format: ExportFormat; progress: number } | null;
   onExport: (format: ExportFormat) => void;
+  onDownloadScene: () => void;
   onEmbedPopkorn: () => void;
   onCancel: () => void;
   lottieBytes: number | null;
@@ -110,18 +113,22 @@ export function ExportMenu({
             <Film className="size-3.5" />
             GIF
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
           <DropdownMenuItem
-            onSelect={onEmbedPopkorn}
+            onSelect={onDownloadScene}
             className="justify-between"
           >
             <span className="flex items-center gap-2">
-              <Code2 className="size-3.5" />
-              Popkorn player (embed)
+              <FileCode className="size-3.5" />
+              Popkorn (.css)
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
               {humanBytes(popkornBytes)}
             </span>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={onEmbedPopkorn}>
+            <Code2 className="size-3.5" />
+            Popkorn player (embed)
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <div className="space-y-1.5 px-2 py-2">

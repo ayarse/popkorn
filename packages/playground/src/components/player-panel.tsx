@@ -25,7 +25,7 @@ import { EmbedDialog } from "@/components/player/embed-dialog";
 import { ExportMenu } from "@/components/player/export-menu";
 import { SceneByline } from "@/components/player/scene-byline";
 import { useEventBadge } from "@/components/player/use-event-badge";
-import { useExport } from "@/components/player/use-export";
+import { downloadScene, useExport } from "@/components/player/use-export";
 import {
   BgPicker,
   type FitMode,
@@ -231,6 +231,7 @@ export function PlayerPanel({
           <ExportMenu
             exporting={exporting}
             onExport={runExport}
+            onDownloadScene={() => downloadScene(source)}
             onEmbedPopkorn={() => setShowEmbed(true)}
             onCancel={cancelExport}
             lottieBytes={lottieCompat.lottieBytes}
