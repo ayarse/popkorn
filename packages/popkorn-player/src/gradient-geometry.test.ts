@@ -261,3 +261,20 @@ test("repeating flag mismatch is incompatible (replace, not morph)", () => {
   };
   expect(gradientsCompatible(base, { ...base, repeating: true })).toBe(false);
 });
+
+test("repeating tiles never step an offset backwards", () => {
+  const { stops } = resolveGradient(
+    {
+      type: "linear-gradient",
+      angle: 90,
+      repeating: true,
+      stops: [
+        { offset: 0.05, color: "#f00" },
+        { offset: 0.22, color: "#00f" },
+      ],
+    },
+    { x: 0, y: 0, width: 180, height: 180 },
+  );
+  for (let i = 1; i < stops.length; i++)
+    expect(stops[i].offset).toBeGreaterThanOrEqual(stops[i - 1].offset);
+});

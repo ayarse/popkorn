@@ -156,7 +156,9 @@ function realizeStops(
       }
       break; // everything after is also > 1
     }
-    out.push(s);
+    // Tile offsets can round to just below the previous stop, which canvas would reorder.
+    const prev = out.length ? out[out.length - 1].offset : 0;
+    out.push({ offset: Math.max(prev, s.offset), color: s.color });
   }
   return finish(out);
 }
