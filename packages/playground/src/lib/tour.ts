@@ -37,7 +37,7 @@ export async function startTour() {
           popover: {
             title: "Canvas",
             description:
-              "Your animation, playing live. Scrub it, pick a background, or export to Lottie, MP4, GIF or the Popkorn player.",
+              "Your animation, playing live. Pick a background, or export to Lottie, MP4, GIF or the Popkorn player.",
             side: "left",
             align: "start",
           },
@@ -59,6 +59,16 @@ export async function startTour() {
             description:
               "Connect your own AI agent here, with no account or API key. Then describe a new animation, or ask for changes to the one on the canvas.",
             side: "left",
+            align: "start",
+          },
+        },
+        {
+          element: '[data-tour="menu"]',
+          popover: {
+            title: "How it works",
+            description:
+              "A short guide lives here, along with Copilot, which connects your own AI agent to make and change animations. That part is easiest on a computer.",
+            side: "bottom",
             align: "start",
           },
         },

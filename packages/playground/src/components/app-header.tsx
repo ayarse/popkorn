@@ -7,6 +7,7 @@ import {
   Flag,
   HelpCircle,
   Images,
+  Lightbulb,
   Menu,
   Send,
   Sparkles,
@@ -117,7 +118,12 @@ export function AppHeader({
       {compact ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Menu">
+            <Button
+              data-tour={isMobile ? "menu" : undefined}
+              variant="ghost"
+              size="icon"
+              aria-label="Menu"
+            >
               <Menu className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -127,6 +133,15 @@ export function AppHeader({
           >
             {isMobile && (
               <>
+                <DropdownMenuItem asChild>
+                  <Link
+                    to="/docs/{-$section}"
+                    params={{ section: "getting-started" }}
+                  >
+                    <Lightbulb className="size-3.5" />
+                    How it works
+                  </Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onOpenCopilot}>
                   <Sparkles className="size-3.5" />
                   Copilot

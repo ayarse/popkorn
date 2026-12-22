@@ -1,6 +1,6 @@
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Monitor } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { OwnAgentStatus } from "@/hooks/use-own-agent";
 import { track } from "@/lib/analytics";
@@ -109,6 +109,41 @@ function Command({ text, url }: { text: string; url: string }) {
         {copied ? <Check className="text-primary" /> : <Copy />}
       </Button>
     </div>
+  );
+}
+
+/** On a phone: send this page to the computer the agent runs on. */
+export function ContinueOnComputer() {
+  const url = location.href;
+  const { copied, copy } = useCopy(url);
+  const send = () => {
+    track("send_to_computer");
+    // Rejects when the share sheet is dismissed.
+    if (navigator.share) navigator.share({ url }).catch(() => {});
+    else void copy();
+  };
+  return (
+    <section className="space-y-2 rounded-lg border border-border bg-secondary/30 px-3 py-2.5">
+      <h3 className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+        <Monitor className="size-4 shrink-0" />
+        Easiest on a computer
+      </h3>
+      <p className="text-[12px] leading-relaxed text-muted-foreground">
+        Copilot connects an AI agent like Claude Code, which usually runs on
+        your computer. Open this page there to set it up.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={send}>
+          {copied ? "Link copied" : "Send yourself the link"}
+        </Button>
+        <a
+          href="/docs/getting-started"
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          How it works
+        </a>
+      </div>
+    </section>
   );
 }
 

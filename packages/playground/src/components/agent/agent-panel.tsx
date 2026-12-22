@@ -9,6 +9,7 @@ import {
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import {
   ConnectAgent,
+  ContinueOnComputer,
   PromptList,
   StatusDot,
 } from "@/components/agent/connect-agent";
@@ -24,6 +25,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useMediaQuery } from "@/hooks/use-is-mobile";
 import { type OwnAgentEvent, useOwnAgent } from "@/hooks/use-own-agent";
 import type { ExportTarget } from "@/lib/export-target";
 import { cn } from "@/lib/utils";
@@ -62,9 +64,8 @@ function AgentPanel({
   tabs,
 }: AgentPanelProps) {
   // A session has one live tab, so a phone only takes it once the panel is opened.
-  const [armed, setArmed] = useState(
-    () => !matchMedia("(max-width: 639px) and (pointer: coarse)").matches,
-  );
+  const isPhone = useMediaQuery("(max-width: 639px) and (pointer: coarse)");
+  const [armed, setArmed] = useState(!isPhone);
   if (open && !armed) setArmed(true);
   const own = useOwnAgent(
     source,
@@ -191,6 +192,7 @@ function AgentPanel({
               </ul>
             </div>
           )}
+          {isPhone && !connected && <ContinueOnComputer />}
           {(!connected || setupOpen) && (
             <ConnectAgent
               status={own.status}
