@@ -40,6 +40,7 @@ import {
   type LayerAction,
   runLayerAction,
   runSetAction,
+  writable,
 } from "@/components/edit/layer-ops";
 import { livePose } from "@/components/edit/live-values";
 import {
@@ -335,13 +336,6 @@ const poseOf = (l: {
     l.keyed && l.sceneRoot && l.selKey && nodeAtKey(l.sceneRoot, l.selKey);
   return n ? livePose(n as SceneNode) : undefined;
 };
-
-const writable = (h: Handling | undefined) =>
-  !!h &&
-  (h.how === "geometry" ||
-    h.how === "transform" ||
-    h.how === "wrapper" ||
-    (h.how === "wrap" && !h.refusal));
 
 /** Refuses every gesture while a non-default state is picked. */
 // NOTE: writing gestures into the state block is possible, but its transform would then block Default's moves.

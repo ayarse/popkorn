@@ -1,5 +1,13 @@
 import type { PopkornPlayer, SceneNode } from "@popkorn/player";
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceBetween,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceBetween,
   ArrowDown,
   ArrowUp,
   Blend,
@@ -45,6 +53,7 @@ import {
   TextField,
 } from "@/components/edit/fields";
 import {
+  alignSelection,
   type LayerAction,
   runLayerAction,
   runSetAction,
@@ -60,7 +69,7 @@ import {
   type Selection,
   selectionAt,
 } from "@/components/edit/scene-keys";
-import { toggleIn } from "@/components/edit/select-logic";
+import { type Alignment, toggleIn } from "@/components/edit/select-logic";
 import {
   cssString,
   lastValue,
@@ -179,9 +188,11 @@ export function InspectorPanel({
           source={source}
           onEdit={onEdit}
           player={player}
+          sceneRoot={sceneRoot}
           selected={selected}
           onSelect={onSelect}
           onSelectMany={onSelectMany}
+          lockedState={view.kind === "default" ? null : viewLabel(view)}
         />
       ) : (
         <RuleInspector
@@ -204,22 +215,46 @@ export function InspectorPanel({
   );
 }
 
+const ALIGN: { how: Alignment; icon: LucideIcon; label: string }[] = [
+  { how: "left", icon: AlignStartVertical, label: "Align left edges" },
+  { how: "center", icon: AlignCenterVertical, label: "Align centres across" },
+  { how: "right", icon: AlignEndVertical, label: "Align right edges" },
+  { how: "top", icon: AlignStartHorizontal, label: "Align top edges" },
+  { how: "middle", icon: AlignCenterHorizontal, label: "Align centres down" },
+  { how: "bottom", icon: AlignEndHorizontal, label: "Align bottom edges" },
+  {
+    how: "distribute-x",
+    icon: AlignHorizontalSpaceBetween,
+    label: "Equal gaps across",
+  },
+  {
+    how: "distribute-y",
+    icon: AlignVerticalSpaceBetween,
+    label: "Equal gaps down",
+  },
+];
+
 // NOTE: no field editing for a set; mixed-value fields (one value shown as "mixed", written to every rule) would go here.
 /** Several selected layers: their ids and the layer actions that work on a set. */
 function SetInspector({
   source,
   onEdit,
   player,
+  sceneRoot,
   selected,
   onSelect,
   onSelectMany,
+  lockedState,
 }: {
   source: string;
   onEdit: (next: string, coalesceKey?: string) => void;
   player: PopkornPlayer | null;
+  sceneRoot: SceneNode | null;
   selected: Selection[];
   onSelect: (selection: Selection | null) => void;
   onSelectMany: (selected: Selection[]) => void;
+  /** The picked non-default state, in which nothing moves. */
+  lockedState: string | null;
 }) {
   const run = (kind: SetAction) =>
     runSetAction(
@@ -284,6 +319,31 @@ function SetInspector({
             onClick={() => run("delete")}
             className="ml-auto hover:text-destructive"
           />
+        </div>
+        <div role="toolbar" aria-label="Align" className="flex gap-0.5">
+          {ALIGN.map(({ how, icon, label }) => (
+            <IconButton
+              key={how}
+              icon={icon}
+              label={label}
+              disabled={
+                lockedState
+                  ? `State is ${lockedState}; set it to Default to move layers`
+                  : how.startsWith("distribute") && selected.length < 3
+                    ? "Select three or more layers"
+                    : undefined
+              }
+              onClick={() => {
+                if (sceneRoot)
+                  alignSelection(
+                    { source, player, onEdit, onSelect },
+                    sceneRoot,
+                    selected,
+                    how,
+                  );
+              }}
+            />
+          ))}
         </div>
       </header>
       <Section title="Selected">

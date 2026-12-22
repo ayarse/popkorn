@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Selection } from "./scene-keys";
 import {
+  alignDeltas,
   childKeys,
   clickScope,
   clickTarget,
@@ -13,6 +14,7 @@ import {
   topmost,
   unionBox,
 } from "./select-logic";
+import type { Box } from "./snap";
 
 const s = (key: string): Selection => ({
   selector: `#n${key}`,
@@ -156,4 +158,21 @@ test("select all: the children of the primary's parent, or the top level", () =>
   expect(childKeys(clickScope(null), 3)).toEqual(["@0", "@1", "@2"]);
   expect(childKeys(clickScope("@1"), 2)).toEqual(["@0", "@1"]);
   expect(childKeys(clickScope("@1.0.2"), 2)).toEqual(["@1.0.0", "@1.0.1"]);
+});
+
+test("alignDeltas: edges, centres and equal gaps", () => {
+  const box = (minX: number, maxX: number): Box => ({
+    minX,
+    maxX,
+    minY: minX * 2,
+    maxY: maxX * 2,
+  });
+  const boxes = [box(50, 60), box(0, 10), box(12, 32)];
+  expect(alignDeltas(boxes, "left")).toEqual([-50, 0, -12]);
+  expect(alignDeltas(boxes, "right")).toEqual([0, 50, 28]);
+  expect(alignDeltas(boxes, "center")).toEqual([-25, 25, 8]);
+  expect(alignDeltas(boxes, "bottom")).toEqual([0, 100, 56]);
+  // Outer two stay; 60 long, 40 filled, so two gaps of 10.
+  expect(alignDeltas(boxes, "distribute-x")).toEqual([0, 0, 8]);
+  expect(alignDeltas(boxes, "distribute-y")).toEqual([0, 0, 16]);
 });

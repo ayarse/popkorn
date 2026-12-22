@@ -179,3 +179,39 @@ export function moveDelta(
     guides: lock ? s.guides.filter((g) => g.axis === lock.axis) : s.guides,
   };
 }
+
+export type Alignment =
+  | "left"
+  | "center"
+  | "right"
+  | "top"
+  | "middle"
+  | "bottom"
+  | "distribute-x"
+  | "distribute-y";
+
+/** How far each box moves (one axis) to line up on the union box, or to leave equal gaps between the outer two. */
+export function alignDeltas(boxes: Box[], how: Alignment): number[] {
+  const x = /^(?:left|center|right|distribute-x)$/.test(how);
+  const span = boxes.map((b) => (x ? [b.minX, b.maxX] : [b.minY, b.maxY]));
+  const lo = Math.min(...span.map((s) => s[0]));
+  const hi = Math.max(...span.map((s) => s[1]));
+  if (how === "left" || how === "top") return span.map((s) => lo - s[0]);
+  if (how === "right" || how === "bottom") return span.map((s) => hi - s[1]);
+  if (how === "center" || how === "middle")
+    return span.map((s) => (lo + hi - s[0] - s[1]) / 2);
+  const order = span
+    .map((_, i) => i)
+    .sort((a, b) => span[a][0] + span[a][1] - span[b][0] - span[b][1]);
+  const first = span[order[0]];
+  const last = span[order[order.length - 1]];
+  const sizes = span.reduce((n, s) => n + s[1] - s[0], 0);
+  const gap = (last[1] - first[0] - sizes) / (boxes.length - 1);
+  const out = span.map(() => 0);
+  let at = first[0];
+  for (const i of order) {
+    out[i] = at - span[i][0];
+    at += span[i][1] - span[i][0] + gap;
+  }
+  return out;
+}

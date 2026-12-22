@@ -71,6 +71,11 @@ message names it. Delete removes them all, and Cmd/Ctrl+G groups them when
 they are next to each other under the same parent. Clicking one of the
 selected elements without dragging selects just that one.
 
+The inspector lines them up too: align their left, right, top or bottom edges
+or their centres, or, with three or more, leave equal gaps between them. It
+uses the elements as drawn at the playhead, and the outermost ones set the
+edges.
+
 A selected element gets a box with handles:
 
 - **Move:** drag inside the box, or nudge with the arrow keys (1 unit, or 10
@@ -174,7 +179,8 @@ the ones that apply to its shape type.
   rules), bring to front, bring forward, send backward, send to back, group,
   ungroup (for groups), and delete.
 - **Several selected:** the inspector shows how many, lists them (click one to
-  select only it), and offers group, duplicate and delete for all of them.
+  select only it), and offers group, duplicate, delete, align and equal gaps for
+  all of them.
   Reordering and property fields work on one element at a time.
 - **Text** (text elements): content, font, size, line height, weight, style,
   alignment and case.

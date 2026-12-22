@@ -1,18 +1,33 @@
 // Layer operations shared by the inspector header and the canvas shortcuts.
 
-import type { PopkornPlayer } from "@popkorn/player";
+import type { PopkornPlayer, SceneNode } from "@popkorn/player";
 import { toast } from "sonner";
 import { commitEdit, type OnEdit } from "@/components/edit/commit";
-import { ancestorKeys, type Selection } from "@/components/edit/scene-keys";
+import {
+  ancestorKeys,
+  nodeAtKey,
+  type Selection,
+} from "@/components/edit/scene-keys";
+import {
+  type Alignment,
+  alignDeltas,
+  parentOf,
+  topmost,
+} from "@/components/edit/select-logic";
+import { type Box, snapTargets } from "@/components/edit/snap";
 import {
   deleteRule,
+  describeMovability,
   duplicateRule,
   fail,
   groupRule,
   groupRules,
+  type Handling,
+  moveElements,
   type ReorderDirection,
   renameRule,
   reorderRule,
+  ruleResolver,
   type SourceEditResult,
   ungroupRule,
 } from "@/lib/source-edits";
@@ -31,6 +46,14 @@ export interface LayerContext {
   onSelect: (selection: Selection | null) => void;
   onSelectMany?: (list: Selection[]) => void;
 }
+
+/** Whether a move can be written, directly or through a wrapper group. */
+export const writable = (h: Handling | undefined) =>
+  !!h &&
+  (h.how === "geometry" ||
+    h.how === "transform" ||
+    h.how === "wrapper" ||
+    (h.how === "wrap" && !h.refusal));
 
 /** Apply a layer action to the selected rule and move the selection with it; true when the source changed. */
 export function runLayerAction(
@@ -160,4 +183,80 @@ export function runSetAction(
     });
   ctx.onSelectMany(next);
   return true;
+}
+
+/** Line up or space out the selected layers as drawn now, as one edit; ones that can't move are left out and named. */
+export function alignSelection(
+  ctx: LayerContext,
+  sceneRoot: SceneNode,
+  sels: Selection[],
+  how: Alignment,
+): boolean {
+  const { player, source } = ctx;
+  if (!player) return false;
+  const resolve = ruleResolver(source);
+  const byKey = new Map(
+    sels.flatMap((s) => {
+      const key = s.key ?? player.getNodeKey(s.id);
+      return key ? [[key, s] as const] : [];
+    }),
+  );
+  const movers: { base: string; type: string; target: string; box: Box }[] = [];
+  const skipped: string[] = [];
+  for (const [key, s] of byKey) {
+    if (!topmost([...byKey.keys()]).includes(key)) continue;
+    const base = resolve(s.selector.replace(/:state\(.*$/, ""));
+    const type =
+      (nodeAtKey(sceneRoot, key) as SceneNode | null)?.shapeData.type ??
+      "group";
+    const move = describeMovability(source, base, type)?.move;
+    const quad = player.getNodeQuad(key);
+    const box = quad && snapTargets([quad])[0];
+    if (!move || !writable(move) || !box) skipped.push(base);
+    else
+      movers.push({
+        base,
+        type,
+        box,
+        target: move.how === "wrapper" ? parentOf(key) : key,
+      });
+  }
+  const need = how.startsWith("distribute") ? 3 : 2;
+  const x = /^(?:left|center|right|distribute-x)$/.test(how);
+  const deltas = alignDeltas(
+    movers.map((m) => m.box),
+    how,
+  );
+  const items = movers.flatMap((m, i) => {
+    // Client px to the units and axes the move is written in.
+    const a = player.pointToNodeParent(m.target, 0, 0);
+    const b = player.pointToNodeParent(
+      m.target,
+      x ? deltas[i] : 0,
+      x ? 0 : deltas[i],
+    );
+    const still = Math.abs(deltas[i]) < 0.01;
+    return a && b && !still
+      ? [{ selector: m.base, type: m.type, dx: b.x - a.x, dy: b.y - a.y }]
+      : [];
+  });
+  const r =
+    movers.length < need
+      ? fail(
+          `at least ${need} of the selected layers must be movable${skipped.length ? ` (${skipped.join(", ")} can't be)` : ""}`,
+        )
+      : items.length
+        ? moveElements(source, items)
+        : { ok: true as const, source };
+  const changed = commitEdit(r, {
+    current: source,
+    what: "the alignment",
+    player,
+    onEdit: ctx.onEdit,
+  });
+  if (changed && skipped.length)
+    toast.warning(`Skipped ${skipped.join(", ")}`, {
+      description: "These can't be moved here; select one alone to see why.",
+    });
+  return changed;
 }
