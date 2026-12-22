@@ -1,5 +1,21 @@
 # @popkorn/converters
 
+## 0.2.11
+
+### Patch Changes
+
+- b6a0c7c: Lottie export carries box-shadows, stacked blurs and oval rect corners, keeps drop shadows from being cut off, switches `steps()` on the right frame, keeps morphs smooth and gradients painting when they change type or colour count, and applies a blend, mask or blur to a split group once. Export warnings are faster to list and name only what is really lost.
+- b6a0c7c: Lottie import matches lottie-web and thorvg much more closely. Trims, masks, parenting, stroke order, animated gradients, 3D rotation, slots, reversed precomps and mixed easing are corrected; blur and dash offset animate; and text keeps its tracking, line breaks, box wrapping and keyframed documents. Audio and unknown layers warn instead of blocking the file.
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+  - @popkorn/player@0.2.11
+  - @popkorn/parser@0.2.11
+
 ## 0.2.10
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @popkorn/react-native
 
+## 0.2.11
+
+### Patch Changes
+
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+- Updated dependencies [b6a0c7c]
+  - @popkorn/player@0.2.11
+
 ## 0.2.10
 
 ### Patch Changes

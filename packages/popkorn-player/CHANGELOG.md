@@ -1,5 +1,18 @@
 # @popkorn/player
 
+## 0.2.11
+
+### Patch Changes
+
+- b6a0c7c: Gradients take the usual CSS directions, positions and sizes: `to right`, `to top left`, `circle at 30% 30%`, `at top`, `closest-side` and the rest. Percentages in a gradient position are now relative to the shape's box instead of being read as pixels, `at` works without a radius, and an unknown word is skipped instead of stopping the scene from rendering.
+- b6a0c7c: Lottie export carries box-shadows, stacked blurs and oval rect corners, keeps drop shadows from being cut off, switches `steps()` on the right frame, keeps morphs smooth and gradients painting when they change type or colour count, and applies a blend, mask or blur to a split group once. Export warnings are faster to list and name only what is really lost.
+- b6a0c7c: `d` morphs between any two paths, whatever their commands or point counts.
+- b6a0c7c: Blurred or stroked paths using `A`, `S` or `T` are no longer cropped, animated gradients keep their oklab or oklch blending, repeating gradient stops stay in order, and `use:` and `repeat` overrides keep every named `:state()`.
+- b6a0c7c: Bundlers can drop unused player exports.
+- b6a0c7c: Text strokes follow `paint-order`, `stroke-linejoin` and `stroke-miterlimit`, font names with a word that starts with a digit work unquoted, and `time-remap` accepts an easing from `var()`.
+- b6a0c7c: A scene is capped at 100,000 nodes.
+- @popkorn/parser@0.2.11
+
 ## 0.2.10
 
 ### Patch Changes

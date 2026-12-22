@@ -1,6 +1,6 @@
 {
   "name": "@popkorn/player",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "Renderer and animation player for Popkorn DSL",
   "license": "MIT",
   "repository": {
