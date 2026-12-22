@@ -98,8 +98,6 @@ agent *can't* infer from the code.
   `playerSource`, which trails typing by a 150ms debounce; programmatic changes
   (example, import, timeline, copilot) apply immediately. App keeps panel DOM
   order fixed and reorders with CSS on mobile, so `PlayerPanel` never remounts.
-- **Import sniffs SVG vs Lottie JSON** (`useScene.importText/importFile` →
-  `convertSvg`/`convertLottie`). It's not Lottie-only.
 - **MotionCanvas sets attributes, not properties** — React under-reflects
   custom-element props, so the wrapper `setAttribute`s `controls`/`loop`/`fit`/
   `renderer` in an effect and assigns `player.source` directly. New player props
@@ -114,10 +112,6 @@ agent *can't* infer from the code.
 - **Tailwind v4, no config file**; theme tokens are in `globals.css`
   `@theme inline`. UI is hand-built Radix + CVA in `components/ui/*` (no shadcn
   CLI) — copy `button.tsx`/`tooltip.tsx`.
-- **Export** — GIF and MP4 each split into a pure, testable plan
-  (`lib/*-plan.ts`, frame/timing math) and an encoder; one
-  `lib/export.worker.ts` runs either format, abortable via `signal`. Lottie
-  export is `convertPopkorn` from `@popkorn/converters`.
 - **Timeline** — edits write back into the source text
   (`lib/timeline-edits.ts`). Playhead time is a ref-backed clock, not React
   state: only `playhead.tsx` subscribes per frame. An edit restores the play

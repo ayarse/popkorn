@@ -36,12 +36,6 @@ shape semantics) → `@popkorn/player` `buildSceneGraph` → scene tree →
 TanStack Start app on Cloudflare Workers (usepopkorn.dev) wrapping the
 `<popkorn-player>` web component.
 
-Packages: `popkorn-parser` (`parser.ts`, `ast.ts`, AST-contract tests in
-`parser.test.ts`), `popkorn-player` (`scene/`, `animation/`, `runtime/`,
-`renderer/`, `component.ts`), `popkorn-converters` (Lottie/SVG/Figma import,
-Lottie export, CLI), `popkorn-react-native` (Skia backend) + `expo-demo`,
-`popkorn-figma-plugin`, `playground`, `config` (shared tsconfig).
-
 A DSL feature is a pipeline change: a new AST node kind ripples through the
 AST types, parser, scene builder and renderer together, so name every layer it
 lands in before editing. The render loop is a hot path — no per-frame
