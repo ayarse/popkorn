@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   applyCommandsToPath,
+  computePathBounds,
   flattenToSubpaths,
   type PathSink,
   parsePath,
@@ -96,4 +97,37 @@ test("truncated commands end the path at the last complete command", () => {
   expect(parsePath("M0 0 L1 1 L2")).toEqual([m, l]);
   expect(parsePath("M0 0 L1 1 L2 Z")).toEqual([m, l]);
   expect(parsePath("M0")).toEqual([]);
+});
+
+// Bounds cull, crop filter layers and gate stroke hit-testing, so they must cover the drawn curve.
+test("computePathBounds covers arcs and reflected S/T control points", () => {
+  const box = (d: string) => computePathBounds(parsePath(d));
+  const semi = box("M100 200 A100 100 0 0 1 300 200");
+  expect(semi.y).toBeCloseTo(100, 9);
+  expect(semi.height).toBeCloseTo(100, 9);
+  // A quarter arc adds nothing beyond its ends.
+  expect(box("M0 10 A10 10 0 0 1 10 0")).toEqual({
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+  });
+
+  for (const d of [
+    "M100 200 A100 100 0 0 1 300 200",
+    "M100 200 A100 100 0 0 0 300 200",
+    "M10 10 A80 30 35 1 0 60 40",
+    "M10 10 A80 30 -70 1 1 60 40",
+    "M10 10 A80 30 35 0 1 60 40",
+    "M0 100 Q50 0 100 100 T200 100",
+    "M0 0 C0 90 40 90 50 0 S90 -20 100 0",
+  ]) {
+    const b = box(d);
+    for (const p of flattenToSubpaths(parsePath(d)).flat()) {
+      expect(p.x).toBeGreaterThanOrEqual(b.x - 1e-9);
+      expect(p.x).toBeLessThanOrEqual(b.x + b.width + 1e-9);
+      expect(p.y).toBeGreaterThanOrEqual(b.y - 1e-9);
+      expect(p.y).toBeLessThanOrEqual(b.y + b.height + 1e-9);
+    }
+  }
 });

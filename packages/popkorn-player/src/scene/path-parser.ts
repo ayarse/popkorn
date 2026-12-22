@@ -451,67 +451,75 @@ function angleBetween(ux: number, uy: number, vx: number, vy: number): number {
   return ang;
 }
 
-// From anchor and control points: conservative, enough for gradient anchoring.
+let minX = 0;
+let minY = 0;
+let maxX = 0;
+let maxY = 0;
+
+function grow(x: number, y: number): void {
+  if (x < minX) minX = x;
+  if (y < minY) minY = y;
+  if (x > maxX) maxX = x;
+  if (y > maxY) maxY = y;
+}
+
+// Strictly inside the sweep: arc ends arrive exact through `arcEnd`.
+function growArcAt(seg: ArcBox, angle: number): void {
+  const from = Math.min(seg.start, seg.end);
+  const span = Math.abs(seg.end - seg.start);
+  const turn = 2 * Math.PI;
+  const into = (((angle - from) % turn) + turn) % turn;
+  if (into < 1e-9 || into > span - 1e-9) return;
+  const ex = seg.rx * Math.cos(angle);
+  const ey = seg.ry * Math.sin(angle);
+  grow(
+    seg.cx + ex * seg.cos - ey * seg.sin,
+    seg.cy + ex * seg.sin + ey * seg.cos,
+  );
+}
+type ArcBox = Record<
+  "cx" | "cy" | "rx" | "ry" | "cos" | "sin" | "start" | "end",
+  number
+>;
+
+// Module-level so the per-draw bounds walk allocates no closures.
+const boundsSink: PathSink = {
+  moveTo: grow,
+  lineTo: grow,
+  bezierCurveTo(x1, y1, x2, y2, x, y) {
+    grow(x1, y1);
+    grow(x2, y2);
+    grow(x, y);
+  },
+  quadraticCurveTo(x1, y1, x, y) {
+    grow(x1, y1);
+    grow(x, y);
+  },
+  ellipse(cx, cy, rx, ry, rotation, start, end) {
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const seg = { cx, cy, rx, ry, cos, sin, start, end };
+    // Where the rotated ellipse turns in x, then in y.
+    const ax = Math.atan2(-ry * sin, rx * cos);
+    const ay = Math.atan2(ry * cos, rx * sin);
+    growArcAt(seg, ax);
+    growArcAt(seg, ax + Math.PI);
+    growArcAt(seg, ay);
+    growArcAt(seg, ay + Math.PI);
+  },
+  closePath() {},
+};
+
+// Curves count their control points (conservative); arcs are exact. Same walk as rendering, so S/T reflect.
 export function computePathBounds(commands: PathCommand[]): {
   x: number;
   y: number;
   width: number;
   height: number;
 } {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let currentX = 0;
-  let currentY = 0;
-
-  const acc = (x: number, y: number) => {
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-  };
-
-  for (const cmd of commands) {
-    switch (cmd.type) {
-      case "M":
-      case "L":
-      case "T":
-      case "A":
-        acc(cmd.x, cmd.y);
-        currentX = cmd.x;
-        currentY = cmd.y;
-        break;
-      case "H":
-        acc(cmd.x, currentY);
-        currentX = cmd.x;
-        break;
-      case "V":
-        acc(currentX, cmd.y);
-        currentY = cmd.y;
-        break;
-      case "C":
-        acc(cmd.x1, cmd.y1);
-        acc(cmd.x2, cmd.y2);
-        acc(cmd.x, cmd.y);
-        currentX = cmd.x;
-        currentY = cmd.y;
-        break;
-      case "S":
-        acc(cmd.x2, cmd.y2);
-        acc(cmd.x, cmd.y);
-        currentX = cmd.x;
-        currentY = cmd.y;
-        break;
-      case "Q":
-        acc(cmd.x1, cmd.y1);
-        acc(cmd.x, cmd.y);
-        currentX = cmd.x;
-        currentY = cmd.y;
-        break;
-    }
-  }
-
+  minX = minY = Infinity;
+  maxX = maxY = -Infinity;
+  applyCommandsToPath(boundsSink, commands, grow);
   if (minX === Infinity) return { x: 0, y: 0, width: 0, height: 0 };
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
