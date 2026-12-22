@@ -1133,6 +1133,8 @@ export class Converter {
   private size = [0, 0];
   /** False keys every sampled frame linearly (fidelity tests). */
   reduce = true;
+  /** Report warnings as if a `durationMs` was given. */
+  timed = false;
 
   /** Whether a value reads an input() the per-frame sampling can't capture. */
   private isLive(value: Value): boolean {
@@ -1160,18 +1162,14 @@ export class Converter {
     const root = buildSceneGraph(ast);
     this.size = [w, h];
     this.variables = ast.variables;
-    this.timeSampled = durationMs !== undefined;
+    this.timeSampled = this.timed || durationMs !== undefined;
     const loop = new RenderLoop(nullRenderer(w, h), new AnimationScheduler());
     loop.setScene(root);
     loop.setSceneSize(w, h);
     loop.getVariableResolver().setVariables(ast.variables);
 
     const duration = durationMs ?? computeSceneDuration(root);
-    if (
-      durationMs === undefined &&
-      duration <= 0 &&
-      !Number.isFinite(loop.duration)
-    )
+    if (!this.timeSampled && duration <= 0 && !Number.isFinite(loop.duration))
       this.warnings.push(
         "state machine with no timeline animation exported as its initial frame",
       );
@@ -1996,10 +1994,14 @@ export function convertPopkorn(
   return { lottie, warnings: c.warnings };
 }
 
-/** The warnings `convertPopkorn` would give, without fitting curves (most of its cost). */
-export function popkornExportWarnings(source: string): string[] {
+/** The warnings `convertPopkorn` would give, without fitting curves (most of its cost). `timed`: as if given a `durationMs`. */
+export function popkornExportWarnings(
+  source: string,
+  { timed = false }: { timed?: boolean } = {},
+): string[] {
   const c = new Converter();
   c.reduce = false;
+  c.timed = timed;
   c.convert(source);
   return c.warnings;
 }

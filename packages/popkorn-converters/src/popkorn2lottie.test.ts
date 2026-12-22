@@ -1290,3 +1290,17 @@ test("popkornExportWarnings gives the export's warnings", () => {
   expect(warnings.length).toBeGreaterThan(1);
   expect(popkornExportWarnings(src)).toEqual(warnings);
 });
+
+test("popkornExportWarnings with timed drops what a chosen length captures", () => {
+  const src = `
+    :root { width: 100px; height: 100px; }
+    #t { type: rect; width: 9px; height: 9px; transform: translateX(calc(input(time) * 1px)); }
+    #c { type: rect; width: 9px; height: 9px; transform: translateX(calc(input(cursor.x) * 1px)); }
+  `;
+  const { warnings } = convertPopkorn(src, { durationMs: 1000 });
+  expect(warnings).toEqual([
+    "input() bindings frozen at their initial value: #c",
+  ]);
+  expect(popkornExportWarnings(src, { timed: true })).toEqual(warnings);
+  expect(popkornExportWarnings(src)).not.toEqual(warnings);
+});
