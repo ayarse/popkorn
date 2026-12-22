@@ -230,10 +230,10 @@ function useCrawlableScene() {
   return undefined;
 }
 
-/** What shows until the editor loads: the scene's own words and source, readable without JS. */
+/** The scene's own words and source for crawlers and no-JS readers; the delay keeps it from flashing before the editor loads. */
 function SceneText({ blurb, source }: { blurb: string; source: string }) {
   return (
-    <div className="h-full overflow-hidden p-4 text-muted-foreground">
+    <div className="h-full overflow-hidden p-4 text-muted-foreground animate-in fade-in-0 delay-2000 fill-mode-backwards">
       {blurb && <p className="mb-3 max-w-2xl text-sm">{blurb}</p>}
       <pre className="font-mono text-xs leading-relaxed">{source}</pre>
     </div>
