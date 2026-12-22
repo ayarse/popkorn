@@ -17,12 +17,19 @@ import { parseColor } from "./renderer/color.js";
 import { computeTrim } from "./renderer/stroke.js";
 import type { GradientData } from "./renderer/types.js";
 import { buildSceneGraph } from "./scene/builder.js";
+import { matchPaths } from "./scene/morph.js";
 import {
   createSceneNode,
   resetNodeToBase,
   snapshotNode,
 } from "./scene/node.js";
-import { outlineLength, parsePath } from "./scene/path-parser.js";
+import {
+  computePathBounds,
+  computePathLength,
+  dropCollapsed,
+  outlineLength,
+  parsePath,
+} from "./scene/path-parser.js";
 import type { PathData, SceneNode } from "./scene/types.js";
 
 function firstNode(css: string): SceneNode {
@@ -243,4 +250,134 @@ test("builder: fill: red (named color) resolves to #ff0000-equivalent", () => {
   expect(node.fill).not.toBeNull();
   expect(node.fill).not.toBeUndefined();
   expect(parseColor(node.fill as string)).toEqual({ r: 255, g: 0, b: 0, a: 1 });
+});
+
+// --- (6) mismatched paths are matched at build time -------------------------
+
+const SQUARE = "M0 0 L100 0 L100 100 L0 100 Z";
+const letters = (p: PathData["commands"]) => p.map((c) => c.type).join("");
+
+test("matchPaths: one structure, same outlines, across counts, arcs and holes", () => {
+  const paths = [
+    SQUARE,
+    "M50 0 L100 100 L0 100 Z",
+    "M0 50 A50 50 0 1 1 100 50 A50 50 0 1 1 0 50 Z",
+    // Opposite winding, with a hole.
+    "M0 0 L0 100 L100 100 L100 0 Z M30 30 L70 30 L70 70 L30 70 Z",
+    "M0 0 Q50 -50 100 0 T200 0 H250 V50",
+  ].map(parsePath);
+  const out = matchPaths(paths)!;
+  expect(new Set(out.map(letters)).size).toBe(1);
+  out.forEach((p, i) => {
+    expect(computePathLength(p)).toBeCloseTo(computePathLength(paths[i]), 0);
+    if (i === 2 || i === 4) return; // computePathBounds is loose on arcs and control points
+    const [a, b] = [computePathBounds(p), computePathBounds(paths[i])];
+    for (const k of ["x", "y", "width", "height"] as const)
+      expect(a[k]).toBeCloseTo(b[k], 1);
+  });
+});
+
+test("matchPaths: aligns start point and winding, so a re-drawn square stays still", () => {
+  // Same square from another corner, the other way round, closed by hand.
+  const other = "M100 100 L100 0 L0 0 L0 100 L100 100 Z";
+  const [a, b] = matchPaths([parsePath(SQUARE), parsePath(other)])!;
+  const mid = interpolatePath(a, b, 0.5);
+  expect(computePathLength(mid)).toBeCloseTo(400, 3);
+});
+
+test("matchPaths: a hole keeps its winding against a turned outline", () => {
+  const ring = "M0 0 L0 100 L100 100 L100 0 Z M30 30 L70 30 L70 70 L30 70 Z";
+  const [, r] = matchPaths([parsePath(SQUARE), parsePath(ring)])!;
+  const signed = (from: number, to: number) => {
+    const pts = r.slice(from, to).filter((c) => "x" in c) as {
+      x: number;
+      y: number;
+    }[];
+    return pts.reduce((sum, p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      return sum + p.x * q.y - q.x * p.y;
+    }, 0);
+  };
+  const second = r.findIndex((c, i) => i > 0 && c.type === "M");
+  expect(signed(0, second) * signed(second, r.length)).toBeLessThan(0);
+});
+
+test("matchPaths: paths that already pair keep their authored correspondence", () => {
+  const turned = "M100 0 L100 100 L0 100 L0 0 Z"; // same letters, next corner
+  const paths = [SQUARE, turned, "M50 0 L100 100 L0 100 Z"].map(parsePath);
+  const [a, b] = matchPaths(paths)!;
+  const want = interpolatePath(paths[0], paths[1], 0.5);
+  const got = interpolatePath(a, b, 0.5);
+  expect(computePathLength(got)).toBeCloseTo(computePathLength(want), 3);
+});
+
+const MORPH = (easing: string) => `
+  #p { type: path; d: '${SQUARE}'; fill: #000; animation: m 1s ${easing} infinite; }
+  @keyframes m { 50% { d: 'M50 0 L100 100 L0 100 Z'; } 100% { d: '${SQUARE}'; } }
+`;
+
+test("a mismatched d morph interpolates, through the implicit base keyframe too", () => {
+  const warnings: string[] = [];
+  const root = buildSceneGraph(parse(MORPH("linear")), (w) => warnings.push(w));
+  const node = root.children[0];
+  expect(warnings).toEqual([]);
+  resetNodeToBase(node);
+  interpolateKeyframes(node, node.animations[0].tracks, 0.25, "linear");
+  const sd = node.shapeData as PathData;
+  // Half way from the square's flat top to the triangle's point.
+  const length = computePathLength(sd.commands);
+  expect(length).toBeGreaterThan(330);
+  expect(length).toBeLessThan(395);
+});
+
+test("held keyframes keep the paths exactly as written", () => {
+  const node = firstNode(MORPH("step-end"));
+  expect((node.shapeData as PathData).commands).toEqual(parsePath(SQUARE));
+  expect(letters(node.animations[0].tracks[0].stops[0].value as never)).toBe(
+    "MLLZ",
+  );
+});
+
+test("a mismatched clip-path and a state transition are matched too", () => {
+  const node = firstNode(`
+    #p { type: path; d: '${SQUARE}'; clip-path: path('${SQUARE}');
+      transition: d 1s; animation: c 1s infinite;
+      &:hover { d: 'M50 0 L100 100 L0 100 Z'; } }
+    @keyframes c { 50% { clip-path: path('M50 0 L100 100 L0 100 Z'); } }
+  `);
+  const hover = node.hoverStyles!.overrides!.d as PathData["commands"];
+  expect(pathsCompatible((node.shapeData as PathData).commands, hover)).toBe(
+    true,
+  );
+  const clip = node.base.clipPath as { commands: PathData["commands"] };
+  const stop = node.animations[0].tracks[0].stops[0].value;
+  expect(pathsCompatible(clip.commands, stop as PathData["commands"])).toBe(
+    true,
+  );
+});
+
+test("a subpath that hasn't grown yet is not painted", () => {
+  const two = `${SQUARE} M30 30 L70 30 L70 70 Z`;
+  const node = firstNode(`
+    #p { type: path; d: '${SQUARE}'; stroke: #000; animation: m 1s linear infinite; }
+    @keyframes m { 50% { d: '${two}'; } }
+  `);
+  expect(node.growsSubpaths).toBe(true);
+  const rest = (node.shapeData as PathData).commands;
+  const subpaths = (p: typeof rest) => p.filter((c) => c.type === "M").length;
+  expect(subpaths(rest)).toBe(2);
+  expect(subpaths(dropCollapsed(rest))).toBe(1);
+  const full = node.animations[0].tracks[0].stops[0].value as typeof rest;
+  expect(dropCollapsed(full)).toBe(full);
+});
+
+test("a morph to an empty path steps and says so", () => {
+  const warnings: string[] = [];
+  buildSceneGraph(
+    parse(`#p { type: path; d: '${SQUARE}'; animation: m 1s; }
+      @keyframes m { 0% { d: '${SQUARE}'; } 100% { d: 'M5 5'; } }`),
+    (w) => warnings.push(w),
+  );
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toContain("@keyframes m: d paths");
 });

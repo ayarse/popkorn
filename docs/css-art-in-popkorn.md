@@ -184,9 +184,8 @@ uses another node as an alpha or luminance matte.
 Giving `border-radius` eight different values (`10% 60% 40% 70% / 60% 40% 70%
 30%`) is how CSS art fakes an organic blob, since there's no path primitive to
 draw one directly. In Popkorn you draw the blob as a `path`. Its `d` property
-animates between paths with the same command sequence, so you can morph
-between two outlines you drew, where the CSS version can only animate the eight
-radii.
+animates between any two paths, so you can morph between two outlines you
+drew, where the CSS version can only animate the eight radii.
 
 ```css
 /* before: eight border-radius values, animated pairwise, approximating a blob */

@@ -233,6 +233,7 @@ export function drawContourTrims(r: Renderer, node: SceneNode): boolean {
     r.setFillGradient(null);
     let c0 = 0;
     for (const c of contours) {
+      if (node.growsSubpaths && c.length === 0) continue;
       if (!sequential)
         r.setTrim(trimWindow(start, end, offset, c.length, c.closed));
       else if (end > start)

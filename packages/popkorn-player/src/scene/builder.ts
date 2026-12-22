@@ -23,14 +23,10 @@ import {
 } from "@popkorn/parser";
 import { buildKeyframeTracks } from "../animation/keyframes.js";
 import type { PropValue } from "../animation/registry.js";
-import {
-  getPropHandler,
-  gradientsCompatible,
-  pathsCompatible,
-} from "../animation/registry.js";
-import type { PathCommand } from "../renderer/types.js";
+import { getPropHandler, gradientsCompatible } from "../animation/registry.js";
 import { isGradientData } from "../renderer/types.js";
 import { clamp01 } from "./matrix.js";
+import { matchNodePaths } from "./morph.js";
 import { createSceneNode, snapshotNode } from "./node.js";
 import { buildMotionPath, parsePath } from "./path-parser.js";
 import type { PendingMask } from "./post-build.js";
@@ -217,38 +213,23 @@ const STRING_BINDABLE_PROPERTIES = new Set([
   "mix-blend-mode",
 ]);
 
-// Warn once per animation whose gradient/path keyframes step, not interpolate.
-const warnedAnimations = new Set<string>();
-const OBJECT_VALUED_PROPS = new Set(["fill", "stroke", "d", "clip-path"]);
-function warnIncompatibleObjectKeyframes(
+// `d`/`clip-path` pairs are matched after the build (morph.ts); mismatched gradients step.
+function warnIncompatibleGradients(
   name: string,
   tracks: KeyframeTrack[],
+  warn: (message: string) => void,
 ): void {
-  for (const track of tracks) {
-    const prop = track.property;
-    if (!OBJECT_VALUED_PROPS.has(prop)) continue;
-    for (let i = 0; i < track.stops.length - 1; i++) {
-      const a = track.stops[i].value;
-      const b = track.stops[i + 1].value;
-      let ok: boolean;
-      if (prop === "d" || prop === "clip-path") {
-        // d/clip-path array values are always PathCommand[] (never FilterOp[]).
-        ok =
-          Array.isArray(a) &&
-          Array.isArray(b) &&
-          pathsCompatible(a as PathCommand[], b as PathCommand[]);
-      } else if (!isGradientData(a) && !isGradientData(b)) {
-        ok = true; // plain color-to-color fill/stroke: interpolates fine
-      } else {
-        ok =
-          isGradientData(a) && isGradientData(b) && gradientsCompatible(a, b);
-      }
-      if (!ok && !warnedAnimations.has(name)) {
-        warnedAnimations.add(name);
-        console.warn(
-          `@keyframes ${name}: incompatible ${prop} keyframes; animation will step (hold) instead of interpolating.`,
-        );
-      }
+  for (const { property, stops } of tracks) {
+    if (property !== "fill" && property !== "stroke") continue;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i].value;
+      const b = stops[i + 1].value;
+      if (!isGradientData(a) && !isGradientData(b)) continue;
+      if (isGradientData(a) && isGradientData(b) && gradientsCompatible(a, b))
+        continue;
+      warn(
+        `@keyframes ${name}: incompatible ${property} keyframes; animation will step (hold) instead of interpolating.`,
+      );
     }
   }
 }
@@ -260,15 +241,6 @@ const countRules = (rule: Rule): number =>
   rule.children.reduce((n, c) => n + countRules(c), 1);
 
 class SceneBuilder {
-  private nodeCount = 0;
-
-  private assertRoom(extra: number, id: string): void {
-    if (this.nodeCount + extra > NODE_CAP)
-      throw new Error(
-        `scene expands to more than ${NODE_CAP} nodes at '#${id}' (nested repeat: or use:); lower the counts`,
-      );
-  }
-
   private keyframesMap: Map<string, KeyframeRule> = new Map();
   private definitionsMap: Map<string, DefinitionRule> = new Map();
   // Static :root custom properties for build-time var() folding.
@@ -281,6 +253,24 @@ class SceneBuilder {
   private docSeed: number | null = null;
   // Gates the post-build id-uniqueness check to scenes that instanced.
   private usedRepeat = false;
+  private nodeCount = 0;
+  private warned = new Set<string>();
+
+  constructor(private readonly onWarning: (message: string) => void) {}
+
+  // Per-instance keyframe builds repeat a message; report each once.
+  private warn = (message: string): void => {
+    if (this.warned.has(message)) return;
+    this.warned.add(message);
+    this.onWarning(message);
+  };
+
+  private assertRoom(extra: number, id: string): void {
+    if (this.nodeCount + extra > NODE_CAP)
+      throw new Error(
+        `scene expands to more than ${NODE_CAP} nodes at '#${id}' (nested repeat: or use:); lower the counts`,
+      );
+  }
 
   build(stylesheet: StyleSheet): SceneNode {
     this.sheet = stylesheet;
@@ -312,6 +302,8 @@ class SceneBuilder {
     root.machines = stylesheet.machines;
     markPointerTargets(root, stylesheet.machines);
     root.sceneDuration = stylesheet.canvas?.duration ?? null;
+
+    matchNodePaths(root, this.warn);
 
     return root;
   }
@@ -952,7 +944,7 @@ class SceneBuilder {
     });
     // One offset-sorted track per property.
     const tracks = buildKeyframeTracks(frames);
-    warnIncompatibleObjectKeyframes(rule.name, tracks);
+    warnIncompatibleGradients(rule.name, tracks, this.warn);
     return tracks;
   }
 
@@ -1061,8 +1053,20 @@ class SceneBuilder {
   }
 }
 
-export function buildSceneGraph(stylesheet: StyleSheet): SceneNode {
-  const builder = new SceneBuilder();
+// Players rebuild on every edit; the console hears each message once.
+const logged = new Set<string>();
+function logOnce(message: string): void {
+  if (logged.has(message)) return;
+  logged.add(message);
+  console.warn(message);
+}
+
+/** `onWarning` gets each authoring problem of this build once (default: the console, once ever). */
+export function buildSceneGraph(
+  stylesheet: StyleSheet,
+  onWarning: (message: string) => void = logOnce,
+): SceneNode {
+  const builder = new SceneBuilder(onWarning);
   return builder.build(stylesheet);
 }
 

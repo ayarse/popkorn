@@ -256,6 +256,9 @@ export interface SceneNode {
 
   pointerEvents: PointerEvents;
 
+  // Its `d` morph has subpaths that grow from a point (scene/morph.ts); a stroke would dot them while collapsed.
+  growsSubpaths: boolean;
+
   // Lazy caches; the registry's geometry handlers set the dirty flags.
   cachedOutlineLength: number | null;
   outlineLengthDirty: boolean;

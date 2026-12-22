@@ -899,7 +899,7 @@ Supported (standard CSS seek-forward). `animation: slide 1s linear -0.5s` starts
 Numeric (lerp): `translateX`, `translateY`, `rotate`, `scaleX`, `scaleY`, `opacity`, `stroke-width`, `x`, `y`, `width`, `height`, `rx`, `ry`, `cx`, `cy`, `r`, `outer-radius`, `inner-radius`, `outer-roundness`, `inner-roundness`, `sides`, `rotation`, `stroke-dashoffset`, `trim-start`, `trim-end`, `trim-offset`, `offset-distance`, `font-size`, `border-top-left-radius`, `border-top-right-radius`, `border-bottom-right-radius`, `border-bottom-left-radius` (the `border-radius` per-corner longhands), `letter-spacing`, `line-height`.
 Color (rgb/rgba lerp): `fill`, `stroke` (solid colors).
 Gradient paint: `fill`, `stroke` — interpolated when endpoints are **compatible** (same gradient type + stop count); otherwise step.
-Path shape: **`d` morphs** — interpolated when both keyframe paths have the **same command sequence** (same letters, same order/counts); otherwise step. Trim, fill-rule, hit-testing keep working on the morphing path.
+Path shape: **`d` morphs** between any two paths. The **same command sequence** (same letters, same order/counts) pairs points as written; other pairs are matched automatically (points added, start and direction lined up, extra subpaths grow from their centre). Trim, fill-rule, hit-testing keep working on the morphing path.
 Filter/shadow: `box-shadow` — each shadow's `dx`/`dy`/`blur`/`spread`/color animates through the same object-endpoint path as `filter`.
 `sides` is a number like the rest, but the point count is its floor, so a tween steps between whole counts. **Not animatable:** `time-offset`, `time-scale`, `mix-blend-mode`, `font-style`, `text-transform`. (`time-remap` **is** animatable — see §10.)
 
@@ -914,7 +914,7 @@ Filter/shadow: `box-shadow` — each shadow's `dx`/`dy`/`blur`/`spread`/color an
   }
 }
 @keyframes blob {
-  /* path morph — identical command sequence */
+  /* path morph — same commands, so points pair as written */
   0% {
     d: "M 400 150 C 483 150 550 217 550 300 C 550 383 483 450 400 450 Z";
   }
@@ -1348,7 +1348,7 @@ More worked scenes (static composition, keyframe groups, state machines) live in
 - **Rotation lerps linearly** (no shortest-arc) — intentional for full-turn spins.
 - **Unsupported (parse but do nothing):** `object-fit`, `href`/`src` (use `content: url()`), `points` (use `sides`). (`steps()`/`linear()` easing **are** supported — see §13; `text-align`/`line-height`/`letter-spacing` and `mix-blend-mode` **are** supported — see §5/§6.)
 - **`var()` is typed (number/color/string); `input()` stays numeric only** — see §3.
-- **Gradients + path `d` ARE animatable** — but only between _compatible_ endpoints (same gradient type/stop count; identical path command sequence); incompatible pairs step instead of interpolate.
+- **Gradients + path `d` ARE animatable** — gradients only between _compatible_ endpoints (same type/stop count), else they step; `d` and `clip-path: path()` between any two paths.
 - **`opacity` on a group fades it as one image** (overlapping children don't show through each other); `mix-blend-mode` on a group blends the composited group.
 - **`:root { duration }`** sets the loop point; set it for a static tail or a `visible-from`/`visible-until`-only scene.
 - **`time-scale`/`time-offset`** retime a node + its subtree (precomp-style); static, must be `> 0` for scale.

@@ -1203,3 +1203,25 @@ describe("popkorn2lottie multi-layer masks", () => {
     expect(lottie.layers[0].ef).toHaveLength(1);
   });
 });
+
+test("a morph between mismatched paths exports as one keyed shape", () => {
+  const src = `
+    :root { width: 100px; height: 100px; }
+    #p { type: path; d: 'M0 0 L100 0 L100 100 L0 100 Z'; fill: #000;
+      animation: m 1s ease-in-out 0.2s infinite; }
+    @keyframes m { 50% { d: 'M50 0 A50 50 0 0 1 50 100 A50 50 0 0 1 50 0 Z M40 40 L60 40 L50 60 Z'; } }
+  `;
+  const { lottie, warnings } = convertPopkorn(src);
+  expect(warnings).toEqual([]);
+  const shapes: any[] = [];
+  JSON.stringify(lottie, (_, v) => {
+    if (v?.ty === "sh") shapes.push(v);
+    return v;
+  });
+  expect(shapes).toHaveLength(2);
+  for (const s of shapes) {
+    expect(s.ks.a).toBe(1);
+    expect(new Set(s.ks.k.map((k: any) => k.s[0].v.length)).size).toBe(1);
+    expect(s.ks.k.some((k: any) => k.h === 1)).toBe(false);
+  }
+});

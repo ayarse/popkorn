@@ -519,7 +519,7 @@ of them is kept). This maps Lottie's additive multi-mask:
 ```
 
 `clip-path` is animatable in `@keyframes`, but only the `path()` form morphs
-(same command-sequence compatibility rule as `d`); `circle()`/`inset()` clips
+(between any two paths, as `d` does); `circle()`/`inset()` clips
 can't be tweened.
 
 ## Track Mattes
@@ -902,11 +902,15 @@ missing edge is synthesized from the element's base value, per CSS. The
 implicit keyframe uses the animation's default timing function (an explicit
 edge keyframe's own easing still wins when one is authored).
 
-A path's `d` is animatable (**path morphing**). The two keyframe paths must be
-*compatible*: the same command sequence (same letters in the same order, same
-counts) after parsing, so their numeric arguments interpolate pairwise.
-Incompatible sequences step (hold the departing path) instead of morphing.
-Arc (`A`) boolean flags don't interpolate; they step to the departing value.
+A path's `d` is animatable (**path morphing**), between any two paths. Paths
+with the same command sequence (same letters in the same order, same counts)
+interpolate their numbers pairwise, exactly as written; arc (`A`) boolean flags
+step to the departing value. Other pairs are matched when the scene loads:
+curves are split until both have the same number of points, start points and
+directions are lined up, and a subpath with no partner grows from, or shrinks
+to, its centre. Write matching sequences yourself when you need to control which
+point goes where. A path that draws nothing, or one with thousands of points,
+steps (holds the departing path) instead.
 Trim, fill-rule and hit-testing all keep working on the morphing path.
 
 ```css

@@ -78,7 +78,7 @@ Pipeline: `source → parse() → StyleSheet AST → buildSceneGraph() → Rende
 | Filters | `filter: blur(12px)` (radius animatable in `@keyframes`) · `filter: blur(2px) drop-shadow(4px 6px 8px rgba(0,0,0,.4))` (drop-shadow static); applies to node + subtree |
 | Motion path | `offset-path: path('…'); offset-distance: 50%; offset-rotate: auto` (animate `offset-distance`). The path is in the parent's space and the offset is outermost: the node's own `transform:` acts inside the placed frame, and `auto` rotates about the path point. Draw the shape around its own origin |
 | Mask | `clip-path: circle(80 at 200 200)` · `mask: #layer alpha` · layers, top first: `mask: #card alpha, #hole alpha; mask-composite: subtract` (`add` default \| `subtract` \| `intersect` \| `exclude`, one per layer; `exclude` is exact only for hard edges); a source's own `opacity` scales its coverage |
-| Gradient/path animation | animate `fill: linear-gradient(…)` (same type + stop count) or `d: 'M…'` (same command sequence) in `@keyframes`; incompatible endpoints step |
+| Gradient/path animation | animate `fill: linear-gradient(…)` (same type + stop count, else it steps) or `d: 'M…'` (any two paths; the same command sequence keeps your own point pairing) in `@keyframes` |
 | Retime subtree | `time-offset: 2s; time-scale: 0.5` on a group — shifts + scales that node and all descendants (precomp-style; static) |
 | Group opacity | `opacity` on a group fades it as one composited image: overlapping children don't show through each other |
 | Paint order | siblings paint in document order; override with `z-index: <int>` (negatives allowed; also sets hit-test priority) |

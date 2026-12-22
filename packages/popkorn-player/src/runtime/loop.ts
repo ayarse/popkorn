@@ -38,6 +38,7 @@ import {
   refreshSortedChildren,
   resetNodeToBase,
 } from "../scene/node.js";
+import { dropCollapsed } from "../scene/path-parser.js";
 import { polystarCommands } from "../scene/polystar.js";
 import { nodeKey } from "../scene/quad.js";
 import { applyTextTransform } from "../scene/shape-bounds.js";
@@ -886,7 +887,9 @@ export class RenderLoop {
       case "path": {
         const p = node.shapeData;
         if (!drawContourTrims(this.renderer, node))
-          this.renderer.drawPath(p.commands);
+          this.renderer.drawPath(
+            node.growsSubpaths ? dropCollapsed(p.commands) : p.commands,
+          );
         break;
       }
       case "star":

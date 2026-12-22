@@ -196,6 +196,7 @@ export function createSceneNode(id: string, type: ShapeType): SceneNode {
     paintOrder: "normal",
     mixBlendMode: "normal",
     pointerEvents: "auto",
+    growsSubpaths: false,
     cachedOutlineLength: null,
     outlineLengthDirty: true,
     cachedContours: null,

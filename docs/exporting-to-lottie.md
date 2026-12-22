@@ -46,7 +46,8 @@ Measured parity in `tools/harness/`:
 
 - **Shapes and geometry:** `rect` (including uniform `rx`/`border-radius`),
   `circle`, `ellipse`, `polygon`, `star`, and full SVG `path` (including path
-  `d` morphs between compatible contours).
+  `d` morphs). In a stroked morph, a subpath that grows from nothing can show as
+  a dot in Lottie until it has some size.
 - **Paint:** solid `fill` and `stroke`, `linear-gradient()` and
   `radial-gradient()` (with alpha stops and animated stops), `stroke-width`,
   caps, joins, miter limit, dashes, `fill-rule`, `paint-order`, and `opacity`.
@@ -77,7 +78,7 @@ results. Every warning names the exact node id(s) affected:
 | `text not exported` / `image not exported` | Text and raster image nodes are not emitted by the Lottie exporter today. | Yes, as-is |
 | `filter/box-shadow not exported` | Lottie effects support `blur()` and `drop-shadow()` (in that order), not `box-shadow` or other CSS filters. | Yes, as-is |
 | `conic gradient not exported` | Lottie only defines linear and radial gradients. | Yes, as-is |
-| `morph between incompatible paths exported as holds` | Lottie shape morphs require the same vertex count and closedness across keyframes. | Yes, as-is |
+| `morph between incompatible paths exported as holds` | Lottie shape morphs require the same vertex count and closedness across keyframes. Popkorn matches paths for you, so this is left for held (`step-end`) swaps between different paths and for paths too detailed to match. | Yes, as-is |
 | `animated z-index uses its first-frame order` | Lottie layer order is fixed at export time. | Yes, as-is |
 | `nested mix-blend-mode keeps the outermost` / `nested mask keeps only its outermost matte` | Lottie allows one blend mode and one track matte per layer. | Yes, as-is |
 | `clip-path/mask under a blur exported with a sharp edge` | Lottie applies effects before masks/mattes; Popkorn blurs after clipping. | Yes, as-is |

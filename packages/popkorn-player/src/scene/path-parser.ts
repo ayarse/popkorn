@@ -323,6 +323,42 @@ export function applyCommandsToPath(
   }
 }
 
+const collapsedAt = (commands: PathCommand[], i: number): number => {
+  const m = commands[i];
+  if (m.type !== "M") return 0;
+  let n = i + 1;
+  for (; n < commands.length && commands[n].type === "C"; n++) {
+    const c = commands[n] as Extract<PathCommand, { type: "C" }>;
+    if (
+      c.x !== m.x ||
+      c.y !== m.y ||
+      c.x1 !== m.x ||
+      c.y1 !== m.y ||
+      c.x2 !== m.x ||
+      c.y2 !== m.y
+    )
+      return 0;
+  }
+  if (n === i + 1) return 0;
+  return commands[n]?.type === "Z" ? n + 1 : n;
+};
+
+/** Without the subpaths whose cubics all sit on one point; the same array when there are none. */
+export function dropCollapsed(commands: PathCommand[]): PathCommand[] {
+  let out: PathCommand[] | null = null;
+  for (let i = 0; i < commands.length; ) {
+    const end = collapsedAt(commands, i);
+    if (end) {
+      out ??= commands.slice(0, i);
+      i = end;
+    } else {
+      out?.push(commands[i]);
+      i++;
+    }
+  }
+  return out ?? commands;
+}
+
 interface ArcSegment {
   cx: number;
   cy: number;
