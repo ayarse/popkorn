@@ -81,7 +81,8 @@ node id(s) under **Details**:
 | `transitions not exported` | `transition:` tweens state flips at runtime; Lottie is timeline-only. | Yes, as-is |
 | `input() bindings frozen at their initial value` | Cursor/scroll `input()` bindings (or `input(time)` without a chosen export length) cannot react in Lottie. | Yes, as-is |
 | `text not exported` / `image not exported` | Text and raster image nodes are not emitted by the Lottie exporter today. | Yes, as-is |
-| `filter/box-shadow not exported` | Lottie effects support `blur()` and `drop-shadow()` (in that order), not `box-shadow` or other CSS filters. | Yes, as-is |
+| `filter/box-shadow not exported` | Lottie carries `blur()` then one `drop-shadow()` (a plain `box-shadow` counts as one), not `inset` or spread shadows, several shadows, or other CSS filters. | Yes, as-is |
+| `text or image used as a mask not exported` | The mask would be empty, so the element exports unmasked. | Yes, as-is |
 | `conic gradient not exported` | Lottie only defines linear and radial gradients. | Yes, as-is |
 | `animated z-index uses its first-frame order` | Lottie layer order is fixed at export time. | Yes, as-is |
 | `nested mix-blend-mode keeps the outermost` / `nested mask keeps only its outermost matte` | Lottie allows one blend mode and one track matte per layer. | Yes, as-is |

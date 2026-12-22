@@ -433,7 +433,7 @@ describe("popkorn2lottie", () => {
   test("unsupported features warn with ids", () => {
     const { warnings } = roundTrip(`
       :root { width: 100px; height: 100px; }
-      #t { type: text; content: "hi"; }
+      #t { type: text; content: "hi"; fill: #fff; }
       #g { type: circle; r: 5px; fill: #fff; filter: brightness(2); }
       #h { type: circle; r: 5px; fill: #fff; filter: blur(2px) brightness(2); }
     `);
@@ -469,7 +469,7 @@ describe("popkorn2lottie", () => {
 
     const trans = convertPopkorn(`
       :root { width: 100px; height: 100px; }
-      #card { type: rect; width: 40px; height: 20px; fill: #fff; transition: fill 200ms ease; }
+      #card { type: rect; width: 40px; height: 20px; fill: #fff; transition: fill 200ms ease; &:hover { fill: #f00; } }
     `);
     expect(trans.warnings).toContain("transitions not exported: #card");
   });
@@ -1323,6 +1323,38 @@ test("a text mask exports unmasked with a warning", () => {
     expect(warnings).toContain("text or image used as a mask not exported: #b");
     expect(lottie.layers.some((l: any) => l.tt || l.td)).toBe(false);
   }
+});
+
+test("features with no effect on the export stay silent", () => {
+  const warn = (body: string) =>
+    convertPopkorn(`:root { width: 100px; height: 100px; } ${body}`).warnings;
+  const box = "type: rect; width: 9px; height: 9px; fill: #fff;";
+  const quiet = [
+    `#a { ${box} transition: fill 1s; }`,
+    `#a { ${box} &:hover {} }`,
+    `#a { type: text; content: ""; fill: #fff; }`,
+    `#a { type: text; content: "hi"; }`,
+    // Sampled over the scene's own length.
+    `#a { ${box} transform: translateX(calc(input(time) * 0.02px)); }
+     #b { ${box} animation: m 1s; } @keyframes m { 100% { opacity: 0; } }`,
+    // Islands and same-direction overlaps really are a union.
+    `#a { ${box} clip-path: path("M0 0 H4 V4 H0 Z M5 5 H9 V9 H5 Z"); }`,
+    `#a { type: text; content: ""; z-index: 1; animation: z 1s; }
+     #b { ${box} } @keyframes z { 100% { z-index: -1; } }`,
+  ];
+  for (const s of quiet)
+    expect(warn(s).filter((w) => !w.startsWith("text not"))).toEqual([]);
+  expect(warn(quiet[2])).toEqual([]);
+  expect(warn(quiet[3])).toEqual([]);
+
+  expect(
+    warn(`#a { ${box} clip-path: path("M0 0 H9 V9 H0 Z M3 3 V6 H6 V3 Z"); }`),
+  ).toEqual(["clip-path with several contours exported as their union: #a"]);
+  // Siblings that share a class still count as two layers.
+  expect(
+    warn(`.s { ${box} z-index: 1; animation: z 1s step-end; } .s { ${box} z-index: 2; }
+          @keyframes z { 50% { z-index: 3; } }`),
+  ).toEqual([expect.stringContaining("animated z-index")]);
 });
 
 test("a gradient that changes type or stop count keeps painting", () => {

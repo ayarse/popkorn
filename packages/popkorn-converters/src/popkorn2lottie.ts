@@ -71,8 +71,7 @@ interface Rec {
   node: SceneNode;
   snaps: Snap[];
   mids: Snap[]; // half a frame before each frame; mids[0] is snaps[0]
-  order: SceneNode[]; // children in frame-0 paint order
-  orderKey: string;
+  order: SceneNode[]; // exported children in frame-0 paint order
   blend: SceneNode["mixBlendMode"]; // frame-0 mode
   blurred?: boolean; // its layer carries a Gaussian Blur effect
   shadowed?: boolean; // its layer carries a Drop Shadow effect
@@ -539,6 +538,41 @@ function placeContours(cs: Contour[], m: Matrix3x3): Contour[] {
     i: k.i.map(vec),
     o: k.o.map(vec),
   }));
+}
+
+/** Signed area of the control polygon; its sign is the contour's direction. */
+function winding(c: Contour): number {
+  const pts = c.v.flatMap((v, j) => {
+    const e = (j + 1) % c.v.length;
+    const [n, i] = [c.v[e], c.i[e]];
+    return [
+      v,
+      [v[0] + c.o[j][0], v[1] + c.o[j][1]],
+      [n[0] + i[0], n[1] + i[1]],
+    ];
+  });
+  return pts.reduce((a, p, j) => {
+    const q = pts[(j + 1) % pts.length];
+    return a + p[0] * q[1] - q[0] * p[1];
+  }, 0);
+}
+
+/** Whether a state block declares anything. */
+const styled = (s: SceneNode["hoverStyles"]) =>
+  !!s && Object.keys(s).length > 0;
+
+/** Whether a text or image node ever puts anything on screen. */
+function draws(n: SceneNode): boolean {
+  const sd = n.shapeData;
+  if (sd.type === "image" && sd.src) return true;
+  const painted = n.fill || n.fillGradient || n.stroke || n.strokeGradient;
+  if (sd.type === "text" && sd.content.trim() && painted) return true;
+  // Any of these can fill it in later.
+  return (
+    [n.children, n.bindings, n.animations, n.stateStyles].some(
+      (l) => l.length,
+    ) || styled(n.hoverStyles)
+  );
 }
 
 /** Commands for a shape, matching the outline the Canvas2D backend traces. */
@@ -1202,6 +1236,8 @@ export class Converter {
       this.warnings.push(
         "state machine with no timeline animation exported as its initial frame",
       );
+    // A scene with a length of its own is sampled over time too.
+    this.timeSampled ||= duration > 0;
     const fr = Math.min(
       fps,
       duration > 0 ? (MAX_FRAMES * 1000) / duration : fps,
@@ -1211,7 +1247,7 @@ export class Converter {
     const recs = new Map<SceneNode, Rec>();
     const collect = (node: SceneNode) => {
       if (node.type === "text" || node.type === "image") {
-        this.skip(`${node.type} not exported`, node);
+        if (draws(node)) this.skip(`${node.type} not exported`, node);
         return;
       }
       recs.set(node, {
@@ -1219,7 +1255,6 @@ export class Converter {
         snaps: [],
         mids: [],
         order: [],
-        orderKey: "",
         blend: node.mixBlendMode,
       });
       for (const c of node.children) collect(c);
@@ -1421,8 +1456,12 @@ export class Converter {
       const frames = rec.snaps.map((s) => s.clip ?? []);
       const mids = rec.mids.map((s) => s.clip ?? []);
       const count = Math.max(...frames.map((cs) => cs.length));
-      // NOTE: Lottie masks are single contours; compound clips union (holes fill in), nested ones keep the first.
-      if (count > 1)
+      // NOTE: Lottie masks are single contours; holes fill in, and nested clips keep the first contour.
+      const holed = (cs: Contour[]) =>
+        cs.length > 1 &&
+        (node.fillRule === "evenodd" ||
+          new Set(cs.map((c) => winding(c) > 0)).size > 1);
+      if (k ? count > 1 : frames.some(holed))
         this.skip(
           "clip-path with several contours exported as their union",
           node,
@@ -1563,24 +1602,28 @@ export class Converter {
       return;
     }
     rec.snaps.push(snap);
-    const kids = n.sortedChildren ?? n.children;
-    const key = kids.map((k) => k.id).join("\n");
-    if (f === 0) {
-      rec.order = kids.slice();
-      rec.orderKey = key;
-    } else if (key !== rec.orderKey)
+    const kids = (n.sortedChildren ?? n.children).filter(
+      (k) => recs.has(k) && !k.isMaskSource,
+    );
+    if (f === 0) rec.order = kids;
+    else if (kids.some((k, i) => k !== rec.order[i]))
       this.skip("animated z-index uses its first-frame order", n);
 
     if (f === 0) {
+      const pressed = styled(n.hoverStyles) || styled(n.activeStyles);
       if (
-        n.hoverStyles ||
-        n.activeStyles ||
-        n.stateStyles.length ||
-        n.machines.length
+        pressed ||
+        n.stateStyles.some((s) => styled(s.styles) || s.animations.length)
       )
         this.skip("interactive states not exported", n);
-      if (n.transitions.length) this.skip("transitions not exported", n);
-      if (n.animationTimeline || n.bindings.some((b) => this.isLive(b.value)))
+      // Only hover and press start transitions; machines blend by their own `mix`.
+      if (pressed && n.transitions.length)
+        this.skip("transitions not exported", n);
+      const scrubbed = n.animations.length ? n.animationTimeline : null;
+      if (
+        (scrubbed && this.isLive(scrubbed)) ||
+        n.bindings.some((b) => this.isLive(b.value))
+      )
         this.skip("input() bindings frozen at their initial value", n);
     }
   }
@@ -1632,8 +1675,7 @@ export class Converter {
     const shapes = this.shapeItems(rec);
     if (shapes.length) push({ ctx: own, items: shapes });
     for (const child of rec.order)
-      if (recs.has(child) && !child.isMaskSource)
-        for (const s of this.segments(child, recs, own)) push(s);
+      for (const s of this.segments(child, recs, own)) push(s);
     if (!runs.length) {
       if (layered) return [];
       runs.push({ ctx: own, items: [] });
