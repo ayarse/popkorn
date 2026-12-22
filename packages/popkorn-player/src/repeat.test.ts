@@ -196,3 +196,31 @@ test("a derived id colliding with a declared node is a diagnostic", () => {
     `),
   ).toThrow(/collide|duplicate/);
 });
+
+test("use: and a repeat override keep every named :state(), replacing only the same one", () => {
+  const machine =
+    "@machine m { initial: one; state one {} state two {} state three {} }";
+  const states =
+    "&:state(one) { opacity: 0.1; } &:state(two) { opacity: 0.2; } &:state(m.three) { opacity: 0.3; }";
+  const seen = (css: string, i = 0) =>
+    buildSceneGraph(parse(`${machine} ${css}`)).children[i].stateStyles.map(
+      (s) => [s.name, s.styles.opacity],
+    );
+
+  expect(
+    seen(
+      `@define s { type: rect; ${states} } #a { use: s; &:state(two) { opacity: 0.9; } }`,
+    ),
+  ).toEqual([
+    ["one", 0.1],
+    ["three", 0.3],
+    ["two", 0.9],
+  ]);
+  expect(
+    seen(`#a { type: rect; repeat: 2; ${states} } #a-1 { fill: #f00; }`),
+  ).toEqual([
+    ["one", 0.1],
+    ["two", 0.2],
+    ["three", 0.3],
+  ]);
+});
