@@ -9,11 +9,8 @@ const PLAIN: Record<string, string> = {
   "text not exported": "Text",
   "image not exported": "Images",
   "filter/box-shadow not exported": "Some shadows and filters",
-  "conic gradient not exported": "Conic gradients",
-  "repeating gradient exported unrepeated":
-    "Repeating gradients (drawn once instead)",
-  "gradient changing stop count or type keeps its first form":
-    "Gradients that change type or number of colours (keep their first look)",
+  "conic gradient not exported":
+    "Conic gradients (that fill or stroke is left out)",
   "clip-path with several contours exported as their union":
     "Clip shapes with holes or overlaps (filled in)",
   "animated z-index uses its first-frame order":

@@ -1299,6 +1299,38 @@ test("a path that starts late or swaps structure keeps one vertex count", () => 
   expect(open.shapes[0].v[3]).toEqual([0, 0]);
 });
 
+test("a gradient that changes type or stop count keeps painting", () => {
+  const gradients = (to: string) => {
+    const { lottie, warnings } = convertPopkorn(`
+      :root { width: 100px; height: 100px; }
+      #r { type: rect; width: 100px; height: 100px; fill: linear-gradient(#f00, #00f); animation: m 1s step-end infinite; }
+      @keyframes m { 50% { fill: ${to}; } }
+    `);
+    const out: any[] = [];
+    JSON.stringify(lottie, (_, v) => {
+      if (v?.ty === "gf") out.push(v);
+      return v;
+    });
+    return { out, warnings };
+  };
+  const more = gradients("linear-gradient(#f00, #0f0, #00f)");
+  expect(more.warnings).toEqual([]);
+  expect(more.out).toHaveLength(1);
+  expect(more.out[0].o.k).toBe(100);
+  expect(more.out[0].g.p).toBe(3);
+  for (const k of more.out[0].g.k.k) expect(k.s).toHaveLength(12);
+
+  const radial = gradients("radial-gradient(#f00, #00f)");
+  expect(radial.warnings).toEqual([]);
+  expect(radial.out.map((g) => g.t).sort()).toEqual([1, 2]);
+  const [lin, rad] = [1, 2].map((t) => radial.out.find((g) => g.t === t));
+  expect(lin.o.k.map((k: any) => k.s[0])).toEqual([100, 0, 0]);
+  expect(rad.o.k.map((k: any) => k.s[0])).toEqual([0, 100, 100]);
+
+  const conic = gradients("conic-gradient(#f00, #00f)");
+  expect(conic.warnings).toEqual(["conic gradient not exported: #r"]);
+});
+
 test("popkornExportWarnings gives the export's warnings", () => {
   const src = `
     :root { width: 100px; height: 100px; }

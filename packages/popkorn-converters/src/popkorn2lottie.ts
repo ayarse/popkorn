@@ -1721,8 +1721,8 @@ export class Converter {
       });
     }
     if (fillGOn) {
-      const g = this.gradient(rec, (s) => s.fillG);
-      if (g) fillItems.push({ ty: "gf", r: rule, ...g });
+      for (const g of this.gradients(rec, (s) => s.fillG))
+        fillItems.push({ ty: "gf", r: rule, ...g });
     }
     if (strokeOn) {
       const line = {
@@ -1754,10 +1754,9 @@ export class Converter {
         });
       }
       if (snaps.some((s) => s.strokeG)) {
-        const g = this.gradient(rec, (s) =>
-          s.strokeWidth > 0 ? s.strokeG : null,
-        );
-        if (g) strokeItems.push({ ty: "gs", ...g, ...line });
+        const drawn = (s: Snap) => (s.strokeWidth > 0 ? s.strokeG : null);
+        for (const g of this.gradients(rec, drawn))
+          strokeItems.push({ ty: "gs", ...g, ...line });
       }
     }
     if (!fillItems.length && !strokeItems.length) return [];
@@ -1913,38 +1912,44 @@ export class Converter {
     return items;
   }
 
-  private gradient(
-    rec: Rec,
-    pick: (s: Snap) => GradientData | null,
-  ): Item | null {
-    const frames = rec.snaps.map((s) => gradientFrame(pick(s), s.shape));
-    const midFrames = rec.mids.map((s) => gradientFrame(pick(s), s.shape));
-    const first = frames.find((g) => g);
-    if (!first) {
+  /** A paint item per gradient type used (linear, radial), each shown only while its type is active. */
+  private gradients(rec: Rec, pick: (s: Snap) => GradientData | null): Item[] {
+    if (rec.snaps.some((s) => pick(s)?.type === "conic-gradient"))
       this.skip("conic gradient not exported", rec.node);
-      return null;
-    }
-    if (rec.snaps.some((s) => pick(s)?.repeating))
-      this.skip("repeating gradient exported unrepeated", rec.node);
-    const stops = first.colors.length / 4;
-    if (
-      frames.some(
-        (g) => g && (g.colors.length / 4 !== stops || g.t !== first.t),
-      )
-    )
-      this.skip(
-        "gradient changing stop count or type keeps its first form",
-        rec.node,
-      );
-    type G = ReturnType<typeof gradientFrame>;
-    const fit = (g: G) =>
-      g && g.colors.length / 4 === stops && g.t === first.t ? g : null;
-    const hasAlpha = frames.some((g) =>
-      fit(g)?.alphas.some((v, i) => i % 2 === 1 && v < 1),
+    const all = (list: Snap[]) =>
+      list.map((s) => gradientFrame(pick(s), s.shape));
+    const frames = all(rec.snaps);
+    const mids = all(rec.mids);
+    return [1, 2].flatMap((t) => {
+      const of = (list: typeof frames) =>
+        list.map((g) => (g?.t === t ? g : null));
+      const g = this.gradient(of(frames), of(mids));
+      return g ? [g] : [];
+    });
+  }
+
+  private gradient(
+    frames: ReturnType<typeof gradientFrame>[],
+    mids: ReturnType<typeof gradientFrame>[],
+  ): Item | null {
+    const first = frames.find((g) => g);
+    if (!first) return null;
+    // Lottie fixes the stop count, so shorter lists repeat their last stop.
+    const stops = Math.max(
+      ...[...frames, ...mids].map((g) => (g?.colors.length ?? 0) / 4),
     );
-    const ch = (fn: (g: NonNullable<G>, on: boolean) => Vec): Chan => [
-      frames.map((g) => fn(fit(g) ?? first, !!fit(g))),
-      midFrames.map((g) => fn(fit(g) ?? first, !!fit(g))),
+    const pad = (v: number[], size: number) => {
+      const out = v.slice();
+      while (out.length < size * stops) out.push(...v.slice(-size));
+      return out;
+    };
+    const hasAlpha = frames.some((g) =>
+      g?.alphas.some((v, i) => i % 2 === 1 && v < 1),
+    );
+    type G = NonNullable<(typeof frames)[number]>;
+    const ch = (fn: (g: G, on: boolean) => Vec): Chan => [
+      frames.map((g) => fn(g ?? first, !!g)),
+      mids.map((g) => fn(g ?? first, !!g)),
     ];
     const hl = first.t === 2;
     return {
@@ -1979,7 +1984,10 @@ export class Converter {
       g: {
         p: stops,
         k: prop(
-          ch((g) => (hasAlpha ? [...g.colors, ...g.alphas] : g.colors)),
+          ch((g) => [
+            ...pad(g.colors, 4),
+            ...(hasAlpha ? pad(g.alphas, 2) : []),
+          ]),
           EPS_COLOR,
         ),
       },
