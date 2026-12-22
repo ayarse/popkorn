@@ -664,12 +664,13 @@ const MOVE_EPSILON = 0.5;
 export function placementWarning(
   before: StyleSheet,
   after: StyleSheet,
+  afterScene?: SceneNode,
 ): string {
   let a: Map<string, Pt>;
   let b: Map<string, Pt>;
   try {
     a = collectPlacements(buildSceneGraph(before));
-    b = collectPlacements(buildSceneGraph(after));
+    b = collectPlacements(afterScene ?? buildSceneGraph(after));
   } catch {
     return ""; // can't build one side — stay quiet rather than guess
   }
@@ -747,6 +748,40 @@ function lottieExportWarnings(next: string, target: ExportTarget): string {
   }
 }
 
+// Problems only the scene build sees: one the player can't show at all, or
+// keyframes the edit made it step through. Pre-existing ones are left out.
+function buildReport(
+  before: StyleSheet | null,
+  after: StyleSheet,
+): { scene?: SceneNode; text: string } {
+  const warnings: string[] = [];
+  let scene: SceneNode;
+  try {
+    scene = buildSceneGraph(after, (w) => warnings.push(w));
+  } catch (e) {
+    return {
+      text: `\nError: the scene parses but does not build, so the player shows nothing: ${
+        e instanceof Error ? e.message : String(e)
+      }. Fix this next.`,
+    };
+  }
+  if (warnings.length === 0) return { scene, text: "" };
+  const old = new Set<string>();
+  try {
+    if (before) buildSceneGraph(before, (w) => old.add(w));
+  } catch {
+    // An unbuildable scene has no earlier warnings to leave out.
+  }
+  const fresh = warnings.filter((w) => !old.has(w));
+  const shown = fresh.slice(0, DIAGNOSTIC_CAP).map((w) => `- ${w}`);
+  if (fresh.length > shown.length)
+    shown.push(`- …${fresh.length - shown.length} more`);
+  return {
+    scene,
+    text: fresh.length ? `\nScene warnings:\n${shown.join("\n")}` : "",
+  };
+}
+
 // Parses `next` once, commits it, and reports new diagnostics, moved nodes,
 // and (when targeting Lottie) export warnings.
 function commitValidated(
@@ -770,12 +805,12 @@ function commitValidated(
     sheet.diagnostics,
     next,
   );
-  const moved = before ? placementWarning(before, sheet) : "";
-  const exportWarns = lottieExportWarnings(
-    next,
-    ctx.getExportTarget?.() ?? "lottie",
-  );
-  return `${verb}. Scene is now ${lines} lines.${diags}${moved}${exportWarns}`;
+  const { scene, text: built } = buildReport(before, sheet);
+  const moved = before && scene ? placementWarning(before, sheet, scene) : "";
+  const exportWarns = scene
+    ? lottieExportWarnings(next, ctx.getExportTarget?.() ?? "lottie")
+    : "";
+  return `${verb}. Scene is now ${lines} lines.${diags}${built}${moved}${exportWarns}`;
 }
 
 function closestRegion(srcLines: string[], idx: number, span: number): string {

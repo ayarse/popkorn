@@ -672,3 +672,32 @@ test("get_outline reports the selected element when present", () => {
   );
   expect(withoutSel).not.toContain("Selected:");
 });
+
+test("rewrite_scene reports a scene that parses but can't build", () => {
+  const ctx = ctxOf("");
+  const out = String(
+    executeTool(
+      "rewrite_scene",
+      { css: "#a { repeat: 600; > #b { type: rect; repeat: 600; } }" },
+      ctx,
+    ),
+  );
+  expect(out).toContain("does not build");
+  expect(out).toContain("100000 nodes");
+});
+
+test("apply_edit reports keyframes that step, once they are new", () => {
+  const scene = (stops: string) => `:root { width: 100px; height: 100px; }
+#r { type: rect; width: 50px; height: 50px; animation: g 1s infinite; }
+@keyframes g {
+  0% { fill: linear-gradient(0deg, #f00, #00f); }
+  100% { fill: linear-gradient(0deg, ${stops}); }
+}`;
+  const ctx = ctxOf(scene("#0f0, #ff0"));
+  const edit = (search: string, replace: string) =>
+    String(executeTool("apply_edit", { search, replace }, ctx));
+  expect(edit("#0f0, #ff0", "#0f0, #fff, #ff0")).toContain(
+    "incompatible fill keyframes",
+  );
+  expect(edit("50px; height", "60px; height")).not.toContain("incompatible");
+});
