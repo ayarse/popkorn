@@ -13001,74 +13001,73 @@ export const examples: Example[] = [
 }
 ` },
   { key: "16-procedural--x-logo.css", label: "Procedural: X logo", source: `/* Author: AI Generated */
-/* Procedural instancing: \`repeat:\` stamps 389 dots riding the X logo's scanline path via offset-path;
-   size, jitter, stagger and flight are sibling-index() hashes (crush-safe, unlike random()).
-   NOTE: glow is a radial-gradient fill, not a blur filter; per-node blur at this count is a perf cliff. */
+/* Procedural: 576 dots, no stored positions. sibling-index() places each one in a sunflower spiral and in the X logo */
 
 :root {
   width: 800px;
   height: 600px;
-  background: #000000;
+  background: #050507;
+  duration: 8s;
 }
 
-/* offset-distance = index / count spaces copies evenly along the silhouette; cy jitter just over half
-   the 8.2px line spacing interleaves adjacent scanlines; r adds a rare pow()-skewed big dot. */
-@define dot {
-  type: circle;
-  r: calc(3.6 + mod(sibling-index() * 37, 16) * 0.1 + pow(mod(sibling-index() * 53, 101) / 101, 26) * 4.5);
-  cx: calc(sin(sibling-index() * 12.9898) * 3.6);
-  cy: calc(cos(sibling-index() * 78.233) * 4.2);
-  fill: radial-gradient(#ffffff 0%, #ffffff 24%, rgba(255, 255, 255, 0.28) 55%, rgba(255, 255, 255, 0) 78%);
-  transform-origin: center;
-  offset-path: path('M 241.4 157.9 H 343.4 M 489.8 157.9 H 539 M 247.8 166 H 349.8 M 482.6 166 H 531.8 M 254.2 174.2 H 355.8 M 475.4 174.2 H 524.6 M 260.2 182.4 H 296.2 M 326.2 182.4 H 362.2 M 468.2 182.4 H 517.4 M 266.6 190.6 H 302.6 M 332.6 190.6 H 368.2 M 461 190.6 H 510.2 M 273 198.8 H 309 M 338.6 198.8 H 374.6 M 453.8 198.8 H 503 M 279 207 H 315 M 345 207 H 380.6 M 446.6 207 H 495.8 M 285.4 215.2 H 321.4 M 351 215.2 H 387 M 439.4 215.2 H 488.6 M 291.8 223.4 H 327.8 M 357.4 223.4 H 393 M 432.2 223.4 H 481.4 M 297.8 231.6 H 334.2 M 363.4 231.6 H 399.4 M 425 231.6 H 474.2 M 304.2 239.8 H 340.2 M 369.8 239.8 H 405.4 M 417.8 239.8 H 467 M 310.6 248 H 346.6 M 375.8 248 H 459.8 M 316.6 256.2 H 353 M 382.2 256.2 H 452.6 M 323 264.4 H 359 M 388.2 264.4 H 445.8 M 329.4 272.6 H 365.4 M 394.6 272.6 H 438.6 M 335.4 280.8 H 371.8 M 400.6 280.8 H 436.6 M 341.8 289 H 377.8 M 407 289 H 442.6 M 348.2 297.2 H 384.2 M 413 297.2 H 449 M 354.6 305.4 H 390.6 M 419.4 305.4 H 455 M 360.6 313.6 H 396.6 M 425.4 313.6 H 461.4 M 353.8 321.8 H 403 M 431.8 321.8 H 467.4 M 346.6 330 H 409.4 M 437.8 330 H 473.8 M 339.4 338.2 H 415.4 M 444.2 338.2 H 479.8 M 332.2 346.4 H 381.4 M 385.8 346.4 H 421.8 M 450.2 346.4 H 486.2 M 325 354.6 H 374.2 M 392.2 354.6 H 428.2 M 456.6 354.6 H 492.2 M 317.8 362.8 H 367 M 398.2 362.8 H 434.2 M 462.6 362.8 H 498.6 M 310.6 371 H 359.8 M 404.6 371 H 440.6 M 469 371 H 504.6 M 303.4 379.2 H 352.6 M 411 379.2 H 447 M 475 379.2 H 511 M 296.2 387.4 H 345.4 M 417 387.4 H 453 M 481.4 387.4 H 517 M 289 395.6 H 338.2 M 423.4 395.6 H 459.4 M 487.4 395.6 H 523.4 M 281.8 403.8 H 331 M 429.8 403.8 H 465.8 M 493.8 403.8 H 529.4 M 274.6 412 H 323.8 M 435.8 412 H 471.8 M 499.8 412 H 535.8 M 267.4 420.2 H 316.6 M 442.2 420.2 H 541.8 M 260.2 428.4 H 309.8 M 448.6 428.4 H 548.2 M 253 436.6 H 302.6 M 454.6 436.6 H 554.2 M 246.2 444.8 H 295.4 M 461 444.8 H 560.6');
-  offset-distance: calc(sibling-index() / sibling-count() * 100%);
-  offset-rotate: 0deg;
-  animation: fly 6s linear infinite;
-  animation-delay: calc(mod(sibling-index() * 7, 29) * -0.031s);
-}
-
-#swarm { use: dot; repeat: 389; }
-
-/* Golden-angle (i * 2.39996 rad) inbound arc with a hashed bow, hold shimmer, then a burst on an
-   unrelated hashed angle. */
-@keyframes fly {
+/* Every dot has two addresses:
+   spiral  angle = index * 137.5deg, radius = sqrt(index)
+   logo    column = mod(index, 16), row = index / 16; columns 0-10 are the wide stroke, 11-15 the thin one */
+@keyframes arrange {
   0% {
-    transform: translate(
-      calc(cos(sibling-index() * 2.39996) * (340 + mod(sibling-index() * 97, 220))),
-      calc(sin(sibling-index() * 2.39996) * (340 + mod(sibling-index() * 97, 220))));
-    opacity: 0;
-    animation-timing-function: ease-in;
+    cx: calc(400px + cos(sibling-index() * 2.39996) * sqrt(sibling-index()) * 10px);
+    cy: calc(300px + sin(sibling-index() * 2.39996) * sqrt(sibling-index()) * 10px);
+    r: calc(1.2px + sqrt(sibling-index()) * 0.11px);
   }
-
-  19% {
-    transform: translate(
-      calc(cos(sibling-index() * 2.39996 + cos(sibling-index() * 3.7) * 0.55) * (150 + mod(sibling-index() * 41, 90))),
-      calc(sin(sibling-index() * 2.39996 + cos(sibling-index() * 3.7) * 0.55) * (150 + mod(sibling-index() * 41, 90))));
-    opacity: 0.6;
-    animation-timing-function: ease-out;
+  /* The wide stroke leans right by 6.28px a row, the thin one left by 6.96px.
+     r drops to 0 inside the wide stroke's slot, and where the thin stroke passes behind it */
+  100% {
+    cx: calc(
+      245px + mod(sibling-index() - 1, 16) * 9.2px + round(down, (sibling-index() - 1) / 16) * 6.28px
+      + round(down, mod(sibling-index() - 1, 16) / 11) * (149.8px - round(down, (sibling-index() - 1) / 16) * 13.24px)
+    );
+    cy: calc(156.5px + round(down, (sibling-index() - 1) / 16) * 8.2px);
+    r: calc(4.1px * clamp(0,
+      (1 - round(down, mod(sibling-index() - 1, 16) / 11)) * 20 * max(
+        abs(mod(sibling-index() - 1, 16) - 5) - 1.5,
+        abs(round(down, (sibling-index() - 1) / 16) - 17.5) - 14.9
+      )
+      + round(down, mod(sibling-index() - 1, 16) / 11) * (
+        abs(mod(sibling-index() - 1, 16) * 9.2 + 103.8 - round(down, (sibling-index() - 1) / 16) * 13.24) - 54
+      ), 1));
   }
+}
 
-  38% { transform: translate(0px, 0px); opacity: 1; animation-timing-function: ease-in-out; }
+/* Upright only at the logo; a full turn per loop, so the seam matches */
+@keyframes turn {
+  0%   { transform: rotate(-180deg) scale(1);  animation-timing-function: cubic-bezier(0.3, 0.1, 0.1, 1); }
+  50%  { transform: rotate(0deg) scale(1.35); animation-timing-function: cubic-bezier(0.9, 0, 0.7, 0.9); }
+  100% { transform: rotate(180deg) scale(1); }
+}
 
-  47% {
-    transform: translate(calc(sin(sibling-index() * 11.3) * 1.5), calc(cos(sibling-index() * 17.9) * 1.5));
-    opacity: calc(0.8 + mod(sibling-index() * 13, 20) * 0.01);
-    animation-timing-function: ease-in-out;
-  }
+/* A shadow crosses the logo row by row while it holds */
+@keyframes glint {
+  0%   { opacity: 1; }
+  44%  { opacity: 1;   animation-timing-function: ease-in-out; }
+  48%  { opacity: 0.3; animation-timing-function: ease-in-out; }
+  53%  { opacity: 1; }
+  100% { opacity: 1; }
+}
 
-  56% {
-    transform: translate(calc(sin(sibling-index() * 23.1) * 1.5), calc(cos(sibling-index() * 29.7) * 1.5));
-    opacity: 1;
-    animation-timing-function: ease-in-out;
-  }
+#field {
+  transform-origin: 400px 300px;
+  animation: turn 8s infinite;
 
-  63% { transform: translate(0px, 0px); opacity: 1; animation-timing-function: ease-in; }
-
-  93%, 100% {
-    transform: translate(
-      calc(cos(sibling-index() * 4.123) * (360 + mod(sibling-index() * 53, 280))),
-      calc(sin(sibling-index() * 4.123) * (360 + mod(sibling-index() * 53, 280))));
-    opacity: 0;
+  > #dot {
+    repeat: 576;
+    type: circle;
+    fill: #ffffff;
+    animation:
+      arrange 4s cubic-bezier(0.85, 0, 0.15, 1) infinite alternate,
+      glint 8s infinite;
+    animation-delay:
+      calc(sibling-index() * -0.0005s),
+      calc(sibling-index() * 0.0009s - 8.4s);
   }
 }
 ` },
