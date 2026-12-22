@@ -4265,9 +4265,7 @@ export const examples: Example[] = [
 }
 ` },
   { key: "10-state-machine--lamp.css", label: "State machine: Lamp", source: `/* Author: AI Generated */
-/* State machine — a pull-chain lamp: two concurrent @machines on independent clocks,
-   \`on complete\` handover, a \`state-time\` timeout, competing transitions, per-state styling.
-   Click the chain, then leave the lamp on and wait. */
+/* State machine: a pull-chain lamp. Click the chain, then leave the lamp on and wait */
 
 :root {
   width: 800px;
@@ -4277,63 +4275,90 @@ export const examples: Example[] = [
 @machine lamp {
   initial: off;
   state off    { to: warmup on click(#chain); }
-  state warmup { to: on on complete; }              /* strike finished -> hold lit */
+  state warmup { to: on on complete; }              /* strike finished: hold lit */
   state on     {
-    to: off on click(#chain);
-    to: off when style(state-time > 10s);           /* left alone -> energy saver */
+    to: cooldown on click(#chain);
+    to: cooldown when style(state-time > 10s);      /* left alone: energy saver */
+  }
+  state cooldown {
+    to: warmup on click(#chain);
+    to: off on complete;                            /* filament has stopped glowing */
   }
 }
 
-/* the chain's own graph; \`swing\` is a unique state name, so :state(swing) needs no machine prefix */
+/* The chain's own graph, driven by the same click */
 @machine pull {
   initial: still;
   state still { to: swing on click(#chain); }
   state swing { to: still on complete; }
 }
 
-/* warmup strike: every warmup animation must be finite (\`on complete\` waits for the longest)
-   and end on its \`on\` value, so the handover is invisible */
+/* Warmup animations are finite and end on their \`on\` values, so the handover is invisible */
 @keyframes surge {
   0%   { opacity: 0;    animation-timing-function: ease-out; }
   26%  { opacity: 1; }
-  44%  { opacity: 0.52; }
+  44%  { opacity: 0.45; }
   62%  { opacity: 1; }
   80%  { opacity: 0.86; }
   100% { opacity: 1; }
 }
 
-@keyframes roomSurge {
-  0%   { opacity: 0;    animation-timing-function: ease-out; }
-  26%  { opacity: 0.55; }
-  44%  { opacity: 0.28; }
-  62%  { opacity: 0.55; }
-  80%  { opacity: 0.47; }
-  100% { opacity: 0.55; }
+@keyframes ring-in {
+  0%   { opacity: 0;   transform: scale(0.82); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); }
+  100% { opacity: 0.07; transform: scale(1); }
 }
 
-@keyframes raysIn {
-  0%   { opacity: 0; transform: scale(0.7); animation-timing-function: ease-out; }
-  100% { opacity: 1; transform: scale(1); }
+/* Cooldown: light goes first, the filament last */
+@keyframes fade {
+  0%   { opacity: 1; }
+  100% { opacity: 0; }
 }
 
-/* steady \`on\` loops animate scale, a channel the surge never touches */
-@keyframes haloBreathe {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.09); }
+@keyframes ring-out {
+  0%   { opacity: 0.07; }
+  100% { opacity: 0; }
 }
 
-@keyframes rayPulse {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.06); }
+@keyframes ember {
+  0%   { stroke: #fffdf0; stroke-width: 2.2px; }
+  35%  { stroke: #ff9a3d; stroke-width: 2.2px; }
+  100% { stroke: #a79fb8; stroke-width: 1.8px; }
 }
 
-/* damped chain swing, played once */
-@keyframes chainPull {
-  0%   { transform: rotate(0deg); }
-  14%  { transform: rotate(10deg); }
-  38%  { transform: rotate(-7deg); }
-  60%  { transform: rotate(4.5deg); }
-  80%  { transform: rotate(-2deg); }
+/* Loops while on; scale is a channel the strike's opacity never touches */
+@keyframes breathe {
+  0%   { transform: scale(1);    animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  50%  { transform: scale(1.04); animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  100% { transform: scale(1); }
+}
+
+@keyframes chain-pull {
+  0%   { transform: rotate(0deg) scale(1, 1);     animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  12%  { transform: rotate(1deg) scale(1, 1.07);  animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  30%  { transform: rotate(-8deg) scale(1, 0.99); animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  50%  { transform: rotate(5deg) scale(1, 1);     animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  70%  { transform: rotate(-3deg) scale(1, 1);    animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  87%  { transform: rotate(1.2deg) scale(1, 1);   animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  100% { transform: rotate(0deg) scale(1, 1); }
+}
+
+@keyframes flit {
+  0%   { offset-distance: 0%; }
+  100% { offset-distance: 100%; }
+}
+
+@keyframes flap {
+  0%   { transform: scale(1, 1); }
+  50%  { transform: scale(0.35, 1); }
+  100% { transform: scale(1, 1); }
+}
+
+/* The whole lamp feels the tug, later and smaller */
+@keyframes sway {
+  0%   { transform: rotate(0deg);     animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  20%  { transform: rotate(-0.9deg);  animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  45%  { transform: rotate(0.6deg);   animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  72%  { transform: rotate(-0.25deg); animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
   100% { transform: rotate(0deg); }
 }
 
@@ -4343,275 +4368,176 @@ export const examples: Example[] = [
   y: 0;
   width: 800px;
   height: 600px;
-  fill: radial-gradient(circle 560px at 400px 260px, #25283a 0%, #161826 60%, #0d0e17 100%);
+  fill: radial-gradient(circle 560px at 400px 300px, #2a2742 0%, #1c1a30 55%, #121122 100%);
 }
 
-/* warm room wash while lit */
-#room {
+/* The same wall by lamplight */
+#wall-lit {
   type: rect;
   x: 0;
   y: 0;
   width: 800px;
   height: 600px;
-  fill: radial-gradient(circle 460px at 400px 232px, #ffc978 0%, #ffb35c55 40%, #ffb35c00 78%);
+  fill: radial-gradient(circle 580px at 400px 330px, #f09a4e 0%, #c9603f 32%, #7a3349 64%, #35203f 100%);
   opacity: 0;
-  &:state(lamp.warmup) { animation: roomSurge 460ms ease-out; }
-  &:state(lamp.on)     { opacity: 0.55; }
+  &:state(lamp.warmup) { animation: surge 460ms ease-out; }
+  &:state(lamp.on)     { opacity: 1; }
+  &:state(lamp.cooldown) { animation: fade 400ms ease-out; }
 }
 
-/* bulb authored in a local ~200x260 space (globe centre 100,98), scaled onto the stage */
-#lamp {
-  type: group;
-  transform: translate(210px, 44px) scale(1.9);
+/* Stepped discs of light; where they overlap, they add up */
+#halo {
+  transform-origin: 400px 335px;
+  &:state(lamp.on) { animation: breathe 3.2s infinite; }
 
-  > #outerHalo {
+  > #ring {
+    repeat: 3;
     type: circle;
-    cx: 100px;
-    cy: 98px;
-    r: 110px;
-    fill: radial-gradient(circle 110px at 100px 98px, #ffdf8ed9 0%, #ffce6659 45%, #ffc14d00 100%);
+    cx: 400px;
+    cy: 335px;
+    r: calc(94px + sibling-index() * 43px + sibling-index() * sibling-index() * 13px);
+    fill: #fff0b8;
     transform-origin: center;
     opacity: 0;
-    &:state(lamp.warmup) { animation: surge 420ms ease-out; }
-    &:state(lamp.on)     { opacity: 1; animation: haloBreathe 3.2s ease-in-out infinite; }
+    &:state(lamp.warmup) { animation: ring-in 360ms both; animation-delay: calc(sibling-index() * 45ms); }
+    &:state(lamp.on)     { opacity: 0.07; }
+    &:state(lamp.cooldown) { animation: ring-out 300ms ease-out; }
   }
+}
 
-  > #rays {
-    type: group;
-    transform-origin: 100px 98px;
-    opacity: 0;
-    &:state(lamp.warmup) { animation: raysIn 380ms ease-out; }
-    &:state(lamp.on)     { opacity: 1; animation: rayPulse 3.2s ease-in-out infinite; }
+/* Pivots at the ceiling, above the stage */
+#lamp {
+  transform-origin: 400px -260px;
+  &:state(swing) { animation: sway 1.3s; }
 
-    > #ray {
-      repeat: 7;
-      type: path;
-      d: 'M 100 10 L 100 -14';
-      stroke: #ffe29a;
-      stroke-width: 5px;
-      stroke-linecap: round;
-      transform-origin: 100px 98px;
-      rotate: calc((sibling-index() - 4) * 30deg);
-      opacity: 0.85;
-    }
-  }
+  > #cable { type: path; d: 'M 400 -40 L 400 98'; fill: none; stroke: #f3dfc6; stroke-width: 5px; }
+  > #weave { type: path; d: 'M 400 -40 L 400 98'; fill: none; stroke: #c98f6c; stroke-width: 5px; stroke-dasharray: 3px 6px; opacity: 0.7; }
+  > #ferrule { type: rect; x: 392px; y: 90px; width: 16px; height: 18px; rx: 3px; fill: linear-gradient(90deg, #7c5a30 0%, #dcb878 42%, #7a572d 100%); }
 
-  > #innerGlow {
-    type: circle;
-    cx: 100px;
-    cy: 98px;
-    r: 77px;
-    fill: radial-gradient(circle 77px at 100px 98px, #fff7d6e6 0%, #ffe9a873 70%, #ffe9a800 100%);
-    opacity: 0;
-    &:state(lamp.warmup) { animation: surge 440ms ease-out; }
-    &:state(lamp.on)     { opacity: 1; }
-  }
-
-  /* screw base warms to brass; no \`:state(a), :state(b)\` lists, so warmup and on are each stated */
-  > #tip {
-    type: ellipse;
-    cx: 100px;
-    cy: 241px;
-    rx: 8px;
-    ry: 5px;
-    fill: #4d5563;
-    &:state(lamp.warmup) { fill: #5c5138; }
-    &:state(lamp.on)     { fill: #5c5138; }
-  }
-
-  > #taper {
-    type: path;
-    d: 'M 82 226 L 118 226 L 109 240 L 91 240 Z';
-    fill: #5d6573;
-    &:state(lamp.warmup) { fill: #6e5f43; }
-    &:state(lamp.on)     { fill: #6e5f43; }
-  }
-
-  > #collar {
-    type: rect;
-    x: 80px;
-    y: 186px;
-    width: 40px;
-    height: 10px;
-    rx: 3px;
-    fill: #6e7684;
-    &:state(lamp.warmup) { fill: #7d6f52; }
-    &:state(lamp.on)     { fill: #7d6f52; }
-  }
-  /* shell behind the threads, so the gaps read as metal */
-  > #shell {
-    type: rect;
-    x: 82px;
-    y: 195px;
-    width: 36px;
-    height: 32px;
-    fill: #5d6573;
-    &:state(lamp.warmup) { fill: #6e5f43; }
-    &:state(lamp.on)     { fill: #6e5f43; }
-  }
-  /* own group so sibling-index() counts only the threads */
-  > #threads {
-    type: group;
-    > #thread {
-      repeat: 3;
-      type: rect;
-      x: 78px;
-      y: calc(187px + sibling-index() * 10.5px);
-      width: 44px;
-      height: 8px;
-      rx: 4px;
-      transform-origin: center;
-      rotate: -5deg;
-      fill: linear-gradient(90deg, #8d97a5 0%, #c6cdd8 50%, #7f8896 100%);
-      &:state(lamp.warmup) { fill: linear-gradient(90deg, #a08a63 0%, #e8d9ae 50%, #93794f 100%); }
-      &:state(lamp.on)     { fill: linear-gradient(90deg, #a08a63 0%, #e8d9ae 50%, #93794f 100%); }
-    }
-  }
-
-  /* cold glass; #hotGlass fades in over it */
+  /* bulb drawn in its own 200-wide space, neck at the top */
   > #bulb {
-    type: path;
-    d: 'M 100 40 C 66 40 45 66 45 98 C 45 122 57 138 68 152 C 76 162 81 172 82 186 L 118 186 C 119 172 124 162 132 152 C 143 138 155 122 155 98 C 155 66 134 40 100 40 Z';
-    fill: linear-gradient(135deg, #eef2f7 0%, #d7dee8 55%, #b9c4d4 100%);
-    stroke: #ffffff59;
-    stroke-width: 1.2px;
-    opacity: 0.9;
+    transform: translate(235px, 122px) scale(1.65);
+
+    > #bloom {
+      type: circle;
+      cx: 100px;
+      cy: 128px;
+      r: 92px;
+      fill: radial-gradient(circle 92px at 100px 128px, #fff3c0 40%, #ffd98000 100%);
+      opacity: 0;
+      &:state(lamp.warmup) { animation: surge 420ms ease-out; }
+      &:state(lamp.on)     { opacity: 1; }
+      &:state(lamp.cooldown) { animation: fade 400ms ease-out; }
+    }
+
+    > #glass {
+      type: path;
+      d: 'M 100 186 C 66 186 45 160 45 128 C 45 104 57 88 68 74 C 76 64 81 54 82 40 L 118 40 C 119 54 124 64 132 74 C 143 88 155 104 155 128 C 155 160 134 186 100 186 Z';
+      fill: linear-gradient(from 55px 60px to 150px 180px, #ffffff42 0%, #ffffff12 50%, #ffffff30 100%);
+      stroke: #ffffff70;
+      stroke-width: 1.2px;
+    }
+
+    > #hot-glass {
+      type: path;
+      d: 'M 100 186 C 66 186 45 160 45 128 C 45 104 57 88 68 74 C 76 64 81 54 82 40 L 118 40 C 119 54 124 64 132 74 C 143 88 155 104 155 128 C 155 160 134 186 100 186 Z';
+      fill: radial-gradient(circle 92px at 100px 124px, #fffbe6 0%, #ffeeb0 42%, #ffd06a 76%, #ffb04a 100%);
+      opacity: 0;
+      &:state(lamp.warmup) { animation: surge 420ms ease-out; }
+      &:state(lamp.on)     { opacity: 1; }
+      &:state(lamp.cooldown) { animation: fade 400ms ease-out; }
+    }
+
+    > #stem { type: path; d: 'M 88 40 L 112 40 C 110 52 107 58 106 66 C 105 72 95 72 94 66 C 93 58 90 52 88 40 Z'; fill: #ffffff; opacity: 0.2; }
+
+    > #filament-glow {
+      type: path;
+      d: 'M 84 92 C 85 118 86 142 89 142 C 92 142 92 100 94.5 100 C 97 100 97 148 100 148 C 103 148 103 100 105.5 100 C 108 100 108 142 111 142 C 114 142 115 118 116 92';
+      fill: none;
+      stroke: #ffa63d;
+      stroke-width: 4px;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      filter: blur(2.5px);
+      opacity: 0;
+      &:state(lamp.warmup) { animation: surge 420ms ease-out; }
+      &:state(lamp.on)     { opacity: 1; }
+      &:state(lamp.cooldown) { animation: fade 700ms ease-out; }
+    }
+
+    > #filament {
+      type: path;
+      d: 'M 96 64 L 84 92 C 85 118 86 142 89 142 C 92 142 92 100 94.5 100 C 97 100 97 148 100 148 C 103 148 103 100 105.5 100 C 108 100 108 142 111 142 C 114 142 115 118 116 92 L 104 64';
+      fill: none;
+      stroke: #a79fb8;
+      stroke-width: 1.8px;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      &:state(lamp.warmup) { stroke: #fffdf0; stroke-width: 2.2px; }
+      &:state(lamp.on)     { stroke: #fffdf0; stroke-width: 2.2px; }
+      &:state(lamp.cooldown) { animation: ember 900ms ease-out; }
+    }
+
+    > #shine { type: path; d: 'M 57 112 C 60 98 67 89 76 78 C 72 92 66 101 65 114 C 64 128 67 140 73 150 C 62 142 54 127 57 112 Z'; fill: #ffffff; opacity: 0.55; }
+    > #rim { type: path; d: 'M 146 132 C 145 154 132 170 114 177'; fill: none; stroke: #ffffff; stroke-width: 2.4px; stroke-linecap: round; opacity: 0.32; }
   }
 
-  > #hotGlass {
-    type: path;
-    d: 'M 100 40 C 66 40 45 66 45 98 C 45 122 57 138 68 152 C 76 162 81 172 82 186 L 118 186 C 119 172 124 162 132 152 C 143 138 155 122 155 98 C 155 66 134 40 100 40 Z';
-    fill: radial-gradient(circle 86px at 100px 100px, #fffdf2 0%, #fff3c4 35%, #ffd873 70%, #ffb64a 100%);
+  > #arm { type: path; d: 'M 426 148 L 520 148 Q 532 148 532 160'; fill: none; stroke: linear-gradient(from 0px 145px to 0px 152px, #e3c184 0%, #80602f 100%); stroke-width: 6px; stroke-linecap: round; }
+  > #cap { type: path; d: 'M 370 178 L 372 130 C 372 112 384 104 400 104 C 416 104 428 112 428 130 L 430 178 Z'; fill: linear-gradient(90deg, #c9a894 0%, #fff6ea 34%, #f0d8c2 64%, #a98578 100%); }
+  > #collar { type: rect; x: 364px; y: 172px; width: 72px; height: 20px; rx: 5px; fill: linear-gradient(90deg, #59401f 0%, #c9a463 34%, #9c7639 62%, #523a1a 100%); }
+  > #ribs { > #rib { repeat: 2; type: rect; x: 364px; y: calc(172px + sibling-index() * 6px); width: 72px; height: 1.5px; fill: #3f2b10; opacity: 0.4; } }
+
+  /* bulb light catching the underside of the brass */
+  > #brass-lit {
     opacity: 0;
-    pointer-events: none;
     &:state(lamp.warmup) { animation: surge 420ms ease-out; }
     &:state(lamp.on)     { opacity: 1; }
+    &:state(lamp.cooldown) { animation: fade 400ms ease-out; }
+    > #cap-lit { type: path; d: 'M 370 172 L 372 130 C 372 112 384 104 400 104 C 416 104 428 112 428 130 L 430 172 Z'; fill: linear-gradient(180deg, #ff9c3c00 10%, #ffb14ea0 100%); }
+    > #collar-lit { type: rect; x: 364px; y: 172px; width: 72px; height: 20px; rx: 5px; fill: linear-gradient(180deg, #ffa63d70 0%, #ffe2a0d0 100%); }
   }
 
-  /* blurred underlay that blooms the filament while lit */
-  > #filamentGlow {
-    type: path;
-    d: 'M 84 148 C 84 128 92 128 92 144 C 92 128 100 128 100 144 C 100 128 108 128 108 144 C 108 128 116 128 116 148';
-    fill: none;
-    stroke: #ffb347;
-    stroke-width: 8px;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    filter: blur(3px);
-    opacity: 0;
-    pointer-events: none;
-    &:state(lamp.warmup) { animation: surge 420ms ease-out; }
-    &:state(lamp.on)     { opacity: 1; }
-  }
+  /* the only click target; one click drives both machines */
+  > #chain {
+    transform-origin: 532px 160px;
+    transition: transform 0.2s ease-out;
+    &:hover { transform: scale(1, 1.02); }
+    &:state(swing) { animation: chain-pull 1.3s; }
 
-  > #supports {
-    type: path;
-    d: 'M 91 184 V 148 M 109 184 V 148';
-    fill: none;
-    stroke: #8a94a6;
-    stroke-width: 3.5px;
-    stroke-linecap: round;
-    &:state(lamp.warmup) { stroke: #fff7d6; }
-    &:state(lamp.on)     { stroke: #fff7d6; }
-  }
-
-  > #filament {
-    type: path;
-    d: 'M 84 148 C 84 128 92 128 92 144 C 92 128 100 128 100 144 C 100 128 108 128 108 144 C 108 128 116 128 116 148';
-    fill: none;
-    stroke: #8a94a6;
-    stroke-width: 3.5px;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    &:state(lamp.warmup) { stroke: #fff7d6; }
-    &:state(lamp.on)     { stroke: #fff7d6; }
-  }
-
-  > #specular {
-    type: path;
-    d: 'M 66 70 C 74 56 88 50 99 49 C 88 56 80 64 74 76 C 70 84 68 92 68 100 C 62 92 62 79 66 70 Z';
-    fill: #ffffff;
-    opacity: 0.72;
-    pointer-events: none;
-    &:state(lamp.warmup) { opacity: 0.85; }
-    &:state(lamp.on)     { opacity: 0.85; }
+    > #beads { type: path; d: 'M 532 166 L 532 372'; fill: none; stroke: #ffe3ab; stroke-width: 4.5px; stroke-linecap: round; stroke-dasharray: 0.1px 7px; }
+    > #tip { type: rect; x: 526px; y: 370px; width: 12px; height: 10px; rx: 3px; fill: linear-gradient(90deg, #80602f 0%, #e3c184 45%, #7a572d 100%); }
+    > #knob { type: path; d: 'M 526 379 L 538 379 C 541 392 547 402 547 414 C 547 424 541 430 532 430 C 523 430 517 424 517 414 C 517 402 523 392 526 379 Z'; fill: linear-gradient(90deg, #fff4e2 0%, #f2d9bd 55%, #b98f7c 100%); }
+    /* unpainted, but still hit: a bigger grab area */
+    > #grip { type: rect; x: 502px; y: 340px; width: 60px; height: 106px; cursor: pointer; }
   }
 }
 
-/* the only click target; one click drives both \`lamp\` and \`pull\` independently */
-#chain {
-  type: group;
-  transform-origin: 660px 34px;
-  &:state(swing) { animation: chainPull 1.15s ease-out; }
+/* Comes to the light, leaves with it */
+#moth {
+  pointer-events: none;
+  opacity: 0;
+  &:state(lamp.on) { opacity: 1; }
+  &:state(lamp.cooldown) { animation: fade 400ms ease-out; }
 
-  > #cord {
-    type: path;
-    d: 'M 660 36 L 660 292';
-    fill: none;
-    stroke: #b8ad92;
-    stroke-width: 4.5px;
-    stroke-linecap: round;
-    stroke-dasharray: 0.1px 7px;
+  > #flight {
+    offset-path: path('M 262 268 C 214 330 250 452 332 470 C 410 486 462 436 450 474 C 434 512 296 506 236 432 C 190 374 300 330 262 268 Z');
+    offset-rotate: 0deg;
+    animation: flit 7s linear infinite;
+    > #wings { animation: flap 0.22s ease-in-out infinite; > #wing { type: path; repeat: 2; scale: calc(3 - sibling-index() * 2) 1; d: 'M 0 -2 C 5 -13 17 -12 15 -4 C 14 1 6 2 0 1 C 7 3 10 9 6 11 C 3 12 0 7 0 2 Z'; fill: #fff3dc; } }
+    > #body { type: ellipse; cx: 0; cy: 1px; rx: 1.8px; ry: 6px; fill: #6b3f3a; }
   }
-  /* the hit area, sized to be easy to aim at */
-  > #knob {
-    type: rect;
-    x: 646px;
-    y: 290px;
-    width: 28px;
-    height: 52px;
-    border-radius: 14px;
-    fill: linear-gradient(135deg, #f3e7c6 0%, #c2ae7e 55%, #8d7d55 100%);
-    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
-    cursor: pointer;
-  }
-
-  > #knobRing {
-    type: rect;
-    x: 646px;
-    y: 302px;
-    width: 28px;
-    height: 3px;
-    fill: #6b5e43;
-    opacity: 0.55;
-    pointer-events: none;
-  }
-
-  > #knobShine {
-    type: rect;
-    x: 651px;
-    y: 296px;
-    width: 5px;
-    height: 40px;
-    border-radius: 2.5px;
-    fill: #ffffff;
-    opacity: 0.35;
-    pointer-events: none;
-  }
-}
-
-/* static ceiling plate, outside the swinging group */
-#mount {
-  type: rect;
-  x: 644px;
-  y: 22px;
-  width: 32px;
-  height: 14px;
-  border-radius: 4px;
-  fill: linear-gradient(180deg, #5a5f70 0%, #3a3e4c 100%);
 }
 
 #hint {
   type: text;
-  content: "PULL THE CHAIN";
+  content: "Pull the chain";
   x: 400px;
-  y: 572px;
-  font-size: 13px;
+  y: 552px;
+  font-size: 17px;
   font-family: sans-serif;
   text-anchor: middle;
-  letter-spacing: 3px;
-  fill: #7d8199;
-  &:state(lamp.on) { content: "PULL AGAIN, OR LEAVE IT 10S"; fill: #b9a37a; }
+  fill: #8f8aac;
+  &:state(lamp.on) { content: "Pull again, or wait 10 seconds"; fill: #ffd9b0; }
 }
 ` },
   { key: "11-state-machine--app-shell.css", label: "State machine: App shell", source: `/* Author: AI Generated */
