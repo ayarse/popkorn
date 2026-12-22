@@ -85,8 +85,8 @@ mapping facts and per-format gates are in its own `CLAUDE.md`.
 **Regression gate:** the LottieFiles conformance corpus (clone of
 `LottieFiles/test-files`, 160 .json files upstream as of 2026-07-17). Run
 `--batch <corpus>/data` before and after converter/player changes — the
-clean/warn/blocked counts are the scoreboard (baseline: 145/8/7/0 as of
-2026-12-11). The 7 blocked files hit only the rare shape modifiers
+clean/warn/blocked counts are the scoreboard (baseline: 144/9/7/0 as of
+2026-12-23). The 7 blocked files hit only the rare shape modifiers
 pb/op/zz/rd (deliberate — shipping players skip them too); the code also
 blocks repeater `rp` and merge modes 3/4/5, which no corpus file uses.
 Real-file smoke checks live in the sticker/demo files under `examples/lottie/`.

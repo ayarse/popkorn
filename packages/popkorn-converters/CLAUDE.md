@@ -11,7 +11,11 @@ bodymovin quirks (inferred `a` flags, legacy `e` keyframes, split position,
 0-255 color arrays, missing names/inds) before mapping. Hard-won mapping
 facts: Lottie stores both easing tangents on the *departing* keyframe; anchor
 points bake into position (`translate = p − a`, origin = `a`); parenting is
-transform-only (paint order preserved via nesting + `z-index`); sibling
+transform-only (paint order preserved via nesting + `z-index`; a child is
+lifted out of a parent whose opacity, blend, mask, matte or effect would reach
+it); several animated props feeding one CSS value go through `mergeTracks`,
+never a plain keyframe-time union (it loses each prop's easing); decimals grow
+with the scale a scope is drawn at (`scoped`); sibling
 contours sharing a group fill are ONE nonzero compound path (holes), not
 separate fills; layer `ip`/`op` → `visible-from`/`until`; comp length →
 `:root { duration }`, and each scope keeps a time origin (root `ip`; `/sr`
@@ -21,13 +25,18 @@ runs a subtree's inherited time through a keyframe curve (AE tm semantics); a
 precomp layer's own transform/mask keyframes and parented children stay on the
 PARENT clock, so time scoping goes on an inner `<id>-time` wrapper holding only
 the comp content; style order and scope: a style covers only shapes before it
-in its group, earlier style paints on top, absent `lc`/`lj` = round; `tt: 0` =
+in its group, earlier style paints on top, absent `lc`/`lj` = round; styles outside a group
+ignore that group's scale and opacity, so style-free scaled groups bake into
+geometry; a trim covers only shapes before it, several compose, offsets wrap by
+whole turns, and rect outlines start top-right; `tt: 0` =
 no matte, and hidden layers (`hd`) still parent and matte; layer masks: all-add
 stays a union `clip-path`, otherwise `mask`/`mask-composite` (Lottie array
 reversed; subtract = alpha-invert + intersect; `inv` flips the mode only at
 opacity 100); `bm` → `mix-blend-mode` (16 Add → `plus-lighter`); `ao` →
 `offset-rotate: auto`; CSS blur radius = AE Gaussian blurriness
-× 0.3 (lottie-web/thorvg; drop-shadow softness is ÷ 4). Verify AE polar
+× 0.3 (lottie-web/thorvg; drop-shadow softness is ÷ 4); an animated text document →
+one windowed `text` node per document; trailing tracking follows thorvg, not
+lottie-web. Verify AE polar
 conventions (e.g. drop-shadow direction) against lottie-web source, not
 intuition.
 

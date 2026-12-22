@@ -97,7 +97,7 @@ justification, and all-caps), though note that text layers do not export back
 to Lottie yet. Real-world files, including minified Bodymovin output, are
 normalized on the way in (inferred animation flags, legacy keyframe forms,
 split position, 0-255 color arrays). Converter changes are regression-tested
-against the LottieFiles conformance corpus (145 clean, 8 warn, 7 blocked).
+against the LottieFiles conformance corpus (144 clean, 9 warn, 7 blocked).
 
 **From SVG:** all standard shapes and paths, fills, gradients, and strokes,
 plus animation. CSS `@keyframes` from `<style>` blocks and basic SMIL
@@ -119,9 +119,11 @@ produces a working scene.
   blend mode warn and are dropped, and a one-axis Gaussian blur warns and blurs
   both axes. Mask expansion is ignored with a warning, and community mask modes
   (lighter, darker, difference) are approximated as add, intersect, and
-  exclude. Animated text documents, text animators, tracking, line-height,
-  small caps, text boxes, justified alignment, and multi-line text are dropped
-  with a warning (the first line/document is kept).
+  exclude. Text animators, text on a path, small caps, and justified alignment
+  are dropped with a warning. Text boxes wrap only when the file embeds glyph
+  widths, and text always needs its font installed: embedded glyph outlines are
+  not drawn. Trims on filled shapes trim the stroke only. Audio and unknown
+  layer types warn and are skipped.
 - **SVG:** `<marker>`, `<foreignObject>`, `<textPath>`, tiling or multi-child
   `<pattern>` fills (a single stretched image pattern converts as a clipped
   image), richer filter graphs than a single blur or drop shadow, and

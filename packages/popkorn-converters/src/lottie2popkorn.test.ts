@@ -374,7 +374,8 @@ test("a hoisted union stroke samples the combined d on the UNION of every input 
   );
   expect(strokeKf).not.toBeNull();
   const stops = strokeKf![0].match(/^\s*[\d.]+%\s*\{/gm) || [];
-  expect(stops.length).toBe(4); // union of both grids, not just one carrier track
+  // Differing easings add steps between the union frames.
+  expect(stops.length).toBeGreaterThanOrEqual(4);
   // The frames unique to each grid must both survive: 5→33.33%, 10→66.67%.
   expect(strokeKf![0]).toContain("33.33%");
   expect(strokeKf![0]).toContain("66.67%");
@@ -1074,26 +1075,26 @@ test("text font-family resolves via the fonts list, generics unquoted", () => {
   expect(g).toContain("font-family: sans-serif");
 });
 
-test("multi-keyframe text document uses the first and warns", () => {
+test("multi-keyframe text document becomes one windowed node per document", () => {
   // Inject a second document to trip the animated-document path.
   const comp = textComp({ t: "First", s: 12 });
   comp.layers[0].t.d.k.push({ t: 15, s: { t: "Second", s: 12 } });
   const c2 = new Converter();
   const css2 = c2.convert(comp);
   expect(css2).toContain('content: "First"');
-  expect(css2).not.toContain("Second");
-  expect(c2.warnings.some((w) => /animated text document/.test(w))).toBe(true);
+  expect(css2).toContain('content: "Second"');
+  expect(css2.match(/visible-until: 0\.5s/g)).toHaveLength(1);
+  expect(css2.match(/visible-from: 0\.5s/g)).toHaveLength(1);
+  expect(validate(css2)).toEqual([]);
 });
 
-test("text animators and multi-line warn but do not block", () => {
+test("text animators warn but do not block; line breaks survive", () => {
   const c = new Converter();
   const comp = textComp({ t: "line1\rline2", s: 12 });
   comp.layers[0].t.a = [{ nm: "anim" }];
   const css = c.convert(comp);
-  expect(css).toContain('content: "line1"');
-  expect(css).not.toContain("line2");
+  expect(css).toContain('content: "line1\\nline2"');
   expect(c.warnings.some((w) => /text animators/.test(w))).toBe(true);
-  expect(c.warnings.some((w) => /multi-line/.test(w))).toBe(true);
   expect(c.blocked.size).toBe(0);
 });
 
@@ -1295,9 +1296,9 @@ test("3D animated rx emits per-keyframe scale", () => {
   expect(c.warnings).toEqual([]);
 });
 
-test("3D animated rx+ry (non-axis-aligned) bakes its first value with a warning", () => {
+test("3D animated rx+ry (non-axis-aligned) animates a rotate/scale/skew decomposition", () => {
   const c = new Converter();
-  c.convert(
+  const css = c.convert(
     layer3d({
       ry: { a: 0, k: 30 },
       rx: {
@@ -1309,9 +1310,8 @@ test("3D animated rx+ry (non-axis-aligned) bakes its first value with a warning"
       },
     }),
   );
-  expect(c.warnings).toContain(
-    "3D layer rotation X/Y animation not supported; using first value",
-  );
+  expect(c.warnings).toEqual([]);
+  expect(css.match(/skewX\(/g)!.length).toBeGreaterThan(2);
 });
 
 test("3D general static transform matches lottie-web's projected matrix", () => {
@@ -1418,7 +1418,7 @@ test("3D layers with a camera warn that perspective is ignored", () => {
       { ty: 13, ind: 2, nm: "Camera", ip: 0, op: 30, st: 0, ks: {} },
     ]),
   );
-  expect(res).toContain("scale(1, 0.87)");
+  expect(res).toContain("scale(1, 0.866)");
   expect(c.warnings).toContain(
     "camera layer ignored; 3D layers rendered orthographically",
   );
@@ -3203,4 +3203,517 @@ test("a precomp with both a track matte and layer masks applies both", () => {
   expect(blocked).toEqual([]);
   // Matte keeps comp x < 50, the mask cuts 30..40, content spans 10..90.
   expect(coverageAt(css, probes())).toEqual([0, 1, 0, 1, 0, 0, 0, 0]);
+});
+
+// --- parity with lottie-web/thorvg, one check per bug ---
+
+const pst = (k: unknown) => ({ a: 0, k });
+const LINEAR = { i: { x: [1], y: [1] }, o: { x: [0], y: [0] } };
+const EASED = { i: { x: [0.2], y: [1] }, o: { x: [0.8], y: [0] } };
+/** Animated prop from [time, value] pairs; every segment shares `ease`. */
+const panim = (ease: object, ...ks: [number, unknown][]) => ({
+  a: 1,
+  k: ks.map(([t, s]) => ({ t, s, ...ease })),
+});
+const ptr = (x: object = {}) => ({
+  ty: "tr",
+  p: pst([0, 0]),
+  a: pst([0, 0]),
+  s: pst([100, 100]),
+  r: pst(0),
+  o: pst(100),
+  ...x,
+});
+const pks = (x: object = {}) => ({ ...ptr(), p: pst([50, 50]), ...x });
+const pRect = { ty: "rc", p: pst([0, 0]), s: pst([60, 60]), r: pst(0) };
+const pFill = { ty: "fl", c: pst([1, 0, 0]), o: pst(100) };
+const pStroke = {
+  ty: "st",
+  c: pst([0, 0, 1]),
+  o: pst(100),
+  w: pst(6),
+  lc: 1,
+  lj: 1,
+  ml: 4,
+};
+const pTrim = (s: unknown, e: unknown, o: unknown = pst(0)) => ({
+  ty: "tm",
+  s,
+  e,
+  o,
+  m: 1,
+});
+const pgr = (...it: object[]) => ({ ty: "gr", it: [...it, ptr()] });
+const pLayer = (shapes: object[], x: object = {}) => ({
+  ty: 4,
+  ind: 1,
+  nm: "L",
+  ip: 0,
+  op: 60,
+  st: 0,
+  ks: pks(),
+  shapes,
+  ...x,
+});
+const pConvert = (layers: object[], x: object = {}) => {
+  const c = new Converter();
+  const doc = { v: "5.7.4", fr: 30, ip: 0, op: 60, w: 100, h: 100, layers };
+  const css = c.convert({ ...doc, ...x });
+  expect(validate(css)).toEqual([]);
+  expect(css).not.toContain("NaN");
+  return { css, warnings: c.warnings, blocked: [...c.blocked] };
+};
+/** Values of one property across a file's keyframes, in order. */
+const pValues = (css: string, prop: string) =>
+  [...css.matchAll(new RegExp(`[{ ]${prop}: (-?[\\d.]+)`, "g"))].map((m) =>
+    Number(m[1]),
+  );
+
+test("slots: a sid property takes its slot's value", () => {
+  const { css } = pConvert(
+    [pLayer([pgr(pRect, { ...pFill, c: { sid: "brand" } })])],
+    { slots: { brand: { p: pst([0, 1, 0]) } } },
+  );
+  expect(css).toContain("fill: #00ff00");
+});
+
+test("parenting passes on the transform only, never opacity, mask or matte", () => {
+  const child = pLayer([pgr(pRect, pFill)], { nm: "Kid", parent: 2 });
+  const parent = (x: object) =>
+    pLayer([pgr(pRect, pFill)], { nm: "Dad", ind: 2, ...x });
+  const square = {
+    c: true,
+    v: [
+      [0, 0],
+      [9, 0],
+      [9, 9],
+    ],
+    i: [],
+    o: [],
+  };
+  for (const x of [
+    { ks: pks({ o: pst(40) }) },
+    { masksProperties: [{ mode: "a", pt: pst(square), o: pst(100) }] },
+  ]) {
+    const { css } = pConvert([child, parent(x)]);
+    const dad = css.slice(css.indexOf("\n#Dad {"));
+    expect(dad.slice(0, dad.indexOf("\n}"))).not.toContain("#Kid");
+    expect(css).toContain("#Kid");
+  }
+  // A plain parent still nests.
+  expect(pConvert([child, parent({})]).css).toContain("  > #Kid {");
+});
+
+test("a static time remap freezes the precomp", () => {
+  const { css } = pConvert(
+    [{ ty: 0, ind: 1, refId: "a", ip: 0, op: 60, ks: pks(), tm: pst(1) }],
+    { assets: [{ id: "a", layers: [pLayer([pgr(pRect, pFill)])] }] },
+  );
+  expect(css).toContain("time-remap: 1s;");
+});
+
+test("colours: the 4th component is ignored and a small overshoot clamps", () => {
+  const fillOf = (k: number[]) =>
+    pConvert([pLayer([pgr(pRect, { ...pFill, c: pst(k) })])]).css.match(
+      /fill: (.*);/,
+    )![1];
+  expect(fillOf([1, 0, 0, 0])).toBe("#ff0000");
+  expect(fillOf([1.0001, 0.5, 0, 1])).toBe("#ff8000");
+  expect(fillOf([255, 128, 0, 1])).toBe("#ff8000");
+});
+
+test("rect trims start at the top-right corner", () => {
+  const { css } = pConvert([
+    pLayer([pgr(pRect, pTrim(pst(0), pst(25)), pStroke)]),
+  ]);
+  expect(css).toContain("d: 'M 30 -30 L 30 30");
+});
+
+test("trim offsets wrap: static below 0, animated past a turn", () => {
+  const trimmed = (o: object) =>
+    pConvert([pLayer([pgr(pRect, pTrim(pst(0), pst(25), o), pStroke)])]).css;
+  expect(trimmed(pst(-90))).toContain("trim-offset: 75%");
+  const spin = pValues(
+    trimmed(panim(LINEAR, [0, [0]], [60, [720]])),
+    "trim-offset",
+  );
+  expect(spin).toEqual([0, 100, 0, 100, 0]);
+});
+
+test("trims cover only the shapes before them, and several compose", () => {
+  const two = pConvert([
+    pLayer([
+      pgr(pRect, pTrim(pst(0), pst(50)), pTrim(pst(50), pst(100)), pStroke),
+    ]),
+  ]).css;
+  expect(two).toContain("trim-start: 25%");
+  expect(two).toContain("trim-end: 50%");
+  const after = pConvert([
+    pLayer([pgr(pTrim(pst(0), pst(50)), pRect, pStroke)]),
+  ]).css;
+  expect(after).not.toContain("trim-");
+});
+
+test("a trim whose start and end cross keeps its window", () => {
+  const { css } = pConvert([
+    pLayer([
+      pgr(
+        pRect,
+        pTrim(
+          panim(LINEAR, [0, [0]], [60, [100]]),
+          panim(LINEAR, [0, [100]], [60, [0]]),
+        ),
+        pStroke,
+      ),
+    ]),
+  ]);
+  const start = pValues(css, "trim-start"),
+    end = pValues(css, "trim-end");
+  expect(start.at(-1)).toBe(0);
+  expect(end.at(-1)).toBe(100);
+  expect(start.every((v, i) => v <= end[i])).toBe(true);
+});
+
+test("a trim beside several groups reaches the shared stroke", () => {
+  const { css } = pConvert([
+    pLayer([pgr(pRect), pgr(pRect), pTrim(pst(0), pst(40)), pStroke]),
+  ]);
+  const stroke = css.slice(css.indexOf("#L-stroke {"));
+  expect(stroke.slice(0, stroke.indexOf("}"))).toContain("trim-end: 40%");
+});
+
+test("a stroke listed before the fill paints over it, beside a group too", () => {
+  const order = (...styles: object[]) =>
+    pConvert([pLayer([pgr(pRect), ...styles])]).css.includes("paint-order");
+  expect(order(pStroke, pFill)).toBe(false);
+  expect(order(pFill, pStroke)).toBe(true);
+});
+
+test("styles outside a scaled or faded group ignore its scale and opacity", () => {
+  const { css } = pConvert([
+    pLayer([
+      { ty: "gr", it: [pRect, ptr({ s: pst([200, 100]), o: pst(30) })] },
+      pFill,
+      pStroke,
+    ]),
+  ]);
+  expect(css).toContain("M 60 -30");
+  expect(css).not.toContain("scale(");
+  expect(css).not.toContain("opacity");
+});
+
+test("rect size keyframes survive an animated position", () => {
+  const rect = {
+    ...pRect,
+    p: panim(LINEAR, [0, [0, 0]], [60, [10, 0]]),
+    s: panim(LINEAR, [0, [10, 10]], [30, [80, 80]], [60, [10, 10]]),
+  };
+  const { css } = pConvert([pLayer([pgr(rect, pFill)])]);
+  const keyframes = css.slice(css.indexOf("@keyframes"));
+  expect(keyframes).toMatch(/50% \{[^}]*width: 80px/);
+});
+
+test("merged grids sample a sibling's eased value, not its linear one", () => {
+  const fill = {
+    ...pFill,
+    c: panim(LINEAR, [0, [1, 0, 0]], [60, [1, 0, 0]]),
+    o: panim(EASED, [0, [0]], [60, [100]]),
+  };
+  const { css } = pConvert([
+    pLayer([
+      pgr(pRect, {
+        ...fill,
+        c: panim(LINEAR, [0, [1, 0, 0]], [15, [0, 1, 0]], [60, [0, 0, 1]]),
+      }),
+    ]),
+  ]);
+  // At frame 15 the ease has barely left 0 (linear would read 0.25).
+  const at15 = css.match(/25% \{ fill: rgba\(0, 255, 0, ([\d.]+)\)/)!;
+  expect(Number(at15[1])).toBeLessThan(0.08);
+});
+
+test("scale axes with their own easing animate separately", () => {
+  const s = {
+    a: 1,
+    k: [
+      {
+        t: 0,
+        s: [20, 20],
+        o: { x: [0.5, 0.5], y: [0, 0.5] },
+        i: { x: [0.5, 0.5], y: [1, 0.5] },
+      },
+      { t: 60, s: [100, 100] },
+    ],
+  };
+  const { css } = pConvert([pLayer([pgr(pRect, pFill)], { ks: pks({ s }) })]);
+  expect(css).toContain("scaleX(0.2)");
+  expect(css).toContain("scaleY(0.2)");
+});
+
+test("an animated anchor moves the layer the opposite way", () => {
+  const a = panim(LINEAR, [0, [0, 0]], [60, [30, 0]]);
+  const { css, warnings } = pConvert([
+    pLayer([pgr(pRect, pFill)], { ks: pks({ a }) }),
+  ]);
+  expect(warnings).toEqual([]);
+  expect(css).toContain("translate(50px, 50px)");
+  expect(css).toContain("translate(20px, 50px)");
+});
+
+test("gradients: legacy end-value keyframes and stroke gradients animate", () => {
+  const g = {
+    p: 2,
+    k: {
+      k: [
+        { t: 0, s: [0, 1, 0, 0, 1, 0, 0, 1], e: [0, 0, 1, 0, 1, 0, 0, 1] },
+        { t: 60 },
+      ],
+    },
+  };
+  const { css } = pConvert([
+    pLayer([
+      pgr(pRect, {
+        ty: "gs",
+        t: 1,
+        s: pst([0, 0]),
+        e: panim(LINEAR, [0, [10, 0]], [60, [90, 0]]),
+        g,
+        o: pst(100),
+        w: pst(4),
+      }),
+    ]),
+  ]);
+  expect(css).toMatch(/0% \{ stroke: linear-gradient\(.*to 10px 0px, #ff0000/);
+  expect(css).toMatch(
+    /100% \{ stroke: linear-gradient\(.*to 90px 0px, #00ff00/,
+  );
+});
+
+test("a scaled-up comp keeps enough decimals", () => {
+  const tiny = { ...pRect, s: pst([0.1234, 0.5678]) };
+  const { css } = pConvert([
+    pLayer([pgr(tiny, pFill)], { ks: pks({ s: pst([10000, 10000]) }) }),
+  ]);
+  expect(css).toContain("width: 0.123px");
+});
+
+test("animated blur and dash offset become keyframes", () => {
+  const ef = [
+    {
+      ty: 29,
+      en: 1,
+      ef: [{ ty: 0, nm: "Blurriness", v: panim(LINEAR, [0, [0]], [60, [50]]) }],
+    },
+  ];
+  const dash = [
+    { n: "d", v: pst(5) },
+    { n: "o", v: panim(LINEAR, [0, [0]], [60, [20]]) },
+  ];
+  const { css, warnings } = pConvert([
+    pLayer([pgr(pRect, { ...pStroke, d: dash })], { ef }),
+  ]);
+  expect(warnings).toEqual([]);
+  expect(css).toContain("filter: blur(15px)");
+  expect(css).toContain("stroke-dashoffset: 20px");
+});
+
+test("audio and unknown layers warn instead of blocking", () => {
+  const { warnings, blocked } = pConvert([
+    pLayer([pgr(pRect, pFill)]),
+    { ty: 6, ind: 9 },
+  ]);
+  expect(blocked).toEqual([]);
+  expect(warnings).toEqual(["layer type 6 paints nothing here; ignored"]);
+});
+
+test("text: tracking, line height, baseline shift, stroke order and box wrap", () => {
+  const text = (s: object, x: object = {}) =>
+    new Converter().convert({ ...textComp({ t: "x", s: 20, ...s }), ...x });
+  expect(text({ tr: 300 })).toContain("letter-spacing: 6px");
+  expect(text({ t: "a\rb", lh: 36 })).toContain("line-height: 36px");
+  expect(text({ ls: 15 })).toContain("y: -15px");
+  const stroked = text({ sc: [0, 0, 1], sw: 4, of: false });
+  expect(stroked).toContain("paint-order: stroke");
+  expect(text({ sc: [0, 0, 1], sw: 0 })).not.toContain("stroke");
+  const chars = [..."ab "].map((ch) => ({ ch, w: 50 }));
+  expect(text({ t: "aa bb", sz: [25, 90], ps: [0, 0] }, { chars })).toContain(
+    'content: "aa\\nbb"',
+  );
+});
+
+test("a solid on a motion path is placed once, not again inside its wrapper", () => {
+  const p = {
+    a: 1,
+    k: [
+      { t: 0, s: [10, 10], to: [0, 20], ti: [-20, 0], ...LINEAR },
+      { t: 60, s: [60, 60] },
+    ],
+  };
+  const solid = { ty: 1, ind: 2, nm: "S", sw: 20, sh: 20, sc: "#ff0000" };
+  const { css } = pConvert([
+    pLayer([pgr(pRect, pFill)], { parent: 2 }),
+    { ...solid, ip: 0, op: 60, st: 0, ks: pks({ p }) },
+  ]);
+  expect(css.match(/offset-path:/g)).toHaveLength(1);
+});
+
+test("add masks wound opposite ways union instead of cancelling", () => {
+  const box = (v: number[][]) => ({
+    mode: "a",
+    o: pst(100),
+    pt: pst({ c: true, v, i: v.map(() => [0, 0]), o: v.map(() => [0, 0]) }),
+  });
+  const cw = [
+    [0, 0],
+    [60, 0],
+    [60, 60],
+    [0, 60],
+  ];
+  const clip = (b: number[][]) =>
+    pConvert([
+      pLayer([pgr(pRect, pFill)], { masksProperties: [box(cw), box(b)] }),
+    ]).css;
+  expect(clip(cw)).toContain("clip-path:");
+  expect(clip([...cw].reverse())).not.toContain("clip-path:");
+  expect(clip([...cw].reverse())).toContain("mask");
+});
+
+test("closed flags stored beside the path are honoured before 4.4.18 only", () => {
+  const v = [
+    [0, 0],
+    [30, 0],
+    [30, 30],
+  ];
+  const flat = v.map(() => [0, 0]);
+  const sh = () => ({
+    ty: "sh",
+    closed: true,
+    ks: pst({ v, i: flat, o: flat }),
+  });
+  const pathOf = (version: string) =>
+    pConvert([pLayer([pgr(sh(), pStroke)])], { v: version }).css.match(
+      /d: '(.*)'/,
+    )![1];
+  expect(pathOf("4.0.0")).toEndWith("Z");
+  expect(pathOf("5.7.4")).not.toEndWith("Z");
+});
+
+test("scale keeps four decimals", () => {
+  const { css } = pConvert([
+    pLayer([pgr(pRect, pFill)], { ks: pks({ s: pst([108.654, 108.654]) }) }),
+  ]);
+  expect(css).toContain("scale(1.0865)");
+});
+
+test("a masked precomp still clips to its comp box", () => {
+  const v = [
+    [0, 0],
+    [60, 0],
+    [60, 60],
+  ];
+  const flat = v.map(() => [0, 0]);
+  const { css } = pConvert(
+    [
+      {
+        ty: 0,
+        ind: 1,
+        refId: "a",
+        w: 40,
+        h: 40,
+        ip: 0,
+        op: 60,
+        ks: pks(),
+        masksProperties: [
+          { mode: "a", o: pst(100), pt: pst({ c: true, v, i: flat, o: flat }) },
+        ],
+      },
+    ],
+    { assets: [{ id: "a", layers: [pLayer([pgr(pRect, pFill)])] }] },
+  );
+  expect(css.match(/clip-path:/g)).toHaveLength(2);
+  expect(css).toContain("H40 V40");
+});
+
+test("a negative stretch plays the precomp backwards", () => {
+  const { css } = pConvert(
+    [
+      {
+        ty: 0,
+        ind: 1,
+        refId: "a",
+        sr: -1,
+        st: 60,
+        ip: 0,
+        op: 60,
+        ks: pks(),
+      },
+    ],
+    { assets: [{ id: "a", layers: [pLayer([pgr(pRect, pFill)])] }] },
+  );
+  expect(css).toContain("time-remap: 0s 2s, 2s 0s");
+});
+
+test("a jump on the first keyframe shows its old value before the key", () => {
+  const o = {
+    a: 1,
+    k: [
+      [30, 20],
+      [30, 100],
+      [60, 50],
+    ].map(([t, s]) => ({ t, s: [s], ...LINEAR })),
+  };
+  const { css } = pConvert([pLayer([pgr(pRect, pFill)], { ks: pks({ o }) })]);
+  expect(css.match(/ 0% \{/g)).toHaveLength(1);
+  expect(css).toMatch(/ 0% \{ opacity: 0\.2;/);
+});
+
+test("a baked star keeps its size while rotating", () => {
+  const star = {
+    ty: "sr",
+    sy: 1,
+    d: 1,
+    p: pst([0, 0]),
+    pt: pst(5),
+    or: pst(40),
+    ir: pst(20),
+    os: pst(0),
+    is: pst(0),
+    r: panim(LINEAR, [0, [0]], [60, [180]]),
+  };
+  const { css } = pConvert([pLayer([pgr(star, pRect, pFill)])]);
+  const keyframes = css.slice(css.indexOf("@keyframes"));
+  expect(keyframes.match(/d: '/g)!.length).toBeGreaterThan(10);
+});
+
+test("a radial highlight swings along its arc and grows from zero", () => {
+  const radial = (x: object) =>
+    pConvert([
+      pLayer([
+        pgr(pRect, {
+          ty: "gf",
+          t: 2,
+          s: pst([0, 0]),
+          e: pst([30, 0]),
+          h: pst(50),
+          a: pst(0),
+          o: pst(100),
+          g: { p: 2, k: pst([0, 1, 0, 0, 1, 0, 0, 1]) },
+          ...x,
+        }),
+      ]),
+    ]).css;
+  const swing = radial({ a: panim(LINEAR, [0, [0]], [60, [180]]) });
+  expect(swing.match(/% \{ fill:/g)!.length).toBeGreaterThan(10);
+  const grow = radial({ h: panim(LINEAR, [0, [0]], [60, [80]]) });
+  expect(grow).toMatch(
+    /0% \{ fill: radial-gradient\(circle 30px at 0px 0px from 0px 0px/,
+  );
+});
+
+test("a shared stroke stays above a group listed after it", () => {
+  const blue = { ...pFill, c: pst([0, 0, 1]) };
+  const { css } = pConvert([
+    pLayer([pRect, pgr(pRect), pStroke, { ...pgr(pRect, blue), nm: "After" }]),
+  ]);
+  expect(css.indexOf("-stroke {")).toBeGreaterThan(css.indexOf("After"));
 });
