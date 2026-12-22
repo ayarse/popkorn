@@ -39,7 +39,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import type { CommunityScene } from "@/hooks/use-scene";
@@ -211,26 +210,25 @@ export function PlayerPanel({
               </PopoverContent>
             </Popover>
           )}
-          <ToggleGroup
-            type="single"
-            value={mode}
-            onValueChange={(v) => v && onModeChange(v as Mode)}
-            aria-label="Mode"
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mode === "edit"}
+            aria-label="Edit mode"
             data-tour="mode"
-            className="hidden gap-0.5 sm:flex"
+            onClick={() => onModeChange(mode === "edit" ? "prompt" : "edit")}
+            className="group relative hidden h-7 cursor-pointer grid-cols-2 items-center rounded-full bg-foreground/[0.12] p-0.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid"
           >
-            <ToggleGroupItem
-              value="prompt"
-              className="h-7 gap-1.5 py-0 text-xs"
-            >
+            <span className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-primary shadow-[0_1px_3px_rgba(0,0,0,0.4)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-aria-checked:translate-x-full motion-reduce:transition-none" />
+            <span className="relative flex items-center justify-center gap-1.5 px-3 text-primary-foreground transition-colors duration-200 group-aria-checked:text-muted-foreground">
               <Sparkles className="size-3.5" />
               Prompt
-            </ToggleGroupItem>
-            <ToggleGroupItem value="edit" className="h-7 gap-1.5 py-0 text-xs">
+            </span>
+            <span className="relative flex items-center justify-center gap-1.5 px-3 text-muted-foreground transition-colors duration-200 group-aria-checked:text-primary-foreground">
               <MousePointer2 className="size-3.5" />
               Edit
-            </ToggleGroupItem>
-          </ToggleGroup>
+            </span>
+          </button>
           <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
           <ExportMenu
             exporting={exporting}
