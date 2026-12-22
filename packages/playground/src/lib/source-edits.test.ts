@@ -17,6 +17,7 @@ import {
   setDeclarations,
   symbolDeclarations,
   symbolUsers,
+  ungroupRule,
   uniqueId,
   viewSelector,
 } from "./source-edits";
@@ -1250,4 +1251,74 @@ test("dragging a per-copy formula is refused with the formula named", () => {
     reason:
       "its cx varies by copy (calc(sibling-index() * 10px)); edit the formula in the inspector",
   });
+});
+
+/** Where the node's own geometry is drawn: a move may land in its geometry or its transform. */
+function drawn(src: string, id: string): Pt {
+  const sd = nodeById(src, id).shapeData as unknown as Record<string, number>;
+  return world(src, id, { x: sd.x ?? sd.cx ?? 0, y: sd.y ?? sd.cy ?? 0 });
+}
+
+test("ungroupRule undoes groupRules, and pushes the group's move into its children", () => {
+  const src =
+    "#a {\n  type: rect;\n  x: 1px;\n}\n\n#b {\n  type: rect;\n}\n\n#c {\n  type: rect;\n}\n";
+  const grouped = ok(groupRules(src, ["#a", "#b"]));
+  const plain = ungroupRule(grouped, "#group-1");
+  expect(plain).toMatchObject({ children: ["#a", "#b"] });
+  expect(ok(plain).replace(/\n+/g, "\n")).toBe(src.replace(/\n+/g, "\n"));
+
+  const moved = ok(moveElement(grouped, "#group-1", "group", 5, 7));
+  const out = ok(ungroupRule(moved, "#group-1"));
+  for (const id of ["a", "b"]) near(drawn(out, id), drawn(moved, id));
+  expect(nodeById(out, "a").shapeData).toMatchObject({ x: 6, y: 7 });
+});
+
+test("ungroupRule: nested and inline groups keep comments, order and parent", () => {
+  const src = `#out {
+  type: group;
+  transform: rotate(10deg);
+
+  > #g {
+    /* pair */
+    transform: translate(3px, 4px);
+
+    > #x { type: circle; r: 2px; }
+    > #y {
+      type: group;
+      > #z { type: rect; }
+    }
+  }
+  > #last { type: rect; }
+}`;
+  const out = ok(ungroupRule(src, "#g"));
+  expect(out).toContain("/* pair */");
+  expect(out).toContain("\n  > #y {\n");
+  expect(nodeById(out, "out").children.map((c) => c.id)).toEqual([
+    "x",
+    "y",
+    "last",
+  ]);
+  for (const id of ["x", "z"]) near(drawn(out, id), drawn(src, id));
+  const inline = "#g { > #x { type: rect; } } #y { type: rect; }";
+  expect(nodeById(ok(ungroupRule(inline, "#g")), "x").parent!.id).toBe("root");
+});
+
+test("ungroupRule refuses what it can't keep, with a reason", () => {
+  const g = (decls: string, child = "", rest = "") =>
+    bad(
+      ungroupRule(
+        `${SPIN}#g { ${decls} > #x { type: rect; ${child} } } ${rest}`,
+        "#g",
+      ),
+    );
+  expect(g("opacity: 0.5;")).toContain("opacity");
+  expect(g("transform: scale(2);")).toContain("scaled");
+  expect(g("animation: spin 1s;")).toContain("animation");
+  expect(g("", "z-index: 2;")).toContain("z-index");
+  expect(g("", "x: calc(sibling-index() * 2);")).toContain("sibling-index");
+  expect(g("", "", "#m { type: rect; mask: #g; }")).toContain("referenced");
+  expect(g("transform: translate(1px, 0px);", "animation: spin 1s;")).toContain(
+    "#x needs the group",
+  );
+  expect(bad(ungroupRule("#r { type: rect; }", "#r"))).toContain("group");
 });

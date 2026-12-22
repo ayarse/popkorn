@@ -2353,3 +2353,123 @@ export function groupRules(
     return fail("grouping changed the rule structure; not applied");
   return { ...r, wrapper: g.wrapper };
 }
+
+/** Take a plain group apart: its children move up to its place and keep where they are drawn. */
+// NOTE: only a translate is pushed down; a scaled or rotated group is refused, since that needs the matrix split per child.
+export function ungroupRule(
+  source: string,
+  selector: string,
+): SourceEditResult & { children?: string[] } {
+  const cur = parseCurrent(source);
+  if (typeof cur === "string") return fail(cur);
+  const t = structuralTarget(source, selector);
+  if (typeof t === "string") return fail(t);
+  if (!t.placed) return fail("it is inside a symbol definition (@define)");
+  const { rule, siblings } = t.placed;
+  const base = ruleSelText(rule);
+  const a = analyze(source, base);
+  if (typeof a === "string") return fail(a);
+  if (rule.selector.type !== "id" || !isGroupRule(a) || a.has("use"))
+    return fail("it isn't a group");
+  if (!rule.children.length) return fail("it has no children");
+  if (rule.states.length) return fail("it has :hover or :state() styles");
+  const own = rule.declarations.find(
+    (d) => !["type", "transform", "transform-origin"].includes(d.property),
+  );
+  if (own)
+    return fail(
+      `it sets ${own.property}, which would be lost; remove it first`,
+    );
+  if (usesSiblingFns(source, siblings))
+    return fail(
+      "an element here uses sibling-index()/sibling-count(), which ungrouping would change",
+    );
+  if (
+    rule.children.some((c) =>
+      c.declarations.some((d) => d.property === "z-index"),
+    )
+  )
+    return fail("a child sets z-index, which only orders it inside the group");
+  const code = codeOnly(source);
+  const { start, end } = rule.preludeSpan;
+  const ref = tokenRe(rule.selector.name).exec(
+    code.slice(0, start) + " ".repeat(end - start) + code.slice(end),
+  );
+  if (ref)
+    return fail(`it is referenced elsewhere (${lineAt(source, ref.index)})`);
+
+  const fns = a.fns ?? [];
+  if (a.tfBlock) return fail(a.tfBlock);
+  if (
+    fns.some((f) => !/^translate[XY]?$/i.test(f.name)) &&
+    (channelValue(fns, "rotate") !== 0 ||
+      channelValue(fns, "sx") !== 1 ||
+      channelValue(fns, "sy") !== 1 ||
+      fns.some((f) => /^(?:skew|matrix)/i.test(f.name)))
+  )
+    return fail("it is scaled, rotated or skewed; reset that first");
+  const dx = channelValue(fns, "tx");
+  const dy = channelValue(fns, "ty");
+
+  const names = rule.children.map(ruleSelText);
+  let moved = source;
+  if (dx || dy)
+    for (const [i, name] of names.entries()) {
+      const c = structuralTarget(moved, name);
+      if (typeof c === "string") return fail(`${name}: ${c}`);
+      const type = lastOf(
+        rule.children[i].declarations.filter((d) => d.property === "type"),
+      );
+      const shape = type ? valueText(source, type).trim() : "group";
+      const how = describeMovability(moved, name, shape)?.move;
+      // An animated child is moved through its parent, which is this group.
+      if (how?.how === "wrap" || how?.how === "wrapper")
+        return fail(
+          `${name} needs the group to hold its position: ${ANIMATED_TRANSFORM}`,
+        );
+      const r = moveElement(moved, name, shape, dx, dy);
+      if (!r.ok) return fail(`${name}: ${r.error}`);
+      moved = r.source;
+    }
+
+  const at = structuralTarget(moved, base);
+  if (typeof at === "string") return fail(at);
+  const group = at.rule;
+  const open = moved.indexOf("{", group.preludeSpan.end) + 1;
+  const close = group.span.end - 1;
+  const nested = blockStart(moved, group) !== group.span.start;
+  // Its own declarations go, and at the top level the children's `>` too; comments stay.
+  const splices: Splice[] = sourceDecls(group.declarations).map((d) => {
+    const semi = /^\s*;/.exec(moved.slice(d.span.end));
+    return cut(moved, d.span.start, d.span.end + (semi?.[0].length ?? 0));
+  });
+  if (!nested)
+    for (const c of group.children)
+      splices.push({
+        start: blockStart(moved, c),
+        end: c.span.start,
+        text: "",
+      });
+  const body = applySplices(
+    moved.slice(open, close),
+    splices.map((s) => ({ ...s, start: s.start - open, end: s.end - open })),
+  );
+  const outer = indentAt(moved, group.span.start);
+  const inner = indentAt(moved, blockStart(moved, group.children[0]));
+  const extra = inner.startsWith(outer) ? inner.slice(outer.length) : "";
+  const text = body
+    .trim()
+    .split("\n")
+    .map((l) =>
+      extra && l.startsWith(outer + extra) ? outer + l.slice(inner.length) : l,
+    )
+    .join("\n");
+  const out = applySplices(moved, [
+    { start: blockStart(moved, group), end: group.span.end, text },
+  ]);
+  const r = commitStructural(source, out, cur.errs);
+  if (!r.ok) return r;
+  if (countNodeRules(out) !== countNodeRules(source) - 1)
+    return fail("ungrouping changed the rule structure; not applied");
+  return { ...r, children: names };
+}

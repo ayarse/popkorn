@@ -2124,8 +2124,8 @@ export function EditLayer({
         action = { kind: "reorder", direction: "forward" };
       else if (mod && !e.altKey && !e.shiftKey && e.code === "BracketLeft")
         action = { kind: "reorder", direction: "backward" };
-      else if (mod && !e.altKey && !e.shiftKey && e.code === "KeyG")
-        action = { kind: "group" };
+      else if (mod && !e.altKey && e.code === "KeyG")
+        action = { kind: e.shiftKey ? "ungroup" : "group" };
       if (action && l.selection && l.onEdit && !l.pen && !l.editing) {
         // Also stops the browser's own Cmd+[ (back) and Cmd+G (find next).
         e.preventDefault();
@@ -2150,6 +2150,7 @@ export function EditLayer({
               player: l.player,
               onEdit: l.onEdit,
               onSelect: l.onSelect,
+              onSelectMany: l.onSelectMany,
             },
             l.selection,
             action,

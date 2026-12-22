@@ -19,6 +19,7 @@ import {
   SendToBack,
   Timer,
   Trash2,
+  Ungroup,
   Users,
 } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
@@ -193,6 +194,7 @@ export function InspectorPanel({
           selection={sel}
           isStageView={!selection}
           onSelect={onSelect}
+          onSelectMany={onSelectMany}
           view={view}
           onView={onView}
           machines={machines}
@@ -335,6 +337,7 @@ function RuleInspector({
   selection,
   isStageView,
   onSelect,
+  onSelectMany,
   view,
   onView,
   machines,
@@ -347,6 +350,7 @@ function RuleInspector({
   selection: Selection;
   isStageView: boolean;
   onSelect: (selection: Selection | null) => void;
+  onSelectMany: (selected: Selection[]) => void;
   view: EditView;
   onView: (view: EditView) => void;
   machines: Machine[];
@@ -662,7 +666,7 @@ function RuleInspector({
   const [renaming, setRenaming] = useState<string | null>(null);
   const layer = (action: LayerAction) =>
     runLayerAction(
-      { source: sourceRef.current, player, onEdit, onSelect },
+      { source: sourceRef.current, player, onEdit, onSelect, onSelectMany },
       { ...selection, selector: base },
       action,
     );
@@ -888,6 +892,15 @@ function RuleInspector({
               hint="⌘G"
               onClick={() => layer({ kind: "group" })}
             />
+            {type === "group" && (
+              <IconButton
+                icon={Ungroup}
+                label={`Ungroup ${base}`}
+                keys="Meta+Shift+G"
+                hint="⇧⌘G"
+                onClick={() => layer({ kind: "ungroup" })}
+              />
+            )}
             <IconButton
               icon={Trash2}
               label={`Delete ${what}`}

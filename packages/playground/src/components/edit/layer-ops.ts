@@ -14,12 +14,14 @@ import {
   renameRule,
   reorderRule,
   type SourceEditResult,
+  ungroupRule,
 } from "@/lib/source-edits";
 
 export type LayerAction =
   | { kind: "delete" }
   | { kind: "reorder"; direction: ReorderDirection }
   | { kind: "group" }
+  | { kind: "ungroup" }
   | { kind: "rename"; id: string };
 
 export interface LayerContext {
@@ -27,6 +29,7 @@ export interface LayerContext {
   player: PopkornPlayer | null;
   onEdit: OnEdit;
   onSelect: (selection: Selection | null) => void;
+  onSelectMany?: (list: Selection[]) => void;
 }
 
 /** Apply a layer action to the selected rule and move the selection with it; true when the source changed. */
@@ -38,6 +41,7 @@ export function runLayerAction(
   const base = sel.selector.replace(/:state\(.*$/, "");
   let r: SourceEditResult;
   let next: Selection | null = { ...sel, key: null };
+  let freed: Selection[] = [];
   switch (action.kind) {
     case "delete":
       r = deleteRule(ctx.source, base);
@@ -49,6 +53,17 @@ export function runLayerAction(
     case "group":
       r = groupRule(ctx.source, base);
       break;
+    case "ungroup": {
+      const u = ungroupRule(ctx.source, base);
+      r = u;
+      if (u.ok)
+        freed = (u.children ?? []).map((c) => ({
+          selector: c,
+          id: c.slice(1),
+          key: null,
+        }));
+      break;
+    }
     case "rename": {
       const id = action.id.trim().replace(/^#/, "");
       r = renameRule(ctx.source, base, id);
@@ -66,7 +81,8 @@ export function runLayerAction(
     player: ctx.player,
     onEdit: ctx.onEdit,
   });
-  if (changed) ctx.onSelect(next);
+  if (changed && freed.length > 1 && ctx.onSelectMany) ctx.onSelectMany(freed);
+  else if (changed) ctx.onSelect(freed[0] ?? next);
   return changed;
 }
 

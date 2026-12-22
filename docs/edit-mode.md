@@ -171,8 +171,8 @@ The inspector shows the selected element's properties in sections, and only
 the ones that apply to its shape type.
 
 - **Header:** the selector, its type, and layer actions: rename (for `#id`
-  rules), bring to front, bring forward, send backward, send to back, group, and
-  delete.
+  rules), bring to front, bring forward, send backward, send to back, group,
+  ungroup (for groups), and delete.
 - **Several selected:** the inspector shows how many, lists them (click one to
   select only it), and offers group, duplicate and delete for all of them.
   Reordering and property fields work on one element at a time.
@@ -346,6 +346,7 @@ keep prompting.
 | Cmd/Ctrl + ] | Bring forward |
 | Cmd/Ctrl + [ | Send backward |
 | Cmd/Ctrl + G | Group the selection |
+| Shift + Cmd/Ctrl + G | Ungroup the selected group |
 | Escape | Cancel the current drag, shape or pen path, or close an in-place editor; otherwise clear the selection |
 | Enter | Finish an open pen path |
 | Hold Space + drag | Pan |
@@ -369,8 +370,8 @@ Edit mode covers the everyday tweaks. Some things are still to come:
 
 - **Several selected elements can't be resized or rotated together,** and
   their properties can't be edited at once. Select one to do that.
-- **No ungroup.** Group wraps an element in a new group; undo it, or ask your
-  agent, to take one apart.
+- **Ungroup takes apart plain groups only.** One that is scaled, rotated,
+  animated, or has its own opacity, mask or states is refused, with the reason.
 - **Auto-key keys the selected element's own rule.** Edits with several
   elements selected stay static. Auto-key tells its own animations apart by
   name (`<id>-<property>`, such as `rect-1-transform`), so an animation your
