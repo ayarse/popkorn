@@ -749,6 +749,27 @@ describe("popkorn2lottie", () => {
     expect(warnings).toEqual(["filter/box-shadow not exported: #b"]);
   });
 
+  test("stacked blurs merge, plain box-shadows export, no-op filters are silent", () => {
+    const fx = (css: string) => {
+      const { lottie, warnings } = convertPopkorn(
+        `#b { type: circle; r: 5px; fill: #fff; ${css} }`,
+      ) as { lottie: any; warnings: string[] };
+      return { ef: lottie.layers[0].ef ?? [], warnings };
+    };
+    const blurs = fx("filter: blur(3px) blur(4px);");
+    expect(blurs.warnings).toEqual([]);
+    expect(blurs.ef[0].ef[0].v.k).toBeCloseTo(5 / 0.3, 2);
+    const box = fx("box-shadow: 0px 4px 2px rgba(0, 0, 0, 0.5);");
+    expect(box.warnings).toEqual([]);
+    expect(box.ef[0].ty).toBe(25);
+    expect(box.ef[0].ef[3].v.k).toBe(4);
+    expect(fx("filter: brightness(1);")).toEqual({ ef: [], warnings: [] });
+    for (const lost of ["0px 4px 2px 3px #000", "inset 0px 4px 2px #000"])
+      expect(fx(`box-shadow: ${lost};`).warnings).toEqual([
+        "filter/box-shadow not exported: #b",
+      ]);
+  });
+
   // Gallery -> Lottie -> Popkorn must paint the same primitives at the same world pose/alpha.
   for (const name of [
     "02-basics--bounce-and-cascade.css",

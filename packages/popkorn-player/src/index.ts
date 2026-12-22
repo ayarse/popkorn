@@ -31,6 +31,11 @@ export {
   MASK_MODES,
   registerConformance,
 } from "./renderer/conformance.js";
+export {
+  effectiveFilterOps,
+  isGeometricShadow,
+  isIdentityOp,
+} from "./renderer/filter-css.js";
 export type { PaintBox } from "./renderer/gradient-geometry.js";
 export { ellipseBox, resolveGradient } from "./renderer/gradient-geometry.js";
 export type { ImageEntry } from "./renderer/images.js";

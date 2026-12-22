@@ -59,7 +59,7 @@ function isTransparentColor(color: string): boolean {
 }
 
 // A zero-offset shadow still paints under translucent content, so only a transparent one is identity.
-function isIdentityOp(op: FilterOp, scale: number): boolean {
+export function isIdentityOp(op: FilterOp, scale: number): boolean {
   if (op.type === "blur") return op.radius * scale < MIN_DEVICE_BLUR_PX;
   if (op.type === "drop-shadow") return isTransparentColor(op.color);
   if (op.type === "hue-rotate") return op.amount % 360 === 0;

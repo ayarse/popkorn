@@ -8,7 +8,10 @@ import {
   computePathBounds,
   computeSceneDuration,
   computeWorldMatrix,
+  effectiveFilterOps,
   type GradientData,
+  isGeometricShadow,
+  isIdentityOp,
   type MaskMode,
   type Matrix3x3,
   matrixScale,
@@ -63,8 +66,6 @@ interface Fx {
   blur: number;
   shadow: Vec | null;
 }
-
-type FilterOp = NonNullable<SceneNode["filter"]>[number];
 
 interface Rec {
   node: SceneNode;
@@ -174,11 +175,23 @@ const layer = (nm: string, shapes: Item[], op: number, extra: Item = {}) => ({
   st: 0,
 });
 
-/** AE effects for a filter: an optional leading blur(), then an optional drop-shadow(); null otherwise. */
-function effectsOf(ops: FilterOp[] | null, scale: number): Fx | null {
-  const list = ops ?? [];
-  const blur = list[0]?.type === "blur" ? list[0] : null;
-  const rest = blur ? list.slice(1) : list;
+/** AE effects for a node's filter and box-shadow: leading blurs, then at most one drop shadow; null otherwise. */
+function effectsOf(n: SceneNode, scale: number): Fx | null {
+  if (
+    n.boxShadow?.some((s) => isGeometricShadow(n, s) && !isIdentityOp(s, scale))
+  )
+    return null;
+  const ops = effectiveFilterOps(n) ?? [];
+  // A lone transparent shadow stays, so one fading in keeps its offset and blur.
+  const lone = ops.filter((o) => o.type === "drop-shadow").length === 1;
+  const list = ops.filter(
+    (o) =>
+      o.type === "blur" ||
+      (lone && o.type === "drop-shadow") ||
+      !isIdentityOp(o, scale),
+  );
+  const at = list.findIndex((o) => o.type !== "blur");
+  const rest = at < 0 ? [] : list.slice(at);
   const sh = rest[0];
   if (rest.length > 1 || (sh && sh.type !== "drop-shadow")) return null;
   let shadow: Vec | null = null;
@@ -194,7 +207,11 @@ function effectsOf(ops: FilterOp[] | null, scale: number): Fx | null {
       sh.blur * scale,
     ];
   }
-  return { blur: blur?.type === "blur" ? blur.radius * scale : 0, shadow };
+  // Stacked Gaussians add in quadrature, as the player merges them.
+  const blur = Math.hypot(
+    ...list.map((o) => (o.type === "blur" ? o.radius * scale : 0)),
+  );
+  return { blur, shadow };
 }
 
 /** A channel's per-frame and mid-frame samples. */
@@ -277,6 +294,8 @@ function dropShadow(rec: Rec, ix: number): Item {
     mn: "ADBE Drop Shadow",
     ix,
     en: 1,
+    // lottie-web clips the shadow to the layer's own box without a filter region.
+    fs: { x: "-100%", y: "-100%", width: "300%", height: "300%" },
     ef: [
       v(
         0,
@@ -1533,7 +1552,6 @@ export class Converter {
     } else if (key !== rec.orderKey)
       this.skip("animated z-index uses its first-frame order", n);
 
-    if (n.boxShadow) this.skip("filter/box-shadow not exported", n);
     if (f === 0) {
       if (
         n.hoverStyles ||
@@ -1567,7 +1585,7 @@ export class Converter {
       dashOffset: n.strokeDashOffset,
       shape: { ...n.shapeData } as ShapeData,
       // Matches renderFilter: lengths scale with the node's world scale.
-      fx: effectsOf(n.filter, matrixScale(world)),
+      fx: effectsOf(n, matrixScale(world)),
     };
   }
 
