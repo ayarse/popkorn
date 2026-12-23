@@ -1,5 +1,11 @@
 # @popkorn/react-native
 
+## 0.2.12
+
+### Patch Changes
+
+- @popkorn/player@0.2.12
+
 ## 0.2.11
 
 ### Patch Changes
