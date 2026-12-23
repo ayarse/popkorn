@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { compactPath } from "@popkorn/parser";
+import { compactPath, decodePath } from "@popkorn/parser";
 import {
   LottieConverter,
   SvgConverter,
@@ -39,13 +39,19 @@ function corpusPaths(): string[] {
   return out;
 }
 
+// Absolute and fully spaced, as hand-written: the Lottie importer already emits compact paths.
+const spellOut = (d: string): string =>
+  decodePath(d)
+    ?.map((s) => [s.cmd, ...s.args.map((v) => +v.toFixed(6))].join(" "))
+    .join(" ") ?? d;
+
 const numericFields = (c: PathCommand): [string, number][] =>
   Object.entries(c).filter(
     (e): e is [string, number] => typeof e[1] === "number",
   );
 
 test("player parses crush-compacted paths to the same commands within 0.005", () => {
-  const paths = corpusPaths();
+  const paths = corpusPaths().map(spellOut);
   expect(paths.length).toBeGreaterThan(500);
   let before = 0;
   let after = 0;

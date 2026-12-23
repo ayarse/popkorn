@@ -69,7 +69,12 @@ popkorn-convert animation.json -o animation.css   # Lottie -> Popkorn
 popkorn-convert logo.svg -o logo.css              # SVG -> Popkorn
 popkorn-convert --validate animation.json         # report only: list what won't convert, write no CSS
 popkorn-convert --batch ./animations              # convert a whole folder
+popkorn-convert --symbols animation.json          # Lottie: write large repeated parts once
 ```
+
+`--symbols` turns repeated groups, such as a precomp used several times, into
+[`@define` symbols](reference.md#symbols). The file gets smaller and plays the
+same, but editing a symbol changes every copy.
 
 It picks the converter by file extension, so the same command handles both
 Lottie JSON and SVG.

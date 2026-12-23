@@ -74,6 +74,8 @@ export interface SerializableAnim {
  * accumulator and its richer `AnimSpec`; SVG uses it as-is (no anims).
  */
 export interface Rule {
+  /** Symbol this node instances; it brings the type and children. */
+  use?: string;
   id: string;
   type: string; // group | rect | circle | ellipse | path
   decls: string[];
@@ -87,18 +89,20 @@ export function serializeRule(rule: Rule, depth: number, top: boolean): string {
   const pad = "  ".repeat(depth);
   const head = top ? `#${rule.id}` : `> #${rule.id}`;
   const ip = pad + "  ";
-  const lines = [`${pad}${head} {`, `${ip}type: ${rule.type};`];
+  const lines = [
+    `${pad}${head} {`,
+    rule.use ? `${ip}use: ${rule.use};` : `${ip}type: ${rule.type};`,
+  ];
   for (const d of rule.decls) lines.push(`${ip}${d};`);
   if (rule.anims && rule.anims.length) {
-    // One comma-separated entry per channel; a single `animation-fill-mode: both`
-    // longhand applies to every entry (the player carries it to each instance).
+    // One comma-separated entry per channel.
     const entries = rule.anims.map((a) => {
-      const parts = [a.name, `${num(a.durationSec, 3)}s`, a.defaultEasing, "1"];
+      const parts = [a.name, `${num(a.durationSec, 3)}s`, a.defaultEasing];
       if (Math.abs(a.delaySec) > 1e-6) parts.push(`${num(a.delaySec, 3)}s`);
+      parts.push("both");
       return parts.join(" ");
     });
     lines.push(`${ip}animation: ${entries.join(", ")};`);
-    lines.push(`${ip}animation-fill-mode: both;`);
   }
   for (const c of rule.children) lines.push(serializeRule(c, depth + 1, false));
   lines.push(`${pad}}`);

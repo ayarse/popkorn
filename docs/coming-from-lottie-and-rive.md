@@ -68,12 +68,12 @@ Lottie](exporting-to-lottie.md) for the full compatibility breakdown.
 Measured December 2026 against minified Lottie JSON (reproduce with
 `bun tools/measure-sizes.ts <dir>`):
 
-- **LottieFiles conformance corpus (160 files):** Popkorn minified is **50.6%
-  smaller raw** and **36.0% smaller gzipped** at the median (13 of 160 are
+- **LottieFiles conformance corpus (160 files):** Popkorn minified is **56.2%
+  smaller raw** and **37.7% smaller gzipped** at the median (13 of 160 are
   larger raw, 1 gzipped).
 - **Real-world animations (`examples/lottie/`, 17 files):** Popkorn minified
-  is **42.3% smaller raw** at the median (0 of 17 larger). Once gzipped, sizes
-  are close (3.4% smaller at the median minified, 12.7% crushed; 6 of 17 run
+  is **53.8% smaller raw** at the median (0 of 17 larger). Once gzipped, sizes
+  are closer (11.3% smaller at the median minified, 14.7% crushed; 2 of 17 run
   larger uncrushed, mostly complex baked paths).
 - **Web runtime:** `@popkorn/player` (parser, Canvas2D, SVG, and state
   machines, zero dependencies) is **217.1 KB raw / 69.0 KB gzipped**, compared

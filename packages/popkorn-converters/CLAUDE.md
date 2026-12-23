@@ -6,7 +6,10 @@ skips. Below: per-converter structure and mapping facts.
 ## Lottie converter
 
 `src/lottie2popkorn.ts` (browser-safe core, used by the demo's Import button)
-+ `src/cli.ts` (CLI: `--validate`, `--batch`). Structure: a **normalization layer** canonicalizes real-world/minified
++ `src/cli.ts` (CLI: `--validate`, `--batch`, `--symbols`). Output is deduplicated on the finished
+rule tree: ids drop the parent's name (`shortenIds`), equal tracks share a
+`@keyframes`, paths are compact, and opt-in `extractSymbols` folds repeated groups
+(never ones holding their own mask source: mask refs aren't namespaced). Structure: a **normalization layer** canonicalizes real-world/minified
 bodymovin quirks (inferred `a` flags, legacy `e` keyframes, split position,
 0-255 color arrays, missing names/inds) before mapping. Hard-won mapping
 facts: Lottie stores both easing tangents on the *departing* keyframe; anchor

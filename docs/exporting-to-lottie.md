@@ -102,9 +102,9 @@ Consider embedding **`@popkorn/player`** (via **Export -> Popkorn player
 - **You use text, images, `box-shadow`, or conic gradients** that Lottie export
   drops or warns on.
 - **You want smaller raw assets or live variable control:** converted scenes on
-  the LottieFiles corpus are **50.6% smaller raw / 36.0% smaller gzipped** at
-  the median (42.3% smaller raw on complex real-world files, where gzipped
-  sizes are close), and the web
+  the LottieFiles corpus are **56.2% smaller raw / 37.7% smaller gzipped** at
+  the median (53.8% smaller raw on complex real-world files, where gzipped
+  sizes are closer), and the web
   component exposes `setVariable()` and `fire()` directly from your app. The
   full zero-dependency web player is **217.1 KB raw / 69.0 KB gzipped**
   (compared to `lottie.min.js` at 305.5 KB raw / 76.4 KB gzipped).

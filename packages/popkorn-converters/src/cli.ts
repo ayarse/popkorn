@@ -60,14 +60,17 @@ function formatFor(path: string) {
   return fmt;
 }
 
-function convertFile(path: string): {
+function convertFile(
+  path: string,
+  symbols = false,
+): {
   css: string;
   warnings: string[];
   blocked: Set<string>;
 } {
   const fmt = formatFor(path);
   const c = new fmt.mod.Converter();
-  const css = c.convert(fmt.parse(readFileSync(path, "utf8")));
+  const css = c.convert(fmt.parse(readFileSync(path, "utf8")), { symbols });
   return { css, warnings: c.warnings, blocked: c.blocked };
 }
 
@@ -80,7 +83,7 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function runBatch(dir: string) {
+function runBatch(dir: string, symbols: boolean) {
   const files = walk(dir).sort();
   let clean = 0,
     warn = 0,
@@ -93,7 +96,7 @@ function runBatch(dir: string) {
     const rel = f.slice(dir.length + 1);
     let res: ReturnType<typeof convertFile>;
     try {
-      res = convertFile(f);
+      res = convertFile(f, symbols);
     } catch (e: any) {
       failed++;
       rows.push(`  FAIL      ${rel}  (${e.message})`);
@@ -138,6 +141,8 @@ function runBatch(dir: string) {
 function main() {
   const argv = process.argv.slice(2);
   const doValidate = argv.includes("--validate");
+  // Lottie only: write large repeated parts once, as @define symbols.
+  const symbols = argv.includes("--symbols");
   const batchIdx = argv.indexOf("--batch");
   if (batchIdx >= 0) {
     const dir = argv[batchIdx + 1];
@@ -147,7 +152,7 @@ function main() {
     }
     // Batch already validates every file (parse + buildSceneGraph); a FAIL row
     // is a conversion or validation error. Exit nonzero so CI/gates catch it.
-    const failed = runBatch(dir);
+    const failed = runBatch(dir, symbols);
     if (failed > 0) process.exit(1);
     return;
   }
@@ -158,14 +163,14 @@ function main() {
   const input = positional[0];
   if (!input) {
     console.error(
-      "usage: bun packages/popkorn-converters/src/cli.ts <in.json|in.svg> [-o out.css] [--validate]",
+      "usage: bun packages/popkorn-converters/src/cli.ts <in.json|in.svg> [-o out.css] [--validate] [--symbols]",
     );
     console.error(
-      "       bun packages/popkorn-converters/src/cli.ts --batch <dir> [--validate]",
+      "       bun packages/popkorn-converters/src/cli.ts --batch <dir> [--validate] [--symbols]",
     );
     process.exit(1);
   }
-  const { css, warnings, blocked } = convertFile(input);
+  const { css, warnings, blocked } = convertFile(input, symbols);
 
   // --validate is a report-only mode: it converts, checks the result, and prints
   // a report — it never emits CSS (no stdout dump, no -o write). Exits nonzero

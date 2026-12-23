@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "@popkorn/parser";
+import { decodePath, parse } from "@popkorn/parser";
 import {
   AnimationScheduler,
   buildSceneGraph,
@@ -13,6 +13,15 @@ import {
 } from "@popkorn/player";
 import { childrenInPaintOrder } from "../../popkorn-player/src/scene/node.js";
 import { Converter, validate } from "./lottie2popkorn.js";
+
+/** `css` with every path string spelled out as absolute, spaced commands. */
+const absPaths = (css: string): string =>
+  css.replace(/(['"])(m[^'"]*)\1/gi, (all, q, d) => {
+    const segs = decodePath(d);
+    return segs
+      ? q + segs.map((s) => [s.cmd, ...s.args].join(" ")).join(" ") + q
+      : all;
+  });
 
 const IDENTITY_TR = {
   ty: "tr",
@@ -92,7 +101,7 @@ function firstAnimDuration(css: string): number {
 /** Delay (5th token) of the first `animation:` shorthand, in seconds (0 if omitted). */
 function firstAnimDelay(css: string): number {
   const m = css.match(
-    /animation:\s*[\w-]+\s+[\d.]+s\s+\w+\s+\d+(?:\s+([\d.-]+)s)?/,
+    /animation:\s*[\w-]+\s+[\d.]+s\s+\w+(?:\s+([\d.-]+)s)? both/,
   );
   if (!m) throw new Error("no animation in output");
   return m[1] ? +m[1] : 0;
@@ -365,13 +374,11 @@ test("a hoisted union stroke samples the combined d on the UNION of every input 
   const css = new Converter().convert(hoistedStrokeComp(st));
   expect(validate(css)).toEqual([]);
   const kfHead = css.indexOf("@keyframes");
-  const kfIdx = css.indexOf("-stroke", css.indexOf("stroke:")); // stroke node exists
+  const kfIdx = css.indexOf("#stroke {"); // stroke node exists
   expect(kfIdx).toBeGreaterThan(-1);
   // Grab the stroke node's @keyframes block and count its keyframe stops.
   const block = css.slice(css.indexOf("@keyframes", kfHead), css.length);
-  const strokeKf = block.match(
-    /@keyframes[^\n]*-stroke-[\w-]*k\s*\{[\s\S]*?\n\}/,
-  );
+  const strokeKf = block.match(/@keyframes stroke-[\w-]*k\s*\{[\s\S]*?\n\}/);
   expect(strokeKf).not.toBeNull();
   const stops = strokeKf![0].match(/^\s*[\d.]+%\s*\{/gm) || [];
   // Differing easings add steps between the union frames.
@@ -474,16 +481,10 @@ test("a solid parent's opacity dims only its own rect, never its parented childr
     ],
   });
   // The wrapper group's own decls (before its first child) carry no opacity.
-  const groupDecls = css.slice(
-    css.indexOf("#ctrl {"),
-    css.indexOf("> #ctrl-rect"),
-  );
+  const groupDecls = css.slice(css.indexOf("#ctrl {"), css.indexOf("> #rect"));
   expect(groupDecls).not.toContain("opacity");
   // The solid's own rect keeps the opacity 0 (it is what is invisible).
-  const rectBlock = css.slice(
-    css.indexOf("#ctrl-rect {"),
-    css.indexOf("> #dot"),
-  );
+  const rectBlock = css.slice(css.indexOf("#rect {"), css.indexOf("> #dot"));
   expect(rectBlock).toContain("opacity: 0");
 });
 
@@ -687,7 +688,7 @@ test("legacy animated `sh` with no `a` flag still morphs (d channel, not an empt
   expect(css).toContain("animation:");
   // A real path exists — inline or hoisted into a :root `--pN` by path dedup —
   // and it is never the empty `d: ''` that a frozen shape would emit.
-  expect(css).toMatch(/(d:|--p\d+:)\s*'M/);
+  expect(css).toMatch(/(d:|--p\d+:)\s*'m/i);
   expect(css).not.toMatch(/d:\s*''/);
 });
 
@@ -784,8 +785,8 @@ test("masks: 'n' is a no-op and contributes no mask layer, none block", () => {
   );
   expect(c.blocked.size).toBe(0);
   // one mask layer (the 'f' mask); the 'n' mask contributes nothing.
-  expect(css).toContain("mask: #m-mask-1;");
-  expect(css).not.toContain("#m-mask-2");
+  expect(css).toContain("mask: #mask-1;");
+  expect(css).not.toContain("#mask-2");
 });
 
 test("animated mask (legacy, no `a` flag) drives a keyframed clip-path", () => {
@@ -909,7 +910,7 @@ test("a transform-parented child is NOT nested inside its parent precomp clip/ma
     ],
   });
   // The clip + matte are isolated onto an inner content wrapper.
-  const [cOpen, cClose] = blockRange(css, "#pre-content {");
+  const [cOpen, cClose] = blockRange(css, "#content {");
   const content = css.slice(cOpen, cClose);
   expect(content).toContain("clip-path: path(");
   expect(content).toContain("mask: #matte-src alpha");
@@ -1597,16 +1598,16 @@ test("an image parent stacks a child behind the image", () => {
       { id: "img", w: 10, h: 10, u: "", p: "data:image/png;base64,AA==" },
     ],
   });
-  expect(css).toContain("#P-image {");
+  expect(css).toContain("#image {");
   const order: string[] = [];
   const walk = (n: SceneNode) => {
     if (n.type === "image") order.push(n.id);
     for (const k of childrenInPaintOrder(n)) walk(k);
   };
   walk(buildSceneGraph(parse(css)));
-  expect(order).toEqual(["C", "P-image"]);
+  expect(order).toEqual(["C", "image"]);
   // The image keeps its own opacity; the transform group doesn't pass it on.
-  expect(css).toMatch(/#P-image \{[^}]*opacity: 0\.5/);
+  expect(css).toMatch(/#image \{[^}]*opacity: 0\.5/);
   expect(css).not.toMatch(/#P \{[^>]*opacity/);
 });
 
@@ -1705,13 +1706,13 @@ test("a hold keyframe straddling comp ip holds, not lerps", () => {
   expect(xAt(css, "m", 0)).toBeCloseTo(50, 3);
   expect(xAt(css, "m", 9)).toBeCloseTo(50, 3);
   expect(xAt(css, "m", 10)).toBeCloseTo(100, 3);
-  expect(css).toMatch(/animation: m-k 0\.666s step-end 1 -0\.333s/);
+  expect(css).toMatch(/animation: m-k 0\.666s step-end -0\.333s both/);
 });
 
 test("a segment crossing comp ip keeps its source keyframes and easing via a negative delay", () => {
   const css = new Converter().convert(posComp(dotKfs, 0, 30));
   expect(css).toMatch(
-    /animation: m-k 0\.633s cubic-bezier\(0\.823, 0, 0\.833, 0\.833\) 1 -0\.1s/,
+    /animation: m-k 0\.633s cubic-bezier\(0\.823, 0, 0\.833, 0\.833\) -0\.1s both/,
   );
   expect(css).toMatch(/0% \{ transform: translate\(100px, 0px\); \}/);
   for (const f of [0, 6.5, 16]) {
@@ -1727,7 +1728,7 @@ test("a segment spanning both comp bounds starts via delay and runs whole past o
   ];
   const css = new Converter().convert(posComp(kfs, 0, 20));
   expect(css).toMatch(
-    /animation: m-k 1\.666s cubic-bezier\(0\.7, 0, 0\.3, 1\) 1 -0\.333s/,
+    /animation: m-k 1\.666s cubic-bezier\(0\.7, 0, 0\.3, 1\) -0\.333s both/,
   );
   for (const f of [0, 10, 20]) {
     const want = 100 * lottieEase([0.7, 0, 0.3, 1], (f + 10) / 50);
@@ -2094,7 +2095,7 @@ test("a style paints only the shapes before it in its scope", () => {
   const css = convert(
     shapeDoc([RECT(-20, 20), FILL(), RECT(20, 20, { nm: "after" })]),
   ).css;
-  const after = css.slice(css.indexOf("#L-after"));
+  const after = css.slice(css.indexOf("#after"));
   expect(after.slice(0, after.indexOf("}"))).toContain("fill: none");
   expect(css).toContain("fill: #ff0000");
   // A group before the fill inherits it; one after does not.
@@ -2105,7 +2106,7 @@ test("a style paints only the shapes before it in its scope", () => {
   });
   const gcss = convert(shapeDoc([g("pre"), FILL(), g("post")])).css;
   const block = (id: string) => {
-    const s = gcss.slice(gcss.indexOf(`#L-${id} {`));
+    const s = gcss.slice(gcss.indexOf(`#${id} {`));
     return s.slice(0, s.indexOf("}"));
   };
   expect(block("pre")).toContain("fill: #ff0000");
@@ -2140,7 +2141,8 @@ test("a hidden layer paints nothing but still parents and mattes", () => {
   const hid = css.slice(css.indexOf("#hid {"));
   expect(hid).toContain("transform: translate(50px, 50px)");
   expect(hid).toContain("#child");
-  expect(css).not.toContain("#hid-s0");
+  const hidRule = parse(css).rules.find((r) => r.selector.name === "hid")!;
+  expect(hidRule.children.map((r) => r.selector.name)).toEqual(["child"]);
   expect(css).toContain("mask: #matte alpha");
   expect(css).toContain("#matte-s0");
 });
@@ -2239,7 +2241,7 @@ test("root ip != 0 inside a precomp: st, sr and time remap", () => {
     ],
   });
   const rotAt = (css: string, f: number) =>
-    findNode(sceneAt(css, ((f - 30) / 30) * 1000), "P-L")!;
+    findNode(sceneAt(css, ((f - 30) / 30) * 1000), "L")!;
   // st 30: asset frame = root frame - 30.
   const st = convert(pc({ st: 30 })).css;
   expect(rotAt(st, 60).transform.rotate).toBeCloseTo(45, 1);
@@ -2329,10 +2331,10 @@ test("group transform skew axis (sa) is honoured like a layer's", () => {
   ).css;
   const tf = (css: string, id: string) =>
     css.slice(css.indexOf(`#${id} {`)).match(/transform: ([^;]+);/)![1];
-  expect(tf(group, "L-g").replace(/translate\([^)]*\) ?/, "")).toBe(
+  expect(tf(group, "g").replace(/translate\([^)]*\) ?/, "")).toBe(
     tf(layer, "L").replace(/translate\([^)]*\) ?/, ""),
   );
-  expect(tf(group, "L-g")).toContain("skewX");
+  expect(tf(group, "g")).toContain("skewX");
 });
 
 test("animated rect roundness drives rx/ry keyframes", () => {
@@ -2538,18 +2540,18 @@ test("animated polystar points and roundness emit channels; polygons skip inner 
   });
   const star = convert(shapeDoc([sr(1), FILL()]));
   expect(star.warnings.some((w) => w.includes("polystar"))).toBe(false);
-  const sd = findNode(sceneAt(star.css, 500), "L-S")!.shapeData as any;
+  const sd = findNode(sceneAt(star.css, 500), "S")!.shapeData as any;
   expect(sd.sides).toBeCloseTo(5.5, 1);
   expect(sd.outerRoundness).toBeCloseTo(25, 1);
   expect(sd.innerRoundness).toBeCloseTo(20, 1);
   // The static decls hold the same scale as the keyframes.
-  const sd0 = findNode(sceneAt(star.css, 0), "L-S")!.shapeData as any;
+  const sd0 = findNode(sceneAt(star.css, 0), "S")!.shapeData as any;
   expect([sd0.sides, sd0.outerRoundness, sd0.innerRoundness]).toEqual([
     3, 0, 0,
   ]);
   const poly = convert(shapeDoc([sr(2), FILL()])).css;
   expect(poly).not.toContain("inner-roundness");
-  const pd = findNode(sceneAt(poly, 500), "L-S")!.shapeData as any;
+  const pd = findNode(sceneAt(poly, 500), "S")!.shapeData as any;
   expect(pd.type).toBe("polygon");
   expect(pd.sides).toBeCloseTo(5.5, 1);
 });
@@ -2617,9 +2619,9 @@ test("an outer fill paints under a nested group that has its own fill", () => {
   const L = findNode(scene, "L")!;
   const order = childrenInPaintOrder(L).map((n) => n.id);
   // The blue copy sits behind the group, under the group's translate.
-  expect(order).toEqual(["L-G-under-xf", "L-G"]);
+  expect(order).toEqual(["G-under-xf", "G"]);
   expect(css).toMatch(/#L-G-under \{[^}]*fill: #0000ff/);
-  expect(findNode(scene, "L-G-under-xf")!.transform.translateX).toBe(10);
+  expect(findNode(scene, "G-under-xf")!.transform.translateX).toBe(10);
   // No outer fill below the group: nothing extra.
   expect(convert(shapeDoc([G])).css).not.toContain("-under");
 });
@@ -2895,7 +2897,7 @@ test("layer mask: subtract maps to an inverted intersect, list reversed (fx/11)"
     rectMask("i", [-30, -30, 30, 30]),
   ];
   const { css } = convert(shapeLayer(RED_80, masks));
-  expect(css).toContain("mask: #m-mask-3, #m-mask-2 alpha-invert, #m-mask-1;");
+  expect(css).toContain("mask: #mask-3, #mask-2 alpha-invert, #mask-1;");
   expect(css).toContain("mask-composite: intersect, intersect;");
 });
 
@@ -3054,7 +3056,7 @@ test("all-add masks keep the union clip-path, byte for byte", () => {
   ];
   const { css } = convert(shapeLayer(RED_80, masks));
   expect(css).not.toContain("mask:");
-  expect(css).toContain(
+  expect(absPaths(css)).toContain(
     "clip-path: path('M -40 -40 C -40 -40 0 -40 0 -40 C 0 -40 0 0 0 0 C 0 0 -40 0 -40 0 C -40 0 -40 -40 -40 -40 Z') path('M 0 0 C 0 0 40 0 40 0 C 40 0 40 40 40 40 C 40 40 0 40 0 40 C 0 40 0 0 0 0 Z');",
   );
 });
@@ -3326,7 +3328,7 @@ test("rect trims start at the top-right corner", () => {
   const { css } = pConvert([
     pLayer([pgr(pRect, pTrim(pst(0), pst(25)), pStroke)]),
   ]);
-  expect(css).toContain("d: 'M 30 -30 L 30 30");
+  expect(absPaths(css)).toContain("d: 'M 30 -30 L 30 30");
 });
 
 test("trim offsets wrap: static below 0, animated past a turn", () => {
@@ -3378,7 +3380,7 @@ test("a trim beside several groups reaches the shared stroke", () => {
   const { css } = pConvert([
     pLayer([pgr(pRect), pgr(pRect), pTrim(pst(0), pst(40)), pStroke]),
   ]);
-  const stroke = css.slice(css.indexOf("#L-stroke {"));
+  const stroke = css.slice(css.indexOf("#stroke {"));
   expect(stroke.slice(0, stroke.indexOf("}"))).toContain("trim-end: 40%");
 });
 
@@ -3397,7 +3399,7 @@ test("styles outside a scaled or faded group ignore its scale and opacity", () =
       pStroke,
     ]),
   ]);
-  expect(css).toContain("M 60 -30");
+  expect(absPaths(css)).toContain("M 60 -30");
   expect(css).not.toContain("scale(");
   expect(css).not.toContain("opacity");
 });
@@ -3594,8 +3596,8 @@ test("closed flags stored beside the path are honoured before 4.4.18 only", () =
     pConvert([pLayer([pgr(sh(), pStroke)])], { v: version }).css.match(
       /d: '(.*)'/,
     )![1];
-  expect(pathOf("4.0.0")).toEndWith("Z");
-  expect(pathOf("5.7.4")).not.toEndWith("Z");
+  expect(pathOf("4.0.0")).toEndWith("z");
+  expect(pathOf("5.7.4")).not.toEndWith("z");
 });
 
 test("scale keeps four decimals", () => {
@@ -3631,7 +3633,7 @@ test("a masked precomp still clips to its comp box", () => {
     { assets: [{ id: "a", layers: [pLayer([pgr(pRect, pFill)])] }] },
   );
   expect(css.match(/clip-path:/g)).toHaveLength(2);
-  expect(css).toContain("H40 V40");
+  expect(absPaths(css)).toContain("H 40 V 40");
 });
 
 test("a negative stretch plays the precomp backwards", () => {
@@ -3715,5 +3717,194 @@ test("a shared stroke stays above a group listed after it", () => {
   const { css } = pConvert([
     pLayer([pRect, pgr(pRect), pStroke, { ...pgr(pRect, blue), nm: "After" }]),
   ]);
-  expect(css.indexOf("-stroke {")).toBeGreaterThan(css.indexOf("After"));
+  expect(css.indexOf("#stroke {")).toBeGreaterThan(css.indexOf("After"));
+});
+
+const fadeKs = (kfs: object[]) => ({ ks: { o: { a: 1, k: kfs } } });
+const EASE = { o: { x: [0.5], y: [0] }, i: { x: [0.5], y: [1] } };
+
+test("identical tracks share one @keyframes", () => {
+  const fade = fadeKs([
+    { t: 0, s: [0], ...EASE },
+    { t: 60, s: [100] },
+  ]);
+  const { css } = pConvert([
+    pLayer([pRect, pFill], { ind: 1, nm: "A", ...fade }),
+    pLayer([pRect, pFill], { ind: 2, nm: "B", ...fade }),
+  ]);
+  expect(css.match(/@keyframes/g)).toHaveLength(1);
+  expect(css.match(/animation: B-k /g)).toHaveLength(2);
+});
+
+test("a hold drops its inner stops and its easing", () => {
+  const { css } = pConvert([
+    pLayer([pRect, pFill], {
+      nm: "A",
+      ...fadeKs([
+        { t: 0, s: [100], ...EASE },
+        { t: 20, s: [100], ...EASE },
+        { t: 40, s: [100], o: { x: [0.2], y: [0] }, i: { x: [0.4], y: [1] } },
+        { t: 60, s: [0] },
+      ]),
+    }),
+  ]);
+  expect(css).toMatch(
+    /@keyframes A-k \{\s+0% \{ opacity: 1; \}\s+66\.67% \{ opacity: 1; \}\s+100% \{ opacity: 0; \}\s+\}/,
+  );
+  expect(css).toContain("A-k 2s cubic-bezier(0.2, 0, 0.4, 1) both");
+});
+
+test("an on-diagonal bezier is written as linear", () => {
+  const { css } = pConvert([
+    pLayer([pRect, pFill], {
+      ...fadeKs([
+        {
+          t: 0,
+          s: [0],
+          o: { x: [0.167], y: [0.167] },
+          i: { x: [0.833], y: [0.833] },
+        },
+        { t: 60, s: [100] },
+      ]),
+    }),
+  ]);
+  expect(css).toContain("2s linear both");
+  expect(css).not.toContain("cubic-bezier");
+});
+
+test("nested ids drop the parent's name, and only collisions get it back", () => {
+  const { css } = pConvert([
+    pLayer([{ ...pgr(pRect, pFill), nm: "Arm" }], { ind: 1, nm: "Cat" }),
+    pLayer([{ ...pgr(pRect, pFill), nm: "Arm" }], { ind: 2, nm: "Dog" }),
+    pLayer([pRect, pFill], { ind: 3, nm: "Arm" }),
+  ]);
+  const ids = parse(css).rules.map((r) => [
+    r.selector.name,
+    r.children[0].selector.name,
+  ]);
+  expect(ids.map((i) => i[0])).toEqual(["Arm", "Dog", "Cat"]);
+  expect(ids[1][1]).toBe("Dog-Arm");
+  expect(ids[2][1]).toBe("Cat-Arm");
+});
+
+test("compact paths keep the extra decimals of scaled-up artwork", () => {
+  const { css } = pConvert([
+    pLayer(
+      [
+        {
+          ty: "sh",
+          ks: pst({
+            v: [
+              [0.12345, 0],
+              [50, 0],
+              [50, 0.45678],
+            ],
+            i: [
+              [0, 0],
+              [0, 0],
+              [0, 0],
+            ],
+            o: [
+              [0, 0],
+              [0, 0],
+              [0, 0],
+            ],
+            c: true,
+          }),
+        },
+        pFill,
+      ],
+      { ks: { s: pst([10000, 10000]) } },
+    ),
+  ]);
+  expect(absPaths(css)).toMatch(/M 0\.123 0 /);
+});
+
+test("an image used twice is stored once", () => {
+  const img = (ind: number) => ({
+    ty: 2,
+    ind,
+    nm: `I${ind}`,
+    refId: "i",
+    ip: 0,
+    op: 60,
+    st: 0,
+    ks: {},
+  });
+  const { css } = pConvert([img(1), img(2)], {
+    assets: [{ id: "i", w: 10, h: 10, u: "", p: "data:image/png;base64,AA==" }],
+  });
+  expect(css.match(/base64/g)).toHaveLength(1);
+  expect(css.match(/content: var\(--img-i\)/g)).toHaveLength(2);
+});
+
+/** Two instances of one precomp at different spots, its layers built by `layers`. */
+const reusedComp = (layers: object[], symbols = true) =>
+  new Converter().convert(
+    {
+      ...{ v: "5.7.0", fr: 30, ip: 0, op: 60, w: 100, h: 100 },
+      layers: [1, 2].map((ind) => ({
+        ty: 0,
+        ind,
+        nm: `Use${ind}`,
+        refId: "c",
+        w: 100,
+        h: 100,
+        ip: 0,
+        op: 60,
+        st: 0,
+        ks: { p: pst([ind * 10, 0]) },
+      })),
+      assets: [{ id: "c", layers }],
+    },
+    { symbols },
+  );
+const bulk = (x: object = {}) =>
+  pLayer(
+    Array.from({ length: 6 }, () => pgr(pRect, pFill)),
+    {
+      nm: "Bulk",
+      ...fadeKs([
+        { t: 0, s: [0], ...EASE },
+        { t: 60, s: [100] },
+      ]),
+      ...x,
+    },
+  );
+
+test("symbols: a reused precomp is written once and builds the same scene", () => {
+  const css = reusedComp([bulk({ ind: 1 })]);
+  const sheet = parse(css);
+  expect(validate(css)).toEqual([]);
+  expect(sheet.definitions).toHaveLength(1);
+  expect(css.match(/use: Use2;/g)).toHaveLength(2);
+  const shape = (src: string, t: number) => {
+    const walk = (n: SceneNode): unknown => [
+      n.type,
+      n.fill,
+      n.opacity,
+      n.transform,
+      n.shapeData,
+      n.children.map(walk),
+    ];
+    return walk(sceneAt(src, t));
+  };
+  const plain = reusedComp([bulk({ ind: 1 })], false);
+  expect(plain).not.toContain("@define");
+  for (const t of [0, 700, 1500])
+    expect(shape(css, t)).toEqual(shape(plain, t));
+});
+
+test("symbols: a part holding its own mask source stays written out", () => {
+  const css = reusedComp([
+    bulk({ ind: 1, nm: "Matte", td: 1 }),
+    pLayer([pRect, pFill], { ind: 2, nm: "Content", tt: 1 }),
+  ]);
+  expect(css).toContain("mask: #");
+  expect(validate(css)).toEqual([]);
+  expect(parse(css).definitions.every((d) => d.name !== "Use2")).toBe(true);
+});
+
+test("symbols: small repeats are left alone", () => {
+  expect(reusedComp([pLayer([pRect, pFill])])).not.toContain("@define");
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parse } from "@popkorn/parser";
+import { decodePath, parse } from "@popkorn/parser";
 import { buildSceneGraph } from "@popkorn/player";
 import {
   Converter,
@@ -8,6 +8,15 @@ import {
   prop,
   splitProp,
 } from "./lottie2popkorn.js";
+
+/** `css` with every path string spelled out as absolute, spaced commands. */
+const absPaths = (css: string): string =>
+  css.replace(/(['"])(m[^'"]*)\1/gi, (all, q, d) => {
+    const segs = decodePath(d);
+    return segs
+      ? q + segs.map((s) => [s.cmd, ...s.args].join(" ")).join(" ") + q
+      : all;
+  });
 
 // A closed triangle bezier shape (matching vertex/tangent counts guaranteed).
 const shape = (v: number[][]) => ({
@@ -237,7 +246,7 @@ test("converter: sibling contours sharing one fill merge into a nonzero compound
   const css = c.convert(holeDoc());
 
   // Both contours land in ONE path `d` (two `M` subpaths), not two solid fills.
-  const dMatch = css.match(/d: '([^']*)'/g) ?? [];
+  const dMatch = absPaths(css).match(/d: '([^']*)'/g) ?? [];
   expect(dMatch.length).toBe(1);
   expect((dMatch[0].match(/M /g) ?? []).length).toBe(2);
 
@@ -322,14 +331,14 @@ test("converter: precomp expands into a namespaced group with time scoping + cli
   expect(css).toContain("time-scale: 2");
 
   // Precomp clips to its comp box.
-  expect(css).toContain("clip-path: path('M0 0 H100 V100 H0 Z')");
+  expect(absPaths(css)).toContain("clip-path: path('M 0 0 H 100 V 100 H 0 Z')");
 
   // Instance transform from ks.p is on the group.
   expect(css).toContain("transform: translate(10px, 20px)");
 
   // The asset's layer is expanded as a nested child, id-namespaced by the
   // instance so multiple instances never collide.
-  expect(css).toMatch(/#Instance-Inner/);
+  expect(css).toMatch(/#Instance \{[\s\S]*> #Inner \{/);
 
   expect(() => buildSceneGraph(parse(css))).not.toThrow();
 });
@@ -676,7 +685,7 @@ test("merge: static rect+ellipse union into one path with two subpaths", () => {
   expect(css).not.toContain("type: rect");
   expect(css).not.toContain("type: ellipse");
   // Two subpaths concatenated in a single `d` (nonzero winding = visual union).
-  const ms = css.match(/M /g) || [];
+  const ms = absPaths(css).match(/M /g) || [];
   expect(ms.length).toBe(2);
   expect(css).toContain("fill-rule: nonzero");
   // The group fill still applies to the merged result.
@@ -708,7 +717,7 @@ test("merge: a star in a merge is baked from the player polystar math", () => {
   expect(css).toContain("type: path");
   expect(css).not.toContain("type: star");
   // First polystar vertex sits straight up (-90deg): (cx, cy - outerRadius).
-  expect(css).toContain("M 0 -50");
+  expect(absPaths(css)).toContain("M 0 -50");
 });
 
 test("merge: mode 3 (subtract) stays blocked", () => {
@@ -787,7 +796,7 @@ test("merge: animated geometry unions via a morphing d channel", () => {
   expect(css).toContain("type: path");
   expect(css).toContain("@keyframes");
   // The merged (static rect + animated triangle) still reads as two subpaths.
-  expect((css.match(/M /g) || []).length).toBeGreaterThanOrEqual(2);
+  expect((absPaths(css).match(/M /g) || []).length).toBeGreaterThanOrEqual(2);
   expect(buildSceneGraph(parse(css))).toBeTruthy();
 });
 
@@ -1089,7 +1098,9 @@ test("stroke: an outer-group stroke hoists to one stroke-only node behind the fi
   const strokeRule = css.match(/#[\w-]*stroke\b[^}]*\}/s)?.[0] ?? "";
   expect(strokeRule).toContain("fill: none");
   expect(strokeRule).toContain("stroke-width: 16px");
-  expect((strokeRule.match(/M /g) || []).length).toBeGreaterThanOrEqual(2);
+  expect(
+    (absPaths(strokeRule).match(/M /g) || []).length,
+  ).toBeGreaterThanOrEqual(2);
   // No segment fill leaks a stroke declaration.
   expect(css).not.toMatch(/fill: #ff0000;[^}]*stroke:/s);
   expect(buildSceneGraph(parse(css))).toBeTruthy();
@@ -1202,8 +1213,8 @@ test("converter: a trimmed el keeps Lottie's start point and direction as a path
   });
   const cw = new Converter().convert(doc(1));
   expect(cw).toContain("type: path");
-  expect(cw).toMatch(/d: 'M 0 -4 C 2\.\d+ -4 4 /);
-  expect(new Converter().convert(doc(3))).toMatch(
+  expect(absPaths(cw)).toMatch(/d: 'M 0 -4 C 2\.\d+ -4 4 /);
+  expect(absPaths(new Converter().convert(doc(3)))).toMatch(
     /d: 'M 0 -4 C -2\.\d+ -4 -4 /,
   );
 });

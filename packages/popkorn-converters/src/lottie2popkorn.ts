@@ -11,6 +11,7 @@
  * properties become one @keyframes per node on the union of keyframe times;
  * spatial position keyframes become a CSS motion path.
  */
+import { compactPath } from "@popkorn/parser";
 import {
   computePathLength,
   parsePath,
@@ -852,6 +853,11 @@ function resolveSlots(node: any, slots: Record<string, any>) {
   for (const key in node) if (key !== "slots") resolveSlots(node[key], slots);
 }
 
+export interface LottieOptions {
+  /** Write large repeated parts once, as `@define` symbols: smaller, but edits then reach every copy. */
+  symbols?: boolean;
+}
+
 export class Converter {
   warnings: string[] = [];
   blocked = new Set<string>();
@@ -904,7 +910,7 @@ export class Converter {
     return id;
   }
 
-  convert(lottie: any): string {
+  convert(lottie: any, { symbols = false }: LottieOptions = {}): string {
     normalizeDoc(lottie);
     this.fr = lottie.fr || 60;
     this.ip = lottie.ip || 0;
@@ -944,6 +950,8 @@ export class Converter {
     const layers: any[] = Array.isArray(lottie.layers) ? lottie.layers : [];
     const topRules = this.buildLayerList(layers, "", this.ip, op);
 
+    shortenIds(topRules);
+
     // Hoist any data URI used by more than one node into a shared :root var.
     const rootVars = this.dedupeImages();
 
@@ -952,23 +960,27 @@ export class Converter {
     // copies of a large token. Runs on the assembled text so static geometry and
     // keyframe morph targets dedupe together (same spirit as image dedup above).
     const keyframeBlocks: string[] = [];
-    // Ghost rules share their ancestor's AnimSpecs; emit each @keyframes once.
-    const seenAnims = new Set<AnimSpec>();
+    // Tracks with the same body share one @keyframes, named after the first.
+    const nameByBody = new Map<string, string>();
     const collectKf = (r: Rule) => {
-      if (r.anims)
-        for (const a of r.anims)
-          if (!seenAnims.has(a)) {
-            seenAnims.add(a);
-            keyframeBlocks.push(serializeKeyframes(a));
-          }
+      for (const a of r.anims ?? []) {
+        const body = keyframesBody(a);
+        const shared = nameByBody.get(body);
+        if (shared) a.name = shared;
+        else {
+          nameByBody.set(body, a.name);
+          keyframeBlocks.push(`@keyframes ${a.name} ${body}`);
+        }
+      }
       r.children.forEach(collectKf);
     };
     topRules.forEach(collectKf);
     const bodyParts: string[] = [];
     if (keyframeBlocks.length) bodyParts.push(keyframeBlocks.join("\n\n"));
+    if (symbols) bodyParts.push(...extractSymbols(topRules));
     for (const r of topRules) bodyParts.push(serializeRule(r, 0, true));
     const { body: pathBody, vars: pathVars } = dedupePaths(
-      bodyParts.join("\n\n"),
+      compactPathData(bodyParts.join("\n\n")),
     );
     // Then hoist repeated easings (runs after path dedup so the two passes
     // operate on disjoint tokens; a cubic-bezier never sits inside a path()).
@@ -1428,19 +1440,8 @@ export class Converter {
       // Precomp layer: a group carrying the layer transform, with the referenced
       // comp's layers expanded as nested children (mirrors symbol expansion).
       //
-      // NOTE: precomps are inline-expanded per use site — every reference
-      // re-runs buildLayerList over the asset, duplicating its whole subtree AND
-      // its @keyframes. Fine for the common case (few, shallow precomps), but a
-      // heavily-nested composition blows up (Free Interactive Fish Game: 55
-      // assets referenced 174×, 638 authored layers → 7,522 inlined ≈ 11.8×, a
-      // 680KB JSON → 6.7MB CSS). OPTIMIZATION OPPORTUNITY, deferred as an edge
-      // case: emit each multi-use refId ONCE as an `@define <asset>` symbol
-      // (parser/builder already support use:/@define + global-by-name keyframes)
-      // and make each use site a `use:` reference. The subtlety is the per-
-      // instance window clamp below (aip/aop): build the symbol in native,
-      // unclamped frame space and let the group's own visible-from/until gate it
-      // (the time-remap branch already does exactly this). Only dedupe refIds
-      // used ≥2× so single-use precomps stay byte-identical. ~10× smaller.
+      // NOTE: a reused precomp is expanded at every use, so a nested composition can grow ~10x;
+      // extractSymbols folds the identical copies back, a build-once symbol would fold clamped ones too.
       const asset = this.assets.get(l.refId);
       if (!asset || !Array.isArray(asset.layers)) {
         this.blocked.add("precomp layer missing asset");
@@ -3629,12 +3630,13 @@ export class Converter {
         delaySec = ms(delaySec);
         durationSec = endSec - delaySec;
       }
+      const kept = dropHeldStops(blocks);
       anims.push({
         name: this.uniqueId(rule.id + "-k"),
-        blocks,
+        blocks: kept,
         durationSec,
         delaySec,
-        defaultEasing: modalEasing(blocks),
+        defaultEasing: modalEasing(kept),
       });
     }
 
@@ -3657,7 +3659,9 @@ export class Converter {
     if ([ox, oy, ix, iy].some((v) => v === undefined || isNaN(v))) return null;
     if (Array.isArray(kf.o.x) && kf.o.x.some((v: number) => v !== kf.o.x[0]))
       this.warnOnce("per-axis easing differs between axes; using first axis");
-    return `cubic-bezier(${num(ox, 3)}, ${num(oy, 3)}, ${num(ix, 3)}, ${num(iy, 3)})`;
+    const [x1, y1, x2, y2] = [ox, oy, ix, iy].map((v) => num(v, 3));
+    if (x1 === y1 && x2 === y2) return "linear";
+    return `cubic-bezier(${x1}, ${y1}, ${x2}, ${y2})`;
   }
 }
 
@@ -4336,6 +4340,7 @@ function assetSrc(asset: any): string {
 function modalEasing(blocks: AnimSpec["blocks"]): string {
   const votes = new Map<string, number>();
   for (let i = 0; i < blocks.length - 1; i++) {
+    if (sameDecls(blocks[i], blocks[i + 1])) continue;
     const e = blocks[i].easing ?? "linear";
     votes.set(e, (votes.get(e) || 0) + 1);
   }
@@ -4349,15 +4354,167 @@ function modalEasing(blocks: AnimSpec["blocks"]): string {
   return modal;
 }
 
-function serializeKeyframes(anim: AnimSpec): string {
-  const lines: string[] = [`@keyframes ${anim.name} {`];
+const sameDecls = (
+  a: AnimSpec["blocks"][number],
+  b: AnimSpec["blocks"][number],
+): boolean => a.decls.join(";") === b.decls.join(";");
+
+/** Without the stops inside a hold: both neighbours already have their value. */
+function dropHeldStops(blocks: AnimSpec["blocks"]): AnimSpec["blocks"] {
+  return blocks.filter(
+    (b, i) =>
+      i === 0 ||
+      i === blocks.length - 1 ||
+      !sameDecls(blocks[i - 1], b) ||
+      !sameDecls(b, blocks[i + 1]),
+  );
+}
+
+/** Cut the parent's name off each nested id, qualifying it again only where two would collide. */
+function shortenIds(top: Rule[]): void {
+  const taken = new Set<string>();
+  const renamed = new Map<string, string>();
+  const unique = (...names: string[]): string => {
+    const base = names[names.length - 1];
+    let name = names.find((x) => !taken.has(x));
+    for (let n = 2; !name; n++)
+      if (!taken.has(`${base}-${n}`)) name = `${base}-${n}`;
+    taken.add(name);
+    return name;
+  };
+  const visit = (r: Rule, parentOld: string, parentNew: string): void => {
+    const old = r.id;
+    const local = old.startsWith(`${parentOld}-`)
+      ? old.slice(parentOld.length + 1)
+      : old;
+    r.id =
+      local !== old && /^[a-zA-Z_]/.test(local)
+        ? unique(local, `${parentNew}-${local}`)
+        : unique(old);
+    renamed.set(old, r.id);
+    for (const c of r.children) visit(c, old, r.id);
+  };
+  // Layer names are claimed first, so a nested shape never takes one.
+  for (const r of top) taken.add(r.id);
+  for (const r of top) for (const c of r.children) visit(c, r.id, r.id);
+
+  // Ghost rules share their ancestor's AnimSpecs, so name each spec once.
+  const named = new Set<AnimSpec>();
+  const refs = (r: Rule): void => {
+    // In place: dedupeImages holds on to these arrays.
+    r.decls.forEach((d, i) => {
+      if (d.startsWith("mask:"))
+        r.decls[i] = d.replace(
+          /#([\w-]+)/g,
+          (m, id) => `#${renamed.get(id) ?? m.slice(1)}`,
+        );
+    });
+    for (const a of r.anims ?? [])
+      if (!named.has(a)) {
+        named.add(a);
+        const owner = a.name.replace(/-k(-\d+)?$/, "");
+        a.name = unique(`${renamed.get(owner) ?? owner}-k`);
+      }
+    r.children.forEach(refs);
+  };
+  top.forEach(refs);
+}
+
+// Source characters a symbol must save to be worth the indirection.
+const SYMBOL_MIN_SAVING = 500;
+
+/** Move groups with identical children into `@define` blocks, largest first, leaving `use:` behind. */
+function extractSymbols(top: Rule[]): string[] {
+  const masked = new Set<string>();
+  const ownText = (r: Rule): string =>
+    serializeRule({ ...r, id: "", children: [] }, 0, true);
+  // Equal numbers mean equal subtrees, ids aside.
+  const numbers = new Map<string, number>();
+  const keyOf = (text: string): number => {
+    const known = numbers.get(text);
+    if (known !== undefined) return known;
+    numbers.set(text, numbers.size);
+    return numbers.size - 1;
+  };
+  interface Group {
+    size: number;
+    rules: Rule[];
+  }
+  const groups = new Map<string, Group>();
+  const scan = (r: Rule): { key: number; size: number } => {
+    for (const d of r.decls)
+      if (d.startsWith("mask:"))
+        for (const m of d.matchAll(/#([\w-]+)/g)) masked.add(m[1]);
+    const kids = r.children.map(scan);
+    const size = kids.reduce((n, k) => n + k.size, 0);
+    const inner = kids.map((k) => k.key).join();
+    if (kids.length) {
+      const g = groups.get(`${r.type}:${inner}`);
+      if (g) g.rules.push(r);
+      else groups.set(`${r.type}:${inner}`, { size, rules: [r] });
+    }
+    const own = ownText(r);
+    return { key: keyOf(`${own}[${inner}]`), size: size + own.length };
+  };
+  top.forEach(scan);
+
+  const dropped = new Set<Rule>();
+  const drop = (r: Rule): void => {
+    for (const c of r.children) {
+      dropped.add(c);
+      drop(c);
+    }
+  };
+  // NOTE: mask refs aren't namespaced per instance, so a part holding its own mask source stays written out.
+  const holdsMaskSource = (r: Rule): boolean =>
+    r.children.some((c) => masked.has(c.id) || holdsMaskSource(c));
+
+  const defs: Rule[] = [];
+  for (const g of [...groups.values()].sort((a, b) => b.size - a.size)) {
+    const rules = g.rules.filter((r) => !dropped.has(r));
+    if ((rules.length - 1) * g.size < SYMBOL_MIN_SAVING) continue;
+    if (rules.some(holdsMaskSource)) continue;
+    const { id, type, children } = rules[0];
+    defs.push({ id, type, children, decls: [], channels: [] });
+    rules.slice(1).forEach(drop);
+    for (const r of rules) {
+      r.use = id;
+      r.children = [];
+    }
+  }
+  // Written last, so a symbol holding another one shows its `use:`.
+  return defs.map((d) => `@define ${serializeRule(d, 0, true).slice(1)}`);
+}
+
+/** Re-encode every path string compactly, at the precision it was written with. */
+function compactPathData(body: string): string {
+  return body.replace(
+    /(path\(|\bd:\s*)(["'])((?:(?!\2).)*)\2/g,
+    (_, head, quote, d) => {
+      const decimals = Math.max(
+        0,
+        ...(d.match(/\.\d+/g) ?? []).map((f: string) => f.length - 1),
+      );
+      return head + quote + compactPath(d, decimals) + quote;
+    },
+  );
+}
+
+/** The `{ … }` of an anim's @keyframes. */
+function keyframesBody(anim: AnimSpec): string {
+  const lines: string[] = ["{"];
   const last = anim.blocks.length - 1;
   for (let i = 0; i < anim.blocks.length; i++) {
     const b = anim.blocks[i];
     const inner = b.decls.map((d) => `${d};`);
     // Emit easing only when it differs from the shorthand default. The last
-    // keyframe has no outgoing segment, so its easing never renders — drop it.
-    if (i < last && (b.easing ?? "linear") !== anim.defaultEasing) {
+    // keyframe has no outgoing segment, so its easing never renders — drop it,
+    // like the easing of a hold.
+    if (
+      i < last &&
+      !sameDecls(b, anim.blocks[i + 1]) &&
+      (b.easing ?? "linear") !== anim.defaultEasing
+    ) {
       inner.push(`animation-timing-function: ${b.easing ?? "linear"};`);
     }
     lines.push(`  ${num(b.offset)}% { ${inner.join(" ")} }`);
@@ -4494,12 +4651,15 @@ function dedupeEasings(body: string): { body: string; vars: string[] } {
 }
 
 /** Convert an already-parsed Lottie JSON object to Popkorn CSS. No file I/O — safe for browser use. */
-export function convertLottie(lottie: any): {
+export function convertLottie(
+  lottie: any,
+  options?: LottieOptions,
+): {
   css: string;
   warnings: string[];
   blocked: string[];
 } {
   const c = new Converter();
-  const css = c.convert(lottie);
+  const css = c.convert(lottie, options);
   return { css, warnings: c.warnings, blocked: [...c.blocked] };
 }

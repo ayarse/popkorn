@@ -16,6 +16,7 @@ export {
 export {
   Converter as LottieConverter,
   convertLottie,
+  type LottieOptions,
   validate,
 } from "./lottie2popkorn.js";
 export {
