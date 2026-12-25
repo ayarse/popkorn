@@ -4084,3 +4084,31 @@ test("JSON without a layers list is refused", () => {
   for (const doc of [{}, null, [], { layers: {} }])
     expect(() => convertLottie(doc)).toThrow("not a Lottie animation");
 });
+
+test("an image name with a quote or backslash still gives a playable scene", () => {
+  const image = (ind: number, refId: string) => ({
+    ty: 2,
+    ind,
+    refId,
+    ip: 0,
+    op: 30,
+    st: 0,
+    ks: {},
+  });
+  const { css } = convertLottie({
+    v: "5.5",
+    fr: 30,
+    ip: 0,
+    op: 30,
+    w: 100,
+    h: 100,
+    assets: [
+      { id: "once", w: 10, h: 10, u: "", p: "it's.png" },
+      { id: "twice", w: 10, h: 10, u: "", p: "end\\" },
+    ],
+    layers: [image(1, "once"), image(2, "twice"), image(3, "twice")],
+  });
+  expect(validate(css)).toEqual([]);
+  expect(css).toContain("content: url('it%27s.png')");
+  expect(css).toContain(": url('end%5C');");
+});

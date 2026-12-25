@@ -21,6 +21,7 @@ import {
   type Rule as BaseRule,
   emitColor,
   num as fixed,
+  imageUrl,
   sanitizeIdent,
   serializeRule,
   warnOnce,
@@ -1043,7 +1044,7 @@ export class Converter {
       if (i >= 0) u.decls[i] = `content: var(${varName})`;
       if (!seen.has(u.assetId)) {
         seen.add(u.assetId);
-        vars.push(`  ${varName}: url('${u.uri}');`);
+        vars.push(`  ${varName}: ${imageUrl(u.uri)};`);
       }
     }
     return vars;
@@ -1585,7 +1586,7 @@ export class Converter {
         children: [],
       };
       const uri = assetSrc(asset);
-      img.decls.push(`content: url('${uri}')`, `x: 0`, `y: 0`);
+      img.decls.push(`content: ${imageUrl(uri)}`, `x: 0`, `y: 0`);
       this.imageUses.push({ decls: img.decls, assetId: l.refId, uri });
       if (asset.w) img.decls.push(`width: ${num(asset.w)}px`);
       if (asset.h) img.decls.push(`height: ${num(asset.h)}px`);

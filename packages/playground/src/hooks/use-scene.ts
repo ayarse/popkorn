@@ -410,8 +410,12 @@ export function useScene() {
     label: string,
     text: string,
     converted: { css: string; warnings: string[]; blocked: string[] },
+    validate: (css: string) => string[],
   ) {
     const { css, warnings, blocked } = converted;
+    // Checked first: a bad result must not replace the open scene and its undo history.
+    const [problem] = validate(css);
+    if (problem) throw new Error(problem);
     loadScene(css, null);
     resetHistory(css);
     track("import", {
@@ -444,8 +448,10 @@ export function useScene() {
       return false;
     }
     try {
-      const { convertLottie } = await loadChunk(import("@popkorn/converters"));
-      applyImport("Lottie", label, text, convertLottie(lottie));
+      const { convertLottie, validate } = await loadChunk(
+        import("@popkorn/converters"),
+      );
+      applyImport("Lottie", label, text, convertLottie(lottie), validate);
       setExportTargetState("lottie");
       writeExportTarget("scratch", "lottie");
       return true;
@@ -458,8 +464,10 @@ export function useScene() {
   async function importSvg(text: string, label: string): Promise<boolean> {
     setError(null);
     try {
-      const { convertSvg } = await loadChunk(import("@popkorn/converters"));
-      applyImport("SVG", label, text, convertSvg(text));
+      const { convertSvg, validate } = await loadChunk(
+        import("@popkorn/converters"),
+      );
+      applyImport("SVG", label, text, convertSvg(text), validate);
       return true;
     } catch (e: any) {
       setError(`SVG conversion failed: ${e.message}`);

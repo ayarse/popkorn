@@ -113,6 +113,14 @@ export function serializeRule(rule: Rule, depth: number, top: boolean): string {
 // Validation
 // ---------------------------------------------------------------------------
 
+/** `url('…')` for an image reference; base64 is often line-wrapped, and a quote or backslash would break the string. */
+export function imageUrl(href: string): string {
+  const one = href.includes(";base64,")
+    ? href.replace(/\s+/g, "")
+    : href.replace(/[\r\n]+/g, " ");
+  return `url('${one.replace(/'/g, "%27").replace(/\\/g, "%5C")}')`;
+}
+
 /** Validate emitted CSS by running it through the real parser + scene builder. */
 export function validate(css: string): string[] {
   const errors: string[] = [];

@@ -25,6 +25,7 @@
  */
 import {
   emitColor,
+  imageUrl,
   type Rule,
   sanitizeIdent,
   serializeRule,
@@ -744,7 +745,7 @@ export class Converter {
         `node '${node.name}': image scaleMode ${paint.scaleMode} unsupported — stretched to the box`,
       );
     decls.push(
-      `content: url('${paint.dataUri}')`,
+      `content: ${imageUrl(paint.dataUri!)}`,
       `x: 0px`,
       `y: 0px`,
       `width: ${num(node.width ?? 0)}px`,
@@ -776,7 +777,7 @@ export class Converter {
       if (!name) {
         name = `--img-${++n}`;
         varFor.set(u.hash, name);
-        vars.push(`  ${name}: url('${u.uri}');`);
+        vars.push(`  ${name}: ${imageUrl(u.uri)};`);
       }
       const i = u.decls.findIndex((d) => d.startsWith("content:"));
       if (i >= 0) u.decls[i] = `content: var(${name})`;

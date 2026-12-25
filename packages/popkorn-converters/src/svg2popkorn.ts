@@ -33,6 +33,7 @@
 import { parsePath, tryParseColor } from "@popkorn/player";
 import {
   emitColor,
+  imageUrl,
   type Rule,
   sanitizeIdent,
   serializeRule,
@@ -2247,14 +2248,6 @@ function flattenText(el: SvgNode, onTspan: () => void): string {
     }
   }
   return out.replace(/\s+/g, " ").trim();
-}
-
-/** `url('…')` for an image reference; base64 is often line-wrapped, and a quote would end the string. */
-function imageUrl(href: string): string {
-  const one = href.includes(";base64,")
-    ? href.replace(/\s+/g, "")
-    : href.replace(/[\r\n]+/g, " ");
-  return `url('${one.replace(/'/g, "%27")}')`;
 }
 
 function fontFamily(v: string): string {
