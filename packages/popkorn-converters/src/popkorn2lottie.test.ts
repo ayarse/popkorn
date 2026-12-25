@@ -832,7 +832,7 @@ describe("popkorn2lottie input(time) with an export length", () => {
     );
   };
   const field = readFileSync(
-    join(GALLERY, "17-procedural--particle-field.css"),
+    join(import.meta.dir, "../../popkorn-player/test/repeat-field.css"),
     "utf8",
   );
 

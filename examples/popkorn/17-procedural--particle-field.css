@@ -1,6 +1,7 @@
 /* Author: AI Generated, after @yuruyurau
    Author URL: https://x.com/yuruyurau */
-/* 10000 `repeat:` dots placed by one calc() of sibling-index() and input(time), no @keyframes.
+/* 10000 grains of one `type: particles` node, placed by formulas of sibling-index() and input(time), no @keyframes.
+   A Lottie export keeps only 1000 of them; MP4 and GIF keep all.
    Port of this p5.js one-liner, with x = sibling-index(), y = x/235, t = PI/4 rad/s: */
 /* a=(x,y,d=mag(k=4*cos(x/21),e=y/8-20))=>circle(
      (q=3*sin(k*2)+.3/k+sin(y/19)*k*(9+2*sin(e*14-d*3+t*2)))+50*cos(c=d-t)+200,
@@ -10,15 +11,24 @@
   width: 400px;
   height: 400px;
   background: #090909;
-  --t: calc(input(time) * 0.000785398);
 }
 
 #field {
-  type: circle;
-  repeat: 10000;
+  type: particles;
+  count: 10000;
   fill: #ffffff;
-  opacity: 0.455;
-  cx: calc(((3 * sin((4 * cos(sibling-index() / 21)) * 2) + 0.3 / (4 * cos(sibling-index() / 21)) + sin(sibling-index() / 4465) * (4 * cos(sibling-index() / 21)) * (9 + 2 * sin((sibling-index() / 1880 - 20) * 14 - hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) * 3 + var(--t) * 2))) + 50 * cos((hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) - var(--t))) + 200) * 1px);
-  cy: calc(((3 * sin((4 * cos(sibling-index() / 21)) * 2) + 0.3 / (4 * cos(sibling-index() / 21)) + sin(sibling-index() / 4465) * (4 * cos(sibling-index() / 21)) * (9 + 2 * sin((sibling-index() / 1880 - 20) * 14 - hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) * 3 + var(--t) * 2))) * sin((hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) - var(--t))) + hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) * 39 - 475) * 1px);
-  r: calc((1 + max(0, sign(pow((4 * cos(sibling-index() / 21)), 2) - 15))) * 0.5px); /* p5 circle() takes a diameter */
+  grain-opacity: 0.455;
+
+  /* The one-liner's own variables, worked out for each grain */
+  --t: calc(input(time) * 0.000785398);
+  --k: calc(4 * cos(sibling-index() / 21));
+  --e: calc(sibling-index() / 1880 - 20);
+  --d: hypot(var(--k), var(--e));
+  --c: calc(var(--d) - var(--t));
+  --q: calc(3 * sin(var(--k) * 2) + 0.3 / var(--k)
+    + sin(sibling-index() / 4465) * var(--k) * (9 + 2 * sin(var(--e) * 14 - var(--d) * 3 + var(--t) * 2)));
+
+  x: calc((var(--q) + 50 * cos(var(--c)) + 200) * 1px);
+  y: calc((var(--q) * sin(var(--c)) + var(--d) * 39 - 475) * 1px);
+  size: calc((1 + max(0, sign(var(--k) * var(--k) - 15))) * 1px);
 }

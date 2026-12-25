@@ -1,6 +1,6 @@
 import { parse, registerPopkornPlayer, RenderLoop } from "../../packages/popkorn-player/src/index.ts";
 import { GrainGpu } from "../../packages/popkorn-player/src/renderer/grain-gpu.ts";
-import dissolve from "./dissolve.css" with { type: "text" };
+import dissolve from "../popkorn/18-particles--dissolve.css" with { type: "text" };
 import embers from "./embers.css" with { type: "text" };
 import fireworks from "./fireworks.css" with { type: "text" };
 import sand from "./sand.css" with { type: "text" };

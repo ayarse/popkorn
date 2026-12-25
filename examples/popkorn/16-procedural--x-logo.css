@@ -8,31 +8,21 @@
   duration: 8s;
 }
 
-/* Every dot has two addresses:
+/* Every dot has two addresses, from the variables on #dot:
    spiral  angle = index * 137.5deg, radius = sqrt(index)
-   logo    column = mod(index, 16), row = index / 16; columns 0-10 are the wide stroke, 11-15 the thin one */
+   logo    --col (0-15) and --row; columns 0-10 are the wide stroke, 11-15 the thin one */
 @keyframes arrange {
   0% {
-    cx: calc(400px + cos(sibling-index() * 2.39996) * sqrt(sibling-index()) * 10px);
-    cy: calc(300px + sin(sibling-index() * 2.39996) * sqrt(sibling-index()) * 10px);
-    r: calc(1.2px + sqrt(sibling-index()) * 0.11px);
+    cx: calc(400px + cos(var(--angle)) * var(--reach) * 10px);
+    cy: calc(300px + sin(var(--angle)) * var(--reach) * 10px);
+    r: calc(1.2px + var(--reach) * 0.11px);
   }
   /* The wide stroke leans right by 6.28px a row, the thin one left by 6.96px.
      r drops to 0 inside the wide stroke's slot, and where the thin stroke passes behind it */
   100% {
-    cx: calc(
-      245px + mod(sibling-index() - 1, 16) * 9.2px + round(down, (sibling-index() - 1) / 16) * 6.28px
-      + round(down, mod(sibling-index() - 1, 16) / 11) * (149.8px - round(down, (sibling-index() - 1) / 16) * 13.24px)
-    );
-    cy: calc(156.5px + round(down, (sibling-index() - 1) / 16) * 8.2px);
-    r: calc(4.1px * clamp(0,
-      (1 - round(down, mod(sibling-index() - 1, 16) / 11)) * 20 * max(
-        abs(mod(sibling-index() - 1, 16) - 5) - 1.5,
-        abs(round(down, (sibling-index() - 1) / 16) - 17.5) - 14.9
-      )
-      + round(down, mod(sibling-index() - 1, 16) / 11) * (
-        abs(mod(sibling-index() - 1, 16) * 9.2 + 103.8 - round(down, (sibling-index() - 1) / 16) * 13.24) - 54
-      ), 1));
+    cx: calc(245px + var(--col) * 9.2px + var(--row) * 6.28px + var(--thin) * (149.8px - var(--row) * 13.24px));
+    cy: calc(156.5px + var(--row) * 8.2px);
+    r: calc(4.1px * clamp(0, (1 - var(--thin)) * var(--outside-slot) + var(--thin) * var(--clear-of-wide), 1));
   }
 }
 
@@ -60,6 +50,15 @@
     repeat: 576;
     type: circle;
     fill: #ffffff;
+
+    --angle: calc(sibling-index() * 2.39996);
+    --reach: sqrt(sibling-index());
+    --col: mod(sibling-index() - 1, 16);
+    --row: round(down, (sibling-index() - 1) / 16);
+    --thin: round(down, var(--col) / 11);          /* 1 on the thin stroke, else 0 */
+    --outside-slot: calc(20 * max(abs(var(--col) - 5) - 1.5, abs(var(--row) - 17.5) - 14.9));
+    --clear-of-wide: calc(abs(var(--col) * 9.2 + 103.8 - var(--row) * 13.24) - 54);
+
     animation:
       arrange 4s cubic-bezier(0.85, 0, 0.15, 1) infinite alternate,
       glint 8s infinite;
