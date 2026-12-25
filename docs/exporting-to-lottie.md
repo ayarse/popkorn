@@ -48,6 +48,10 @@ Measured parity in `tools/harness/`:
   `circle`, `ellipse`, `polygon`, `star`, and full SVG `path` (including path
   `d` morphs). In a stroked morph, a subpath that grows from nothing can show as
   a dot in Lottie until it has some size.
+- **Text:** drawn as shapes, one group per line, so it looks the same without the
+  font installed. Outlines are traced from the browser's own canvas, so fonts,
+  kerning, right-to-left scripts, `letter-spacing`, gradients and strokes all
+  carry over. Expect roughly 1 KB of JSON per letter before compression.
 - **Paint:** solid `fill` and `stroke`, `linear-gradient()` and
   `radial-gradient()` (with alpha stops and animated stops), `stroke-width`,
   caps, joins, miter limit, dashes, `fill-rule`, `paint-order`, and `opacity`.
@@ -80,7 +84,9 @@ node id(s) under **Details**:
 | `interactive states not exported` | Lottie has no `:hover`, `:active`, `:state()`, or `@machine` runtime. | Yes, as-is |
 | `transitions not exported` | `transition:` tweens state flips at runtime; Lottie is timeline-only. | Yes, as-is |
 | `input() bindings frozen at their initial value` | Cursor/scroll `input()` bindings (or `input(time)` without a chosen export length) cannot react in Lottie. | Yes, as-is |
-| `text not exported` / `image not exported` | Text and raster image nodes are not emitted by the Lottie exporter today. | Yes, as-is |
+| `image not exported` | Raster image nodes are not emitted by the Lottie exporter today. | Yes, as-is |
+| `text not exported` | Outlining text needs a browser canvas, so the exporter drops it when run in Node or Bun. | Yes, as-is |
+| `emoji exported as one-color shapes` | An outline has no colors of its own. | Yes, as-is |
 | `filter/box-shadow not exported` | Lottie carries `blur()` then one `drop-shadow()` (a plain `box-shadow` counts as one), not `inset` or spread shadows, several shadows, or other CSS filters. | Yes, as-is |
 | `text or image used as a mask not exported` | The mask would be empty, so the element exports unmasked. | Yes, as-is |
 | `conic gradient not exported` | Lottie only defines linear and radial gradients. | Yes, as-is |
@@ -99,7 +105,7 @@ Consider embedding **`@popkorn/player`** (via **Export -> Popkorn player
 
 - **You need interactivity:** hover highlights, press states, cursor-following
   motion, scroll scrubbing, or `@machine` state machines.
-- **You use text, images, `box-shadow`, or conic gradients** that Lottie export
+- **You use images, `box-shadow`, or conic gradients** that Lottie export
   drops or warns on.
 - **You want smaller raw assets or live variable control:** converted scenes on
   the LottieFiles corpus are **56.2% smaller raw / 37.7% smaller gzipped** at

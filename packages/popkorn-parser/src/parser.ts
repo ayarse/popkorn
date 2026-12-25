@@ -8,6 +8,7 @@ import type {
   CanvasConfig,
   Declaration,
   DefinitionRule,
+  FunctionValue,
   KeyframeBlock,
   KeyframeRule,
   KeywordValue,
@@ -31,6 +32,7 @@ import {
   decl,
   getNumericValue,
   isColorValue,
+  isFunctionCall,
   isFunctionValue,
   isKeywordValue,
   isLengthValue,
@@ -39,6 +41,7 @@ import {
   isVariableRefValue,
   mapValue,
   someValue,
+  substituteValue,
 } from "./ast.js";
 import type { Diagnostic, Severity } from "./diagnostics.js";
 import {
@@ -59,6 +62,8 @@ interface Ref {
 
 const IDENT = /[a-zA-Z_][a-zA-Z0-9_-]*/y;
 const CUSTOM = /--[a-zA-Z_][a-zA-Z0-9_-]*/y;
+const FUNCTION_CALL = /--[a-zA-Z_][a-zA-Z0-9_-]*(?=\()/y;
+const RANDOM_IDENT = /--[a-zA-Z_][a-zA-Z0-9_-]*(?![\w(-])/y;
 // Leading-dot fractions (`.5`) are valid CSS and minifiers emit them.
 const NUMBER = /-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)/y;
 // Trailing boundary stops `#Background` (an id ref) lexing as the color `#Bac`.
@@ -88,6 +93,10 @@ class Cursor {
   defineRefs: Ref[] = [];
   idRefs: Ref[] = [];
   varRefs: Ref[] = [];
+  functions = new Map<string, FunctionRule>();
+  // `@function` expansion: calls being resolved, and the values produced so far.
+  openCalls = new Set<string>();
+  expanded = 0;
   private hintsLeft = 50;
   constructor(readonly src: string) {}
 
@@ -187,6 +196,7 @@ class Cursor {
 /** Parse Popkorn DSL source into a {@link StyleSheet} AST. */
 export function parse(source: string): StyleSheet {
   const c = new Cursor(source);
+  c.functions = collectFunctions(source);
   const sheet: StyleSheet = {
     type: "stylesheet",
     rules: [],
@@ -211,6 +221,10 @@ export function parse(source: string): StyleSheet {
       const def = parseDefine(c);
       c.declaredDefines.add(def.name);
       sheet.definitions.push(def);
+      continue;
+    }
+    if (c.eat("@function")) {
+      parseFunction(c); // collected up front; parsed again here for its diagnostics
       continue;
     }
     if (c.eat("@machine")) {
@@ -325,6 +339,195 @@ function parseRule(c: Cursor): Rule {
 function parseDefine(c: Cursor): DefinitionRule {
   const name = c.ident();
   return { type: "definition", name, ...parseRuleBody(c) };
+}
+
+// --- @function: calls expand while parsing, so nothing downstream sees them ---
+
+interface FunctionRule {
+  name: string;
+  params: Map<string, Value | undefined>; // name → default
+  locals: Map<string, Value>;
+  result?: Value;
+}
+
+// Values one sheet's calls may expand to; nested calls multiply.
+const FUNCTION_VALUE_CAP = 1_000_000;
+
+/** Every top-level `@function`, read ahead of the main pass so calls may come before it. */
+function collectFunctions(source: string): Map<string, FunctionRule> {
+  const found = new Map<string, FunctionRule>();
+  if (!source.includes("@function")) return found;
+  const c = new Cursor(source);
+  let depth = 0;
+  while (!c.eof()) {
+    const ch = c.src[c.pos];
+    if (depth === 0 && c.eat("@function")) {
+      const fn = parseFunction(c);
+      found.set(fn.name, fn);
+    } else if (ch === '"' || ch === "'") readString(c, ch);
+    else {
+      if (ch === "{") depth++;
+      else if (ch === "}") depth--;
+      c.pos++;
+    }
+  }
+  return found;
+}
+
+// `@function --name(--a <type>: <default>, …) returns <type> { --local: …; result: …; }`.
+// NOTE: types are read and ignored; a wrong one shows up where the result is used.
+function parseFunction(c: Cursor): FunctionRule {
+  c.ws();
+  const start = c.pos;
+  const custom = (what: string): string => {
+    const name = c.match(CUSTOM);
+    if (name === null) throw new Error(c.errorAt(`expected ${what}`));
+    return name;
+  };
+  const fn: FunctionRule = {
+    name: custom("a --function-name"),
+    params: new Map(),
+    locals: new Map(),
+  };
+  const end = c.pos;
+  const refsBefore = c.varRefs.length;
+  c.expect("(");
+  while (!c.eat(")")) {
+    const param = custom("a --parameter");
+    c.match(/type\([^)]*\)|[^,:(){}]+/y);
+    fn.params.set(param, c.eat(":") ? parseSpaceValue(c) : undefined);
+    if (!c.eat(",")) {
+      c.expect(")");
+      break;
+    }
+  }
+  if (c.eat("returns")) c.match(/[^{]+/y);
+  c.expect("{");
+  while (!c.eat("}")) {
+    if (c.peek() === "@" || c.peek() === "&" || c.peek() === ">")
+      throw new Error(
+        c.errorAt("@function bodies hold only --locals and result:"),
+      );
+    c.ws();
+    const at = c.pos;
+    const property = c.match(CUSTOM) ?? c.ident();
+    const propEnd = c.pos;
+    c.expect(":");
+    const value = parseCommaValue(c);
+    c.eat(";");
+    if (property.startsWith("--")) fn.locals.set(property, value);
+    else if (property === "result") fn.result = value;
+    else
+      c.report(
+        "unknown-property",
+        "warning",
+        `'${property}' does nothing in @function; it takes --locals and result:.`,
+        at,
+        propEnd,
+      );
+  }
+  if (!fn.result)
+    c.report(
+      "invalid-function",
+      "warning",
+      `@function ${fn.name}() has no result:, so calls to it have no value.`,
+      start,
+      end,
+    );
+  // Its own names aren't sheet variables.
+  c.varRefs = c.varRefs.filter(
+    (r, i) =>
+      i < refsBefore || !(fn.params.has(r.name) || fn.locals.has(r.name)),
+  );
+  return fn;
+}
+
+// `(a, b c, …)` of a `--name()` call; a space list is one argument.
+function callArgs(c: Cursor): Value[] {
+  const args: Value[] = [];
+  c.expect("(");
+  if (c.eat(")")) return args;
+  do {
+    if (c.peek() === "," || c.peek() === ")")
+      throw new Error(c.errorAt("expected an argument"));
+    args.push(parseSpaceValue(c));
+  } while (c.eat(","));
+  c.expect(")");
+  return args;
+}
+
+/** `value` with every `--name()` call replaced by its result; an invalid call stays and is reported. */
+function expandCalls(c: Cursor, value: Value, span: Span): Value {
+  if (!someValue(value, isFunctionCall)) return value;
+  return substituteValue(value, (v) =>
+    isFunctionCall(v) ? callFunction(c, v, span) : undefined,
+  );
+}
+
+function callFunction(c: Cursor, call: FunctionValue, span: Span): Value {
+  const { name } = call;
+  const fn = c.functions.get(name);
+  const invalid = (code: string, message: string, hint?: string): Value => {
+    c.report(code, "warning", message, span.start, span.end, hint);
+    return call;
+  };
+  if (!fn) {
+    const near = c.suggest(name, c.functions.keys());
+    return invalid(
+      "unknown-function",
+      `call to undefined @function '${name}()'.`,
+      near && `Did you mean '${near}()'?`,
+    );
+  }
+  if (!fn.result) return call; // reported at the definition
+  if (c.openCalls.has(name))
+    return invalid("invalid-call", `@function ${name}() calls itself.`);
+  const params = [...fn.params.keys()];
+  if (call.args.length > params.length)
+    return invalid(
+      "invalid-call",
+      `${name}() takes ${params.length} argument(s), got ${call.args.length}.`,
+    );
+  const missing = params.find(
+    (p, i) => i >= call.args.length && !fn.params.get(p),
+  );
+  if (missing)
+    return invalid("invalid-call", `${name}() is missing its ${missing}.`);
+
+  const values = new Map(
+    call.args.map((a, i) => [params[i], expandCalls(c, a, span)]),
+  );
+  c.openCalls.add(name);
+  const open = new Set<string>();
+  // Locals shadow parameters; any other var() is left for the element that made the call.
+  for (const local of fn.locals.keys()) values.delete(local);
+  const resolve = (v: Value): Value =>
+    substituteValue(expandCalls(c, v, span), (x) => {
+      if (x.type !== "variable") return undefined;
+      const known = values.get(x.name);
+      if (known) return known;
+      const source = fn.locals.get(x.name) ?? fn.params.get(x.name);
+      if (!source) return undefined;
+      if (open.has(x.name)) {
+        invalid("invalid-call", `${x.name} in ${name}() refers to itself.`);
+        return x;
+      }
+      open.add(x.name);
+      const value = resolve(source);
+      open.delete(x.name);
+      values.set(x.name, value);
+      return value;
+    });
+  const result = resolve(fn.result);
+  c.openCalls.delete(name);
+  someValue(result, () => {
+    if (++c.expanded > FUNCTION_VALUE_CAP)
+      throw new Error(
+        `@function calls expand to more than ${FUNCTION_VALUE_CAP} values at '${name}()'`,
+      );
+    return false;
+  });
+  return result;
 }
 
 // `@machine <name> { initial: <s>; state <s> { to: ...; emit: ...; } }`.
@@ -563,25 +766,16 @@ function parseDeclaration(c: Cursor): Declaration[] {
   const property = c.match(CUSTOM) ?? c.ident();
   const propEnd = c.pos;
   c.expect(":");
-  // Comma groups of space lists (`animation: a 1s, b 2s`); comma-free values stay a lone value or space list.
   c.ws();
   const valStart = c.pos;
-  const groups: Value[] = [];
-  for (;;) {
-    const values = parseValueList(c);
-    groups.push(values.length === 1 ? values[0] : { type: "list", values });
-    if (!c.eat(",")) break;
-  }
+  const raw = parseCommaValue(c);
   // peek()'s ws-skip may have reached the terminator; spans end at the last value char.
   let valEnd = c.pos;
   while (valEnd > valStart && isWs(c.src[valEnd - 1])) valEnd--;
   c.eat(";"); // optional trailing semicolon
-  const value: Value =
-    groups.length === 1
-      ? groups[0]
-      : { type: "list", values: groups, separator: "comma" };
   const propSpan: Span = { start: propStart, end: propEnd };
   const valueSpan: Span = { start: valStart, end: valEnd };
+  const value = expandCalls(c, raw, valueSpan);
   lintDeclaration(c, property, value, propSpan, valueSpan);
   // Alias expansions share the source declaration's spans.
   const span: Span = { start: propStart, end: valEnd };
@@ -838,6 +1032,21 @@ function expandBorder(
   return out;
 }
 
+// Comma groups of space lists (`animation: a 1s, b 2s`); comma-free values stay a lone value or space list.
+function parseCommaValue(c: Cursor): Value {
+  const groups: Value[] = [];
+  do groups.push(parseSpaceValue(c));
+  while (c.eat(","));
+  return groups.length === 1
+    ? groups[0]
+    : { type: "list", values: groups, separator: "comma" };
+}
+
+function parseSpaceValue(c: Cursor): Value {
+  const values = parseValueList(c);
+  return values.length === 1 ? values[0] : { type: "list", values };
+}
+
 function parseValueList(c: Cursor): Value[] {
   const values: Value[] = [];
   for (;;) {
@@ -867,6 +1076,9 @@ function parseValue(c: Cursor): Value {
   }
   if (ch === '"' || ch === "'") return readString(c, ch);
   if (isNumberStart(c, ch)) return readNumber(c);
+
+  const call = c.match(FUNCTION_CALL);
+  if (call !== null) return { type: "function", name: call, args: callArgs(c) };
 
   // Identifier-led: calc(), var(), function call, member expression, or bare keyword.
   const identStart = c.pos;
@@ -918,7 +1130,7 @@ function parseRandom(c: Cursor, start: number): RandomValue {
   let ident: string | undefined;
   // Prelude: `per-element` and/or `--ident` in either order; an unknown keyword is flagged.
   for (let i = 0; i < 2; i++) {
-    const cu = c.match(CUSTOM);
+    const cu = c.match(RANDOM_IDENT);
     if (cu !== null) {
       ident = cu;
       continue;

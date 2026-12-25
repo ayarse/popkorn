@@ -154,17 +154,12 @@ export function isPureOverride(rule: Rule): boolean {
   );
 }
 
-// `repeat:` is instance context; a @define body may not carry it anywhere.
-export function assertNoRepeatInDefinition(def: DefinitionRule): void {
-  const scan = (decls: Declaration[], children: Rule[]): void => {
-    if (decls.some((d) => d.property === "repeat")) {
-      throw new Error(
-        `repeat: is not allowed inside @define '${def.name}' — put it on the node that use:s the symbol`,
-      );
-    }
-    for (const c of children) scan(c.declarations, c.children);
-  };
-  scan(def.declarations, def.children);
+// A symbol's children may repeat; the symbol itself is one node per `use:`.
+export function assertSymbolNotRepeated(def: DefinitionRule): void {
+  if (def.declarations.some((d) => d.property === "repeat"))
+    throw new Error(
+      `repeat: on @define '${def.name}' itself is not allowed — put it on a child, or on the node that use:s the symbol`,
+    );
 }
 
 // Namespace a definition child's ids under the instance (`spark1.tail`).

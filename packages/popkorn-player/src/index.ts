@@ -97,7 +97,12 @@ export {
 export { polystarToCommands } from "./scene/polystar.js";
 export type { Quad } from "./scene/quad.js";
 export type { TextMeasurer } from "./scene/shape-bounds.js";
-export { anchorX, setTextMeasurer } from "./scene/shape-bounds.js";
+export {
+  anchorX,
+  applyTextTransform,
+  cssFontFamily,
+  setTextMeasurer,
+} from "./scene/shape-bounds.js";
 export {
   computeLocalMatrix,
   computeWorldMatrix,

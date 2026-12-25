@@ -265,6 +265,20 @@ Symbols are expanded at build time by deep-cloning; each instance gets its own
 animation state, and cloned children get namespaced ids (`spark1.tail`) so
 instances never collide.
 
+A symbol's children may use [`repeat:`](#repeat--sibling-math), and a [scoped
+property](#scoped-custom-properties) can set the count per instance. `repeat:` on
+the `@define` body itself is a build error; put it on the node that `use:`s it.
+
+```css
+@define burst {
+  --n: 8;
+  > #ray { type: rect; width: 4px; height: 20px; fill: #fbbf24; repeat: var(--n);
+           rotate: calc(sibling-index() / sibling-count() * 360deg); }
+}
+#small { use: burst; }
+#big   { use: burst; --n: 16; }             /* #big.ray-1 … #big.ray-16 */
+```
+
 ## Repeat & sibling math
 
 `repeat: <positive-integer>` on any node rule stamps it N times as consecutive
@@ -1169,6 +1183,30 @@ reads its parent's index, and how a symbol takes parameters:
   value that reads a live `:root` one (`--half: calc(var(--mx) / 2)`) stays live.
 - Can't be animated in `@keyframes` or set in a state block.
 
+### `@function` — reusable formulas
+
+`@function` (CSS Functions and Mixins) names a formula once so several
+properties can call it. Its value is `result:`:
+
+```css
+@function --ring(--i, --r <length>: 80px) returns <length> {
+  --turn: calc(var(--i) / 12 * 6.2832);     /* a local, private to the call */
+  result: calc(200px + cos(var(--turn)) * var(--r));
+}
+#dot { type: circle; r: 4px; repeat: 12; cx: --ring(sibling-index()); cy: --ring(calc(sibling-index() - 3)); }
+```
+
+- Works anywhere a value does (`:root`, `calc()`, `@keyframes`, timings), before
+  or after its definition, and may call other functions but not itself.
+- Parameters take defaults (`--r: 80px`); one without a default is required.
+  Types and `returns` are accepted but not checked. Write arithmetic in an
+  argument as `calc(…)`, except a bare math function like `sibling-index()`.
+- A `var()` that names no parameter or local reads the calling element's.
+- Calls are replaced by their result when the scene is parsed, so formatting,
+  minifying or crushing a scene leaves the formulas in place of the calls.
+- Not supported: conditional rules (`@media`, `if()`) in the body and `{…}`
+  arguments that contain commas.
+
 ## States, Transitions & Hit-Testing
 
 Nodes respond to pointer state with `&:hover` / `&:active` blocks inside the
@@ -1400,6 +1438,8 @@ that names no color, suggested against the named-color subset),
 provided; add a fallback to silence), `unterminated-string` (a string with no
 closing quote before a newline/EOF), `unit-has-no-effect` (a font-relative unit
 like `em`/`rem` on a length, since Popkorn lengths are scene units with no font
-context), and `invalid-random` (a malformed `random()` call: an unrecognized
+context), `unknown-function`/`invalid-function`/`invalid-call` (a `--name()` call
+to no `@function`, one without `result:`, or a call with the wrong arguments or
+that reaches itself), and `invalid-random` (a malformed `random()` call: an unrecognized
 keyword argument, a `by <step>` clause missing its keyword, mismatched units
 between `min`/`max`/`step`, or a `min` greater than `max`).

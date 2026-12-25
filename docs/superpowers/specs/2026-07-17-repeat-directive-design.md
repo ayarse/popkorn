@@ -33,6 +33,7 @@ random/index expressions — as declarative CSS.
   Literal `var()`/`calc()` allowed; reactive `input()` rejected with a
   diagnostic — node count cannot vary per frame (the render walk is a pure
   function of time over a fixed tree).
+- *(Superseded 2026-12: a `@define`'s children may repeat; only its own body can't.)*
 - `repeat:` inside `@define` → diagnostic. Count is instance context; the
   definition stays a pure template.
 

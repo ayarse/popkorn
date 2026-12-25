@@ -179,7 +179,24 @@ test("over-cap repeat is a diagnostic", () => {
   );
 });
 
-test("repeat inside @define is a diagnostic", () => {
+test("repeat inside @define stamps copies per instance, counted by a parameter", () => {
+  const root = build(`
+    @define burst {
+      --n: 2;
+      > #dot { type: circle; r: 2px; repeat: var(--n); cx: calc(sibling-index() * 10px); fill: #111; }
+      > #dot-2 { fill: #f00; }
+    }
+    #a { use: burst; --n: 3; }
+    #b { use: burst; repeat: 2; }
+  `);
+  const a = byId(root, "a");
+  expect(ids(a)).toEqual(["a.dot-1", "a.dot-2", "a.dot-3"]);
+  expect(a.children.map(cx)).toEqual([10, 20, 30]);
+  expect(a.children.map((c) => c.fill)).toEqual(["#111", "#f00", "#111"]);
+  expect(ids(byId(root, "b-2"))).toEqual(["b-2.dot-1", "b-2.dot-2"]);
+});
+
+test("repeat on the @define itself is a diagnostic", () => {
   expect(() =>
     build(`
       @define d { type: circle; r: 2px; repeat: 3; }

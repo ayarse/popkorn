@@ -191,6 +191,30 @@ reads its parent's index, and how a symbol takes parameters:
   value that reads a live `:root` one (`--half: calc(var(--mx) / 2)`) stays live.
 - Can't be animated in `@keyframes` or set in a state block.
 
+### `@function` — reusable formulas
+
+`@function` (CSS Functions and Mixins) names a formula once so several
+properties can call it. Its value is `result:`:
+
+```css
+@function --ring(--i, --r <length>: 80px) returns <length> {
+  --turn: calc(var(--i) / 12 * 6.2832);     /* a local, private to the call */
+  result: calc(200px + cos(var(--turn)) * var(--r));
+}
+#dot { type: circle; r: 4px; repeat: 12; cx: --ring(sibling-index()); cy: --ring(calc(sibling-index() - 3)); }
+```
+
+- Works anywhere a value does (`:root`, `calc()`, `@keyframes`, timings), before
+  or after its definition, and may call other functions but not itself.
+- Parameters take defaults (`--r: 80px`); one without a default is required.
+  Types and `returns` are accepted but not checked. Write arithmetic in an
+  argument as `calc(…)`, except a bare math function like `sibling-index()`.
+- A `var()` that names no parameter or local reads the calling element's.
+- Calls are replaced by their result when the scene is parsed, so formatting,
+  minifying or crushing a scene leaves the formulas in place of the calls.
+- Not supported: conditional rules (`@media`, `if()`) in the body and `{…}`
+  arguments that contain commas.
+
 ### `random()` — fixed random constants
 
 `random()` (CSS Values 5) draws a value once and **freezes it** — it is a random
@@ -595,6 +619,9 @@ siblings, before the scene graph is built.
   build error.
 - Count is **static** — a plain integer or a foldable `calc()`, never `input()`
   (node count is fixed over the timeline). Nested repeats multiply.
+- A `@define`'s children may repeat, with a parameter as the count: `@define burst
+  { --n: 8; > #ray { repeat: var(--n); … } }`, then `#b { use: burst; --n: 12; }`
+  gives `#b.ray-1` … `#b.ray-12`. The `@define` body itself can't.
 - Copies are identical; differentiate them with `sibling-index()` /
   `sibling-count()` (zero-arg, 1-based position / total among **all** siblings,
   so give a repeated family its own group) and `random(per-element, …)`:

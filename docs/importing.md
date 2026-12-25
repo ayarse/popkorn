@@ -98,8 +98,8 @@ shapes. Layer blend modes map to `mix-blend-mode` (Add becomes `plus-lighter`).
 Hidden layers paint nothing but still parent and matte.
 
 Static text layers come across (font, weight, italic, size, fill, stroke,
-justification, and all-caps), though note that text layers do not export back
-to Lottie yet. Real-world files, including minified Bodymovin output, are
+justification, and all-caps), though text exports back to Lottie as
+shapes rather than text layers. Real-world files, including minified Bodymovin output, are
 normalized on the way in (inferred animation flags, legacy keyframe forms,
 split position, 0-255 color arrays). Converter changes are regression-tested
 against the LottieFiles conformance corpus (144 clean, 9 warn, 7 blocked).

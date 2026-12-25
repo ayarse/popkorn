@@ -39,7 +39,7 @@ import {
 } from "./post-build.js";
 import { freezeRandom, hashString, valueHasRandom } from "./random.js";
 import {
-  assertNoRepeatInDefinition,
+  assertSymbolNotRepeated,
   expandUse,
   idMatches,
   isPureOverride,
@@ -310,7 +310,7 @@ class SceneBuilder {
     for (const r of [...stylesheet.rules, ...stylesheet.definitions])
       this.collectNodeVars(r);
     for (const def of stylesheet.definitions) {
-      assertNoRepeatInDefinition(def);
+      assertSymbolNotRepeated(def);
     }
 
     const root = createSceneNode("root", "group");

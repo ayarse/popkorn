@@ -150,7 +150,7 @@ export function ExportMenu({
             <p className="text-[11px] leading-snug text-muted-foreground">
               {exportTarget === "lottie"
                 ? "It keeps to features Lottie can export."
-                : "It can use interactive states, machines, filters, and text."}
+                : "It can use interactive states, machines, filters, and images."}
             </p>
           </div>
         </DropdownMenuContent>

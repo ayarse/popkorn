@@ -7,7 +7,12 @@ import type {
   VariableDefinition,
   VariableRefValue,
 } from "@popkorn/parser";
-import { evalCalcStatic, mapValue, someValue } from "@popkorn/parser";
+import {
+  evalCalcStatic,
+  mapValue,
+  someValue,
+  substituteValue,
+} from "@popkorn/parser";
 
 const isReactive = (v: Value): boolean =>
   v.type === "variable" || (v.type === "function" && v.name === "input");
@@ -19,8 +24,6 @@ export function hasVariableReference(value: Value): boolean {
   if (value.type === "calc") return someValue(value, isReactive);
   return false;
 }
-
-type ListValue = Extract<Value, { type: "list" }>;
 
 // Values that :root vars may pull in through one another; doubling chains blow up exponentially.
 const EXPANSION_CAP = 10_000;
@@ -65,56 +68,11 @@ export function resolveStaticVars(
   value: Value,
   variables: Map<string, Value>,
 ): Value {
-  return substitute(value, (v) => {
+  return substituteValue(value, (v) => {
     if (v.type === "variable") return resolveVar(v, variables);
     if (v.type === "calc") return foldCalc(v, variables);
     return undefined;
   });
-}
-
-// `leaf` replaces a value; lists and function args splice what a var() brings in.
-function substitute(
-  value: Value,
-  leaf: (v: Value) => Value | undefined,
-): Value {
-  return mapValue(value, (v) => {
-    const hit = leaf(v);
-    if (hit) return hit;
-    if (v.type === "function" && v.name === "input") return v; // reactive; args left alone
-    if (v.type === "function") {
-      const args = resolveItems(v.args, leaf, () => true);
-      return args === v.args ? v : { ...v, args };
-    }
-    if (v.type === "list") {
-      const { separator } = v;
-      const values = resolveItems(
-        v.values,
-        leaf,
-        (list) => list.separator === separator,
-      );
-      return values === v.values ? v : { ...v, values };
-    }
-    return undefined;
-  });
-}
-
-// A var() holding a list splices in where `splices` allows: `rgb(var(--rgb))`, `1s var(--rest)`.
-function resolveItems(
-  items: Value[],
-  leaf: (v: Value) => Value | undefined,
-  splices: (list: ListValue) => boolean,
-): Value[] {
-  const out = items.flatMap((item) => {
-    const r = substitute(item, leaf);
-    if (item.type !== "variable" || r.type !== "list" || !splices(r)) return r;
-    // Function args are flat, so a comma list's groups flatten too.
-    return r.values.flatMap((x) =>
-      x.type === "list" && splices(x) ? x.values : x,
-    );
-  });
-  return out.length === items.length && out.every((x, i) => x === items[i])
-    ? items
-    : out;
 }
 
 function resolveVar(v: VariableRefValue, variables: Map<string, Value>): Value {
@@ -144,7 +102,7 @@ export const isCustomProperty = (d: Declaration): boolean =>
 /** Replace the var()s that name a scoped property; every other var() is untouched. */
 export function inlineScoped(value: Value, scope: VarScope): Value {
   if (scope.size === 0) return value;
-  return substitute(value, (v) =>
+  return substituteValue(value, (v) =>
     v.type === "variable" ? scope.get(v.name) : undefined,
   );
 }

@@ -83,8 +83,9 @@ a subtract as an `evenodd` fill or an inverted mask.
 
 Trim paths affect the stroke only (the fill is always drawn in full), and
 `trim-offset` clamps to 0-100%, so an offset past one full turn doesn't wrap.
-When a scene exports to Lottie, text, images and conic gradients are left out
-with a warning, and so is interactivity; see
+When a scene exports to Lottie, images and conic gradients are left out with a
+warning, and so is interactivity. Text becomes shapes, so it can't be edited or
+re-typed in the Lottie file; see
 [Coming from Lottie or Rive](coming-from-lottie-and-rive.md#exporting-back-to-lottie).
 
 ## Colors

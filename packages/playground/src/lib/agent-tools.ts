@@ -471,7 +471,7 @@ function toolGetOutline(ctx: ToolContext): string {
   const target = ctx.getExportTarget?.() ?? "lottie";
   const targetLine =
     target === "lottie"
-      ? "Export target: Lottie (avoid interactive states, transition, input(), text, images, conic gradients, box-shadow, non-blur/drop-shadow filters)"
+      ? "Export target: Lottie (avoid interactive states, transition, input(), images, emoji, conic gradients, box-shadow, non-blur/drop-shadow filters)"
       : "Export target: Popkorn player (all features supported)";
   const selected = ctx.getSelection?.();
   const selLine = selected

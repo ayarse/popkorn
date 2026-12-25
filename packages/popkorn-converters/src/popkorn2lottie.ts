@@ -2,7 +2,9 @@
 import { parse, type Value, type VariableDefinition } from "@popkorn/parser";
 import {
   AnimationScheduler,
+  anchorX,
   applyCommandsToPath,
+  applyTextTransform,
   buildSceneGraph,
   computeLocalMatrix,
   computePathBounds,
@@ -30,6 +32,7 @@ import {
   type SceneNode,
   type ShapeData,
 } from "@popkorn/player";
+import { canOutlineText, mapPoints, outlineLine } from "./text-outline.js";
 
 export type LottieJson = Record<string, unknown>;
 
@@ -58,6 +61,7 @@ interface Snap {
   trim: Vec; // [start, end, offset] fractions
   dashOffset: number;
   shape: ShapeData;
+  box?: ReturnType<typeof paintBox>; // gradient box, when it isn't the shape's own
   fx: Fx | null; // null when the filter has no AE effect equivalent
 }
 
@@ -1232,9 +1236,13 @@ const CAP = { butt: 1, round: 2, square: 3 } as const;
 const JOIN = { miter: 1, round: 2, bevel: 3 } as const;
 
 /** Gradient channels (start, end, highlight, packed stops) per frame, or null when inactive. */
-function gradientFrame(g: GradientData | null, sd: ShapeData) {
+function gradientFrame(
+  g: GradientData | null,
+  sd: ShapeData,
+  box = paintBox(sd),
+) {
   if (!g || g.type === "conic-gradient") return null;
-  const r = resolveGradient(g, paintBox(sd));
+  const r = resolveGradient(g, box);
   if (r.type === "conic") return null;
   const colors: number[] = [];
   const alphas: number[] = [];
@@ -1327,7 +1335,10 @@ export class Converter {
 
     const recs = new Map<SceneNode, Rec>();
     const collect = (node: SceneNode) => {
-      if (node.type === "text" || node.type === "image") {
+      if (
+        node.type === "image" ||
+        (node.type === "text" && !canOutlineText())
+      ) {
         if (draws(node)) this.skip(`${node.type} not exported`, node);
         return;
       }
@@ -1756,7 +1767,8 @@ export class Converter {
       if (last?.ctx === s.ctx) last.items = [...s.items, ...last.items];
       else runs.push({ ctx: s.ctx, items: s.items });
     };
-    const shapes = this.shapeItems(rec);
+    const shapes =
+      node.type === "text" ? this.textItems(rec) : this.shapeItems(rec);
     if (shapes.length) push({ ctx: own, items: shapes });
     for (const child of rec.order)
       for (const s of this.segments(child, recs, own)) push(s);
@@ -1816,10 +1828,63 @@ export class Converter {
     });
   }
 
+  /** Text as one outlined group per line, topmost (last) line first; moving text moves its group. */
+  private textItems(rec: Rec): Item[] {
+    type Text = Extract<ShapeData, { type: "text" }>;
+    const text = (s: Snap) => s.shape as Text;
+    const lines = (s: Snap) =>
+      applyTextTransform(text(s).content, text(s).textTransform).split("\n");
+    // One layout size for the whole run, so animated font-size scales a single outline.
+    const size =
+      rec.snaps.map((s) => text(s).fontSize).find((px) => px > 0) ?? 16;
+    const count = Math.max(...rec.snaps.map((s) => lines(s).length));
+    if (rec.snaps.some((s) => /\p{Emoji_Presentation}/u.test(text(s).content)))
+      this.skip("emoji exported as one-color shapes", rec.node);
+    const items: Item[] = [];
+    for (let i = count - 1; i >= 0; i--) {
+      let last: { of: PathCommand[]; px: number; out: PathCommand[] } | null =
+        null;
+      const line = (s: Snap): Snap => {
+        const t = text(s);
+        const { commands, width } = outlineLine(lines(s)[i] ?? "", t, size);
+        const px = t.fontSize;
+        if (last?.of !== commands || last.px !== px)
+          last = {
+            of: commands,
+            px,
+            out: commands.map((c) => mapPoints(c, (x, y) => [x * px, y * px])),
+          };
+        const w = width * px;
+        return {
+          ...s,
+          shape: { type: "path", commands: last.out } as ShapeData,
+          box: { x: anchorX(0, w, t.anchor), y: -px, width: w, height: px },
+          trim: [0, 1, 0], // the player doesn't trim text
+        };
+      };
+      const at = (s: Snap): Vec => {
+        const { x, y, fontSize, lineHeight } = text(s);
+        return [x, y + i * (lineHeight > 0 ? lineHeight : fontSize * 1.2)];
+      };
+      const it = this.shapeItems({
+        ...rec,
+        snaps: rec.snaps.map(line),
+        mids: rec.mids.map(line),
+      });
+      if (it.length)
+        items.push({
+          ty: "gr",
+          nm: "line",
+          it: [...it, trItem({ p: prop(chan(rec, at), EPS) })],
+        });
+    }
+    return items;
+  }
+
   /** The node's own paint as groups: geometry + trim + stroke/fill. */
   private shapeItems(rec: Rec): Item[] {
     const snaps = rec.snaps;
-    const type = rec.node.shapeData.type;
+    const type = snaps[0].shape.type;
     if (type === "group" || type === "text" || type === "image") return [];
     const n = rec.node;
 
@@ -2056,7 +2121,7 @@ export class Converter {
     if (rec.snaps.some((s) => pick(s)?.type === "conic-gradient"))
       this.skip("conic gradient not exported", rec.node);
     const all = (list: Snap[]) =>
-      list.map((s) => gradientFrame(pick(s), s.shape));
+      list.map((s) => gradientFrame(pick(s), s.shape, s.box));
     const frames = all(rec.snaps);
     const mids = all(rec.mids);
     return [1, 2].flatMap((t) => {

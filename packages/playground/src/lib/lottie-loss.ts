@@ -7,6 +7,7 @@ const PLAIN: Record<string, string> = {
   "input() bindings frozen at their initial value":
     "Reactions to the cursor or other input",
   "text not exported": "Text",
+  "emoji exported as one-color shapes": "Emoji (drawn in one flat color)",
   "image not exported": "Images",
   "filter/box-shadow not exported": "Some shadows and filters",
   "conic gradient not exported":

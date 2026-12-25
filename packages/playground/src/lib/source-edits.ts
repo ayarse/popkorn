@@ -722,7 +722,8 @@ function inheritedDecls(
   }
   const copy = /^(.+)-\d+$/.exec(rule.selector.name);
   if (!copy || rule.children.length || find("type")) return [];
-  const base = findRule(rules, `#${copy[1]}`);
+  const base =
+    findRule(rules, `#${copy[1]}`) ?? partRules(defs, `#${copy[1]}`)[0];
   return base?.declarations.some((d) => d.property === "repeat")
     ? from(base)
     : [];
