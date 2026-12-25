@@ -35,6 +35,7 @@ import {
   isLengthValue,
   isListValue,
   isNumberValue,
+  mapValue,
   someValue,
 } from "./ast.js";
 import type { Diagnostic, Severity } from "./diagnostics.js";
@@ -194,6 +195,7 @@ export function parse(source: string): StyleSheet {
     diagnostics: c.diagnostics,
   };
 
+  const rootDecls: Declaration[] = [];
   while (!c.eof()) {
     // eof() ran ws(), so pos sits at the token start — capture it for at-rule spans.
     const start = c.pos;
@@ -214,13 +216,15 @@ export function parse(source: string): StyleSheet {
       continue;
     }
     const rule = parseRule(c);
-    if (rule.selector.type === "root") {
-      // `canvas` stays undefined for a vars-only `:root`, so the component uses its attributes.
-      const cfg = extractCanvas(rule);
-      if (cfg) sheet.canvas = cfg;
-      sheet.variables = extractVariables(rule);
-    } else sheet.rules.push(rule);
+    if (rule.selector.type === "root")
+      for (const d of rule.declarations) rootDecls.push(d);
+    else sheet.rules.push(rule);
   }
+  // Every `:root` block cascades into one.
+  sheet.variables = extractVariables(rootDecls);
+  // `canvas` stays undefined for a vars-only `:root`, so the component uses its attributes.
+  const canvas = extractCanvas(rootDecls, sheet.variables);
+  if (canvas) sheet.canvas = canvas;
 
   resolveRefs(c);
   return sheet;
@@ -1277,24 +1281,42 @@ function parseDeclBlock(c: Cursor): {
   return { declarations, easing };
 }
 
-/** Stage config from `:root`, or undefined when it declares none. */
-function extractCanvas(rule: Rule): CanvasConfig | undefined {
+// A var() chain's `:root` value, or the last unresolvable var().
+function followVar(v: Value, vars: Map<string, Value>): Value {
+  // NOTE: the hop cap also ends cycles.
+  for (let hops = 0; v.type === "variable" && hops < 32; hops++) {
+    const next = vars.get(v.name) ?? v.fallback;
+    if (!next) break;
+    v = next;
+  }
+  return v;
+}
+
+/** Stage config from the `:root` declarations, or undefined when they hold none; var()s resolve here. */
+function extractCanvas(
+  declarations: Declaration[],
+  variables: VariableDefinition[],
+): CanvasConfig | undefined {
+  const vars = new Map(variables.map((v) => [v.name, v.value]));
   let config: CanvasConfig | undefined;
   const cfg = () => (config ??= { width: 800, height: 600 });
-  for (const decl of rule.declarations) {
-    if (decl.property === "width" && decl.value.type === "length")
-      cfg().width = decl.value.value;
-    else if (decl.property === "height" && decl.value.type === "length")
-      cfg().height = decl.value.value;
+  for (const { property, value } of declarations) {
+    if (property.startsWith("--")) continue;
+    const v = mapValue(value, (x) =>
+      x.type === "variable" ? followVar(x, vars) : undefined,
+    );
+    if (property === "width" && v.type === "length") cfg().width = v.value;
+    else if (property === "height" && v.type === "length")
+      cfg().height = v.value;
     // The alias pass already rewrote `background` to `fill`.
-    else if (decl.property === "fill") {
-      const bg = stringifyColorValue(decl.value);
-      if (bg !== undefined) cfg().background = bg;
-    } else if (decl.property === "overflow" && decl.value.type === "keyword") {
-      if (decl.value.value === "hidden" || decl.value.value === "visible")
-        cfg().overflow = decl.value.value;
-    } else if (decl.property === "duration") {
-      const v = decl.value;
+    else if (property === "fill") {
+      const bg = stringifyColorValue(v);
+      if (bg === "none" || bg === "transparent") delete config?.background;
+      else if (bg !== undefined) cfg().background = bg;
+    } else if (property === "overflow" && v.type === "keyword") {
+      if (v.value === "hidden" || v.value === "visible")
+        cfg().overflow = v.value;
+    } else if (property === "duration") {
       const ms =
         v.type === "length" && v.unit === "s"
           ? v.value * 1000
@@ -1312,17 +1334,28 @@ function stringifyColorValue(v: Value): string | undefined {
   if (v.type === "color" || v.type === "keyword") return v.value;
   if (v.type === "number") return String(v.value);
   if (v.type === "length") return `${v.value}${v.unit}`;
+  // A channel list from a var(), as in `rgb(var(--rgb))`.
+  if (v.type === "list") {
+    const parts = v.values.map(stringifyColorValue);
+    return parts.includes(undefined) ? undefined : parts.join(", ");
+  }
   if (v.type === "function") {
     const args = v.args.map(stringifyColorValue);
-    if (args.some((a) => a === undefined)) return undefined;
+    if (args.includes(undefined)) return undefined;
+    // oklab()/oklch() have no comma syntax.
+    if (v.name.startsWith("okl")) {
+      const alpha = args.length > 3 ? ` / ${args[3]}` : "";
+      return `${v.name}(${args.slice(0, 3).join(" ")}${alpha})`;
+    }
     return `${v.name}(${args.join(", ")})`;
   }
   return undefined;
 }
 
-/** Collect `--custom-property` declarations from a `:root { ... }` rule. */
-function extractVariables(rule: Rule): VariableDefinition[] {
-  return rule.declarations
-    .filter((d) => d.property.startsWith("--"))
-    .map((d) => ({ name: d.property, value: d.value }));
+/** The `--custom-property` declarations of `:root`; the last of a name wins. */
+function extractVariables(declarations: Declaration[]): VariableDefinition[] {
+  const values = new Map<string, Value>();
+  for (const d of declarations)
+    if (d.property.startsWith("--")) values.set(d.property, d.value);
+  return [...values].map(([name, value]) => ({ name, value }));
 }

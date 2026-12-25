@@ -1319,3 +1319,39 @@ test("parse errors: unknown pseudo selector is positioned", () => {
   const src = ":host { width: 1px; }";
   expect(offsetOf(errorOf(src))).toBe(src.indexOf("host"));
 });
+
+test(":root blocks merge, later declarations winning", () => {
+  const s = parse(`
+    :root { --a: 1; --b: 2; width: 100px; height: 50px; background: red; }
+    #x { type: rect; }
+    :root { --b: 3; --c: 4; height: 60px; }
+  `);
+  expect(
+    s.variables.map((v) => [v.name, (v.value as { value: number }).value]),
+  ).toEqual([
+    ["--a", 1],
+    ["--b", 3],
+    ["--c", 4],
+  ]);
+  expect(s.canvas).toEqual({ width: 100, height: 60, background: "red" });
+});
+
+test("a none or transparent stage background is no background", () => {
+  expect(parse(":root { background: none; }").canvas).toBeUndefined();
+  expect(
+    parse(":root { width: 9px; background: red; background: transparent; }")
+      .canvas,
+  ).toEqual({ width: 9, height: 600 });
+});
+
+test("stage config resolves var()s", () => {
+  const bg = (v: string) =>
+    parse(
+      `:root { --base: #123456; --bg: var(--base); --rgb: 1, 2, 3; --loop: var(--loop); background: ${v}; }`,
+    ).canvas?.background;
+  expect(bg("var(--bg)")).toBe("#123456");
+  expect(bg("var(--nope, blue)")).toBe("blue");
+  expect(bg("rgba(var(--rgb), 0.5)")).toBe("rgba(1, 2, 3, 0.5)");
+  expect(bg("oklch(0.7 0.1 200 / 50%)")).toBe("oklch(0.7 0.1 200 / 50%)");
+  expect(bg("var(--loop)")).toBeUndefined();
+});
