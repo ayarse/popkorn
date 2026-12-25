@@ -19,29 +19,36 @@ export async function sha256(text: string): Promise<string> {
   ).join("");
 }
 
-const trigrams = (s: string): Set<string> => {
-  const out = new Set<string>();
-  for (let i = 0; i + 3 <= s.length; i++) out.add(s.slice(i, i + 3));
+/** Minified source to its selectors and `property:value` declarations, with how often each occurs. */
+const parts = (css: string): Map<string, number> => {
+  const out = new Map<string, number>();
+  for (const p of css.split(/[{};]/)) out.set(p, (out.get(p) ?? 0) + 1);
   return out;
 };
 
 /**
- * Jaccard similarity over character trigrams, in [0, 1]. Catches the
- * one-character-edit resubmission that an exact hash misses.
- *
- * NOTE: trigram overlap, not edit distance — Levenshtein over 100KB scenes
- * is quadratic and this only has to separate "same scene, nudged" from "new
- * scene". Swap in a proper diff if the threshold ever needs to be fine-grained.
+ * How much of two normalized scenes is the same, in [0, 1]: the declarations
+ * they share, or everything outside one changed stretch, whichever is more.
+ * The second catches a nudge inside one huge `path()`.
  */
 export function similarity(a: string, b: string): number {
+  const shorter = Math.min(a.length, b.length);
+  const longer = Math.max(a.length, b.length, 1);
   // Length prefilter: nothing near-identical differs in size by more than 10%.
-  const ratio = Math.min(a.length, b.length) / Math.max(a.length, b.length, 1);
-  if (ratio < 0.9) return 0;
+  if (shorter / longer < 0.9) return 0;
 
-  const A = trigrams(a);
-  const B = trigrams(b);
+  let start = 0;
+  while (start < shorter && a[start] === b[start]) start++;
+  let end = 0;
+  while (
+    end < shorter - start &&
+    a[a.length - 1 - end] === b[b.length - 1 - end]
+  )
+    end++;
+
   let shared = 0;
-  for (const t of A) if (B.has(t)) shared++;
-  const union = A.size + B.size - shared;
-  return union === 0 ? 1 : shared / union;
+  const B = parts(b);
+  for (const [p, n] of parts(a))
+    shared += Math.min(n, B.get(p) ?? 0) * (p.length + 1);
+  return Math.min(1, Math.max(start + end, shared) / longer);
 }

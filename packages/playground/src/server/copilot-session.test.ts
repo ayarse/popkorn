@@ -1,5 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { isToolImage, localToolResult, PendingCalls } from "./copilot-session";
+import {
+  CopilotSession,
+  isToolImage,
+  localToolResult,
+  PendingCalls,
+} from "./copilot-session";
+
+const tab = (readyState = 1) => ({
+  readyState,
+  sent: [] as string[],
+  send(data: string) {
+    this.sent.push(data);
+  },
+  close() {},
+});
 
 describe("localToolResult", () => {
   test("read_docs returns the authoring guide", () => {
@@ -27,8 +41,8 @@ describe("localToolResult", () => {
 describe("PendingCalls", () => {
   test("resolve() settles the matching promise", async () => {
     const calls = new PendingCalls();
-    const a = calls.create();
-    const b = calls.create();
+    const a = calls.create(tab());
+    const b = calls.create(tab());
     expect(a.id).not.toBe(b.id);
     calls.resolve(b.id, { text: "second", isError: false });
     calls.resolve(a.id, { text: "first", isError: true });
@@ -45,30 +59,29 @@ describe("PendingCalls", () => {
 
   test("double resolve keeps the first result", async () => {
     const calls = new PendingCalls();
-    const a = calls.create();
+    const a = calls.create(tab());
     calls.resolve(a.id, { text: "one", isError: false });
     calls.resolve(a.id, { text: "two", isError: false });
     expect(await a.promise).toEqual({ text: "one", isError: false });
   });
 
-  test("failAll() settles everything pending as a tool error", async () => {
+  test("failFor() settles only the calls sent to that tab", async () => {
     const calls = new PendingCalls();
-    const a = calls.create();
-    const b = calls.create();
-    calls.failAll("tab disconnected");
+    const [gone, open] = [tab(), tab()];
+    const a = calls.create(gone);
+    const b = calls.create(open);
+    calls.failFor(gone, "tab disconnected");
+    calls.resolve(b.id, { text: "done", isError: false });
     expect(await a.promise).toEqual({
       text: "tab disconnected",
       isError: true,
     });
-    expect(await b.promise).toEqual({
-      text: "tab disconnected",
-      isError: true,
-    });
+    expect(await b.promise).toEqual({ text: "done", isError: false });
   });
 
   test("times out with an in-band error", async () => {
     const calls = new PendingCalls(10);
-    const a = calls.create();
+    const a = calls.create(tab());
     const result = await a.promise;
     expect(result.isError).toBe(true);
     expect(result.text).toContain("timed out");
@@ -80,4 +93,29 @@ test("isToolImage accepts only base64 image payloads", () => {
   expect(isToolImage({ data: "abc", mimeType: "text/html" })).toBe(false);
   expect(isToolImage({ data: 1, mimeType: "image/png" })).toBe(false);
   expect(isToolImage(null)).toBe(false);
+});
+
+test("a call goes to the reconnected tab and survives the old one closing", async () => {
+  const [old, fresh] = [tab(2), tab()];
+  const session = new CopilotSession({
+    acceptWebSocket() {},
+    getWebSockets: () => [old, fresh],
+  });
+  const reply = session.fetch(
+    new Request("https://x/mcp/s", {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "get_outline", arguments: {} },
+      }),
+    }),
+  );
+  while (!fresh.sent.length) await new Promise((r) => setTimeout(r, 0));
+  expect(old.sent).toEqual([]);
+  session.webSocketClose(old);
+  const { id } = JSON.parse(fresh.sent[0]);
+  session.webSocketMessage(fresh, JSON.stringify({ id, result: "outline" }));
+  expect(JSON.stringify(await (await reply).json())).toContain("outline");
 });
