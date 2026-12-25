@@ -124,3 +124,11 @@ export function validate(css: string): string[] {
   }
   return errors;
 }
+
+/** `url('…')` for an image reference; base64 is often line-wrapped, and a quote would end the string. */
+export function imageUrl(href: string): string {
+  const one = href.includes(";base64,")
+    ? href.replace(/\s+/g, "")
+    : href.replace(/[\r\n]+/g, " ");
+  return `url('${one.replace(/'/g, "%27")}')`;
+}

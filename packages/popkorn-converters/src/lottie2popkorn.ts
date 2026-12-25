@@ -21,6 +21,7 @@ import {
   type Rule as BaseRule,
   emitColor,
   num as fixed,
+  imageUrl,
   sanitizeIdent,
   serializeRule,
   warnOnce,
@@ -1030,16 +1031,22 @@ export class Converter {
     for (const u of this.imageUses)
       count.set(u.assetId, (count.get(u.assetId) || 0) + 1);
     const vars: string[] = [];
-    const seen = new Set<string>();
+    // Ids that differ only in punctuation still get a variable each.
+    const names = new Map<string, string>();
+    const taken = new Set<string>();
     for (const u of this.imageUses) {
       if ((count.get(u.assetId) || 0) < 2) continue;
-      const varName = `--img-${u.assetId.replace(/[^\w-]/g, "-")}`;
+      let varName = names.get(u.assetId);
+      if (!varName) {
+        const base = `--img-${u.assetId.replace(/[^\w-]/g, "-")}`;
+        varName = base;
+        for (let n = 2; taken.has(varName); n++) varName = `${base}-${n}`;
+        taken.add(varName);
+        names.set(u.assetId, varName);
+        vars.push(`  ${varName}: ${imageUrl(u.uri)};`);
+      }
       const i = u.decls.findIndex((d) => d.startsWith("content:"));
       if (i >= 0) u.decls[i] = `content: var(${varName})`;
-      if (!seen.has(u.assetId)) {
-        seen.add(u.assetId);
-        vars.push(`  ${varName}: url('${u.uri}');`);
-      }
     }
     return vars;
   }
@@ -1580,7 +1587,7 @@ export class Converter {
         children: [],
       };
       const uri = assetSrc(asset);
-      img.decls.push(`content: url('${uri}')`, `x: 0`, `y: 0`);
+      img.decls.push(`content: ${imageUrl(uri)}`, `x: 0`, `y: 0`);
       this.imageUses.push({ decls: img.decls, assetId: l.refId, uri });
       if (asset.w) img.decls.push(`width: ${num(asset.w)}px`);
       if (asset.h) img.decls.push(`height: ${num(asset.h)}px`);
