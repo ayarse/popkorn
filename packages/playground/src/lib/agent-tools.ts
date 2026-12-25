@@ -285,7 +285,7 @@ function stripNonCode(text: string): string {
 
 const HEX_RE =
   /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/g;
-const FN_RE = /\b(rgba?|hsla?)\(([^)]*)\)/gi;
+const FN_RE = /\b(rgba?|hsla?)\(([^()]*)\)/gi;
 const HEX_FULL =
   /^#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})$/;
 const FN_FULL = /^(?:rgba?|hsla?)\([^)]*\)$/i;
@@ -335,15 +335,14 @@ function paletteLine(source: string): string | null {
   // Custom-property color defs become distinct `--name (var, ×uses)` entries;
   // their values are excluded from the literal scan so they aren't double-shown.
   const varEntries: Entry[] = [];
-  for (const m of code.matchAll(/(--[\w-]+)\s*:\s*([^;{}]*)/g)) {
+  const useCounts = new Map<string, number>();
+  for (const [, name] of code.matchAll(/var\(\s*(--[\w-]+)\s*\)/g))
+    useCounts.set(name, (useCounts.get(name) ?? 0) + 1);
+  for (const m of code.matchAll(/(?<![\w-])(--[\w-]+)\s*:\s*([^;{}]*)/g)) {
     const name = m[1];
     const val = normalizeWs(m[2]);
     if (!isColorValue(val)) continue;
-    const useRe = new RegExp(
-      `var\\(\\s*${name.replace(/[-]/g, "\\$&")}\\s*\\)`,
-      "g",
-    );
-    const uses = (code.match(useRe) || []).length;
+    const uses = useCounts.get(name) ?? 0;
     varEntries.push({
       text: `${name}: ${val} (var, ×${uses} uses)`,
       count: uses,
@@ -352,7 +351,7 @@ function paletteLine(source: string): string | null {
   }
 
   // Literal hex + rgb()/hsl() anywhere in code, minus custom-property def values.
-  const literalText = code.replace(/--[\w-]+\s*:\s*[^;{}]*/g, " ");
+  const literalText = code.replace(/(?<![\w-])--[\w-]+\s*:\s*[^;{}]*/g, " ");
   for (const m of literalText.matchAll(HEX_RE)) {
     const hex = m[0].toLowerCase();
     bump(hex, hex);
@@ -364,14 +363,14 @@ function paletteLine(source: string): string | null {
 
   // Named colors only in color-bearing positions: the value of fill/stroke/
   // background, or the args of a gradient/drop-shadow anywhere else.
-  for (const m of code.matchAll(/([\w-]+)\s*:\s*([^;{}]*)/g)) {
+  for (const m of code.matchAll(/(?<![\w-])([\w-]+)\s*:\s*([^;{}]*)/g)) {
     const prop = m[1].toLowerCase();
     const val = m[2];
     if (COLOR_PROPS.has(prop)) {
       scanNamed(val);
     } else {
       for (const g of val.matchAll(
-        /(?:linear-gradient|radial-gradient|drop-shadow)\(([^)]*)\)/gi,
+        /(?:linear-gradient|radial-gradient|drop-shadow)\(([^()]*)/gi,
       )) {
         scanNamed(g[1]);
       }

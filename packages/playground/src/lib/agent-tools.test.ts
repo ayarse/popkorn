@@ -701,3 +701,17 @@ test("apply_edit reports keyframes that step, once they are new", () => {
   );
   expect(edit("50px; height", "60px; height")).not.toContain("incompatible");
 });
+
+test("the outline stays quick on hostile text", () => {
+  const started = performance.now();
+  for (const text of [
+    "a".repeat(90_000),
+    "-".repeat(90_000),
+    "rgb(".repeat(22_000),
+    `x: ${"drop-shadow(".repeat(7_500)}`,
+    ":root{" +
+      Array.from({ length: 5_000 }, (_, i) => `--c${i}:#fff;`).join(""),
+  ])
+    buildOutline(text);
+  expect(performance.now() - started).toBeLessThan(2000);
+});

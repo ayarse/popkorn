@@ -21,3 +21,12 @@ test("parseSceneMeta ignores prose colons and later comments", () => {
 #a { fill: red; }`),
   ).toEqual({});
 });
+
+test("parseSceneMeta trims values and stays quick on long runs of spaces", () => {
+  expect(
+    parseSceneMeta("/* Author: Ann  \r\n * Author URL: x.dev  */"),
+  ).toEqual({ Author: "Ann", "Author URL": "x.dev" });
+  const started = performance.now();
+  parseSceneMeta(`/* A: x${" ".repeat(90_000)}x */`);
+  expect(performance.now() - started).toBeLessThan(500);
+});

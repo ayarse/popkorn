@@ -1,5 +1,5 @@
 import { ClientOnly } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { loadExampleSource } from "@/examples";
 import { sceneAspect } from "@/lib/scene-aspect";
 import { getScene } from "@/lib/scenes";
@@ -86,6 +86,7 @@ function Preview({
   const [failed, setFailed] = useState(false);
   // An inline `source` stays live (docs edit it in place); a fetched one loads once.
   const css = source ?? fetched;
+  const cssAspect = useMemo(() => (css ? sceneAspect(css) : null), [css]);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -126,7 +127,7 @@ function Preview({
     <Box
       boxRef={ref}
       loading={!css && !failed}
-      aspect={css ? sceneAspect(css) : placeholderAspect({ source, aspect })}
+      aspect={cssAspect ?? placeholderAspect({ source, aspect })}
     >
       {failed ? (
         <div className="flex h-full items-center justify-center text-[12px] text-muted-foreground">
