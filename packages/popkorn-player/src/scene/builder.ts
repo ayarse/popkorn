@@ -98,6 +98,7 @@ import {
 } from "./types.js";
 import {
   applyPaint,
+  commaValues,
   imageSrc,
   normalizeFraction,
   oneOf,
@@ -738,9 +739,9 @@ class SceneBuilder {
       case "font-family":
         if (node.shapeData.type === "text") {
           // Rejoin fallback stacks; an empty family invalidates ctx.font.
-          node.shapeData.fontFamily = isListValue(value)
-            ? value.values.map(getStringValue).join(", ")
-            : getStringValue(value);
+          node.shapeData.fontFamily = commaValues(value)
+            .map(familyName)
+            .join(", ");
         }
         break;
       case "font-weight":
@@ -1201,6 +1202,14 @@ function resolveCircleEllipseBoxPosition(node: SceneNode): void {
 }
 
 // Fresh default geometry for a shape type; unknown types are groups.
+// Unquoted names may be several words, digits included (`Source Sans 3`).
+const familyName = (v: Value): string =>
+  isListValue(v)
+    ? v.values.map(familyName).join(" ")
+    : isNumberValue(v)
+      ? String(v.value)
+      : getStringValue(v);
+
 function defaultShapeData(type: ShapeType): ShapeData {
   switch (type) {
     case "rect":

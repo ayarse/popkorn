@@ -110,6 +110,19 @@ test("text: font-style and text-transform are state-overridable", () => {
   expect((t.shapeData as TextData).fontStyle).toBe("normal");
 });
 
+test("text: unquoted multi-word font names keep every word", () => {
+  const family = (v: string) =>
+    (
+      build(`#t { type: text; content: "x"; font-family: ${v}; }`).children[0]
+        .shapeData as { fontFamily: string }
+    ).fontFamily;
+  expect(family("Arial Black, sans-serif")).toBe("Arial Black, sans-serif");
+  expect(family("Arial Black")).toBe("Arial Black");
+  expect(family('Source Sans 3, "My Font", serif')).toBe(
+    "Source Sans 3, My Font, serif",
+  );
+});
+
 test("text: comma font-family stack is preserved (not dropped to empty)", () => {
   // Regression: a comma list parsed to a ListValue, getStringValue returned "",
   // so ctx.font became `${weight} ${size}px ` — invalid, silently rejected by
