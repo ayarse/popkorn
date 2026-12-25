@@ -822,8 +822,6 @@ export class Converter {
   private useStack = new Set<string>();
   // Elements walked inside <use> copies, across the whole file.
   private copied = 0;
-  // Emitted mask sources: id -> Rule (declared once at top level).
-  private maskDefs = new Map<string, Rule>();
 
   warnOnce(m: string) {
     warnOnce(this.warnings, m);
@@ -904,8 +902,6 @@ export class Converter {
           },
         ]
       : children;
-    // Mask sources live at top level (referenced by id, never painted directly).
-    for (const md of this.maskDefs.values()) top.push(md);
 
     const out: string[] = [];
     out.push("/* Generated from SVG by @popkorn/converters */");
@@ -1950,31 +1946,32 @@ export class Converter {
       this.warnOnce(`mask url(#${m[1]}) unresolved — ignored`);
       return;
     }
-    const srcId = this.emitMaskDef(def);
-    if (!srcId) {
+    const source = this.maskSource(def);
+    if (!source) {
       this.warnOnce(`mask #${m[1]} draws nothing here — ignored`);
       return;
     }
+    // Inside the masked node: SVG draws a mask in that node's own coordinates.
+    rule.children.push(source);
     const kind = computeStyle(def, [], {}, this.sheet)["mask-type"];
     const alpha = (kind ?? def.attrs.get("mask-type")) === "alpha";
-    rule.decls.push(`mask: #${srcId} ${alpha ? "alpha" : "luminance"}`);
+    rule.decls.push(`mask: #${source.id} ${alpha ? "alpha" : "luminance"}`);
   }
 
-  /** Emit a <mask>'s content as a top-level source node (once); return its id. */
-  private emitMaskDef(def: SvgNode): string | null {
-    const key = def.attrs.get("id") || "";
-    if (key && this.maskDefs.has(key)) return this.maskDefs.get(key)!.id;
+  /** A <mask>'s content as a source node; null when empty or already open (a cycle). */
+  private maskSource(def: SvgNode): Rule | null {
+    const key = `mask ${def.attrs.get("id")}`;
+    if (this.useStack.has(key)) return null;
+    this.useStack.add(key);
     const kids: Rule[] = [];
     for (const c of def.children) {
       const r = this.walk(c, [def], {}, IDENTITY, IDENTITY);
       if (r) kids.push(...r);
     }
+    this.useStack.delete(key);
     if (kids.length === 0) return null;
     const id = this.uniqueId(def.attrs.get("id"), "mask");
-    const group: Rule = { id, type: "group", decls: [], children: kids };
-    if (key) this.maskDefs.set(key, group);
-    else this.maskDefs.set(id, group);
-    return id;
+    return { id, type: "group", decls: [], children: kids };
   }
 
   private applyFilter(el: SvgNode, style: Style, rule: Rule) {

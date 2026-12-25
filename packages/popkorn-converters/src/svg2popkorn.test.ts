@@ -3,6 +3,7 @@ import { parse } from "@popkorn/parser";
 import {
   buildSceneGraph,
   computeLocalMatrix,
+  multiplyMatrices,
   type SceneNode,
 } from "@popkorn/player";
 import { readdirSync, readFileSync } from "fs";
@@ -457,13 +458,35 @@ test("clipPath with multiple shapes -> union of path()", () => {
   expect(cp).toMatch(/clip-path: path\('[^']+'\) path\('[^']+'\)/);
 });
 
-test("mask emits a matte reference + a hoisted luminance source node", () => {
+test("a mask is drawn in the masked node's own coordinates", () => {
   const { css } = conv(
-    `<svg viewBox="0 0 200 200"><defs><mask id="m"><rect width="200" height="200" fill="#fff"/></mask></defs><g mask="url(#m)"><rect width="200" height="200" fill="#22d3ee"/></g></svg>`,
+    `<svg viewBox="50 50 200 200"><mask id="m"><rect x="7" width="20" height="20" fill="#fff"/></mask>
+     <g transform="translate(30 0) scale(2)"><rect id="a" mask="url(#m)" width="20" height="20"/></g>
+     <circle id="b" transform="rotate(90)" mask="url(#m)" r="5"/></svg>`,
   );
-  expect(css).toContain("mask: #m luminance");
-  // The mask content is emitted once at top level as its own node.
-  expect(css).toMatch(/#m\s*\{[\s\S]*type: group/);
+  expect(validate(css)).toEqual([]);
+  const root = buildSceneGraph(parse(css));
+  const find = (n: SceneNode, id: string): SceneNode | null =>
+    n.id === id
+      ? n
+      : n.children.reduce<SceneNode | null>((r, c) => r ?? find(c, id), null);
+  const world = (n: SceneNode): number[] =>
+    n.parent
+      ? multiplyMatrices(world(n.parent) as never, computeLocalMatrix(n))
+      : [...computeLocalMatrix(n)];
+  for (const id of ["a", "b"]) {
+    const node = find(root, id)!;
+    expect(node.mask?.mode).toBe("luminance");
+    // Same world matrix as the node it masks, wherever that node sits.
+    expect(world(node.mask!.source)).toEqual(world(node));
+  }
+});
+
+test("masks that reference each other end", () => {
+  const { css } = conv(
+    `<svg viewBox="0 0 9 9"><mask id="m"><rect mask="url(#n)" width="9" height="9"/></mask><mask id="n"><rect mask="url(#m)" width="9" height="9"/></mask><rect mask="url(#m)" width="9" height="9"/></svg>`,
+  );
+  expect(validate(css)).toEqual([]);
 });
 
 // --- filters ----------------------------------------------------------------
