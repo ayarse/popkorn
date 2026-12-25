@@ -138,7 +138,11 @@ export interface TimelineCtx {
   commitRetime: (
     selector: string,
     name: string,
-    changes: { delay?: number; duration?: number },
+    changes: {
+      delay?: number;
+      duration?: number;
+      from?: { delay: number; duration: number };
+    },
   ) => void;
   commitKeyframe: (name: string, oldOffset: number, newOffset: number) => void;
   /** Selected keyframe diamond (one popover at a time). */

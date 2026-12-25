@@ -61,6 +61,10 @@ export const Pill = memo(function Pill({
   const begin = (mode: PillDrag["mode"]) => (e: React.PointerEvent) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    const { delay, duration } = anim;
+    const n = Number.isFinite(anim.iterationCount) ? anim.iterationCount : 1;
+    const start = entry + delay;
+    const edges = [start, start + duration, start + duration * n];
     setDrag({
       mode,
       startX: e.clientX,
@@ -68,10 +72,11 @@ export const Pill = memo(function Pill({
       targets: [
         ctx.clock.get(),
         ...ctx.snapKeys.filter((k) => k.anim !== anim).map((k) => k.ms),
-      ],
-      from: { delay: anim.delay, duration: anim.duration },
-      delay: anim.delay,
-      duration: anim.duration,
+        // A target already under an edge would pull a short drag back to its start.
+      ].filter((t) => edges.every((e) => Math.abs(e - t) >= 1)),
+      from: { delay, duration },
+      delay,
+      duration,
     });
   };
   const apply = (d: PillDrag, clientX: number, noSnap: boolean) => {
@@ -118,7 +123,11 @@ export const Pill = memo(function Pill({
     ctx.showGuide(null);
     const changes = retimeChanges(drag.from, drag);
     setDrag(null);
-    if (changes) ctx.commitRetime(anim.ruleSelector, anim.name, changes);
+    if (changes)
+      ctx.commitRetime(anim.ruleSelector, anim.name, {
+        ...changes,
+        from: drag.from,
+      });
   };
 
   const title = clampedNeg

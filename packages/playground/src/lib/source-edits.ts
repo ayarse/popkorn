@@ -219,6 +219,17 @@ export function resolveDeclarations(
   return "error" in r ? r : { declarations: r.declarations };
 }
 
+/** `resolveDeclarations` from source text, symbol parts included. */
+export function ruleDeclarations(
+  source: string,
+  selector: string,
+): { declarations: Declaration[] } | { error: string } {
+  const loc = locate(source);
+  if (typeof loc === "string") return { error: loc };
+  const r = resolveBlock(loc.rules, selector, loc.defs);
+  return "error" in r ? r : { declarations: r.declarations };
+}
+
 // --- validation gate ---------------------------------------------------------
 
 type ParseMemo = { text: string; sheet: StyleSheet }[];

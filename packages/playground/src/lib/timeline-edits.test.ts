@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { moveElement } from "./source-edits";
+import { parse } from "@popkorn/parser";
+import { buildSceneGraph } from "@popkorn/player";
+import { livePose } from "../components/edit/live-values";
+import { moveElement, setDeclaration } from "./source-edits";
 import {
   addAnimation,
   addKeyframe,
@@ -112,6 +115,88 @@ test("retime: selector not found errors", () => {
   });
   expect(r.ok).toBe(false);
   if (!r.ok) expect(r.error).toContain("missing");
+});
+
+test("retime: a longhand after the shorthand is the one rewritten", () => {
+  const src =
+    "#d { animation: spin 2s linear, fade 1s; animation-delay: -1s; }";
+  const out = ok(retimeAnimation(src, "#d", "fade", { delay: 500 }));
+  expect(out).toContain("animation-delay: -1s, 0.5s;");
+  expect(out).toContain("animation: spin 2s linear, fade 1s;");
+});
+
+test("retime: dragging a repeat copy shifts the shared formula", () => {
+  const src = `${KF}#ray { repeat: 3; type: rect; animation: spin 2s; animation-delay: calc(sibling-index() * -0.5s - 1s); }`;
+  const drag = (delay: number) =>
+    ok(
+      retimeAnimation(src, "#ray-2", "spin", {
+        delay,
+        from: { delay: -2000, duration: 2000 },
+      }),
+    );
+  expect(drag(-1700)).toContain("calc(sibling-index() * -0.5s - 0.7s)");
+  expect(drag(-1000)).toContain("calc(sibling-index() * -0.5s)");
+  expect(drag(-500)).toContain("calc(sibling-index() * -0.5s + 0.5s)");
+  const inline = `${KF}#ray { repeat: 3; type: rect; animation: spin 2s calc(sibling-index() * 100ms) linear; }`;
+  expect(
+    ok(
+      retimeAnimation(inline, "#ray-1", "spin", {
+        delay: 300,
+        from: { delay: 100, duration: 2000 },
+      }),
+    ),
+  ).toContain("spin 2s calc(sibling-index() * 100ms + 0.2s) linear");
+});
+
+test("retime: an instance is retimed on its own rule, a symbol part in its symbol", () => {
+  const src = `${KF}@define koi { type: group; animation: spin 2s, fade 1s 200ms; > #tail { type: rect; animation: spin 3s; } }
+#koi-1 { use: koi; }`;
+  const own = ok(retimeAnimation(src, "#koi-1", "spin", { delay: 500 }));
+  expect(own).toContain("animation-delay: 500ms, 200ms;");
+  expect(own).toContain("animation: spin 2s, fade 1s 200ms;");
+  const node = buildSceneGraph(parse(own)).children[0];
+  expect(node.animations.map((a) => a.delay)).toEqual([500, 200]);
+  expect(
+    ok(retimeAnimation(src, "#koi-1.tail", "spin", { duration: 4000 })),
+  ).toContain("animation: spin 4s;");
+});
+
+test("a first key on an element with its own clock is refused, not misplaced", () => {
+  const r = addAnimation(
+    "#g { time-offset: 1s; > #a { type: rect; opacity: 1; } }",
+    "#a",
+    "opacity",
+    1000,
+    "0",
+  );
+  expect(r).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("time"),
+  });
+});
+
+test("auto-key: a second path edit starts from the first one's shape", () => {
+  const src = "#p { type: path; d: 'M 0 0 L 10 0'; }";
+  const edit = (from: string, d: string) => {
+    const next = setDeclaration(from, "#p", "d", d);
+    if (!next.ok) throw new Error(next.error);
+    const r = autoKeyEdit(from, next.source, "#p", { timeMs: 1000 });
+    if (!r?.ok) throw new Error("not keyed");
+    return r.source;
+  };
+  const once = edit(src, "'M 0 0 L 50 0'");
+  expect(
+    declarationsAt(once, "#p", 1000)?.find((x) => x.property === "d")?.value,
+  ).toBe("'M 0 0 L 50 0'");
+  // Between keys the shape on the canvas is read.
+  const node = buildSceneGraph(
+    parse("#p { type: path; d: 'M 0 0 L 30 0 A 5 6 0 1 0 9 9 Z'; }"),
+  ).children[0];
+  expect(
+    declarationsAt(once, "#p", 500, livePose(node))?.find(
+      (x) => x.property === "d",
+    )?.value,
+  ).toBe("'M0 0 L30 0 A5 6 0 1 0 9 9 Z'");
 });
 
 // --- moveKeyframe ------------------------------------------------------------

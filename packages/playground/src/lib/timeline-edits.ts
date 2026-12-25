@@ -24,6 +24,8 @@ import {
   parseCurrent,
   parseSelectorArg,
   resolveDeclarations,
+  ruleDeclarations,
+  ruleSelectorFor,
   ruleSelText,
   type SourceEditResult,
   type Splice,
@@ -57,8 +59,6 @@ function unitOf(text: string): "s" | "ms" {
   return /ms$/.test(t) ? "ms" : /s$/.test(t) ? "s" : "ms";
 }
 
-const TIME_RE = /(-?\d*\.?\d+)(ms|s)\b/g;
-
 /** Split a value string on top-level commas (parens shield inner commas). */
 function splitTopLevel(s: string): { text: string; start: number }[] {
   const items: { text: string; start: number }[] = [];
@@ -82,82 +82,55 @@ function splitTopLevel(s: string): { text: string; start: number }[] {
 interface RetimeChanges {
   delay?: number;
   duration?: number;
+  /** The timing a drag began at: a `calc()` time moves by the difference, so every copy keeps its offset. */
+  from?: { delay: number; duration: number };
 }
 
-/** Build splices that retime an `animation:` shorthand item. */
-function shorthandSplices(
-  source: string,
-  decl: Declaration,
-  animationName: string,
-  changes: RetimeChanges,
-): { splices: Splice[] } | { error: string } {
-  const vs = decl.valueSpan;
-  const valueText = source.slice(vs.start, vs.end);
-  const item = splitTopLevel(valueText).find((it) =>
-    includesName(it.text, animationName),
-  );
-  if (!item)
-    return { error: `animation '${animationName}' not found in shorthand` };
-  const base = vs.start + item.start;
-  const times = [...item.text.matchAll(TIME_RE)];
-  const splices: Splice[] = [];
-
-  const nameMatch = new RegExp(
-    `(^|[^\\w-])(${escapeRe(animationName)})([^\\w-]|$)`,
-  ).exec(item.text);
-  const nameEnd = nameMatch
-    ? nameMatch.index + nameMatch[1].length + nameMatch[2].length
-    : item.text.length;
-  const anchor = base + nameEnd;
-
-  // Both times absent: insert `<duration> <delay>` as one token pair after the
-  // name, so duration-before-delay order is guaranteed.
-  if (!times.length && changes.duration !== undefined) {
-    const parts = [formatTime(changes.duration, "ms")];
-    if (changes.delay !== undefined)
-      parts.push(formatTime(changes.delay, "ms"));
-    return {
-      splices: [{ start: anchor, end: anchor, text: ` ${parts.join(" ")}` }],
-    };
-  }
-
-  if (changes.duration !== undefined) {
-    const t = times[0];
-    if (t)
-      splices.push({
-        start: base + t.index!,
-        end: base + t.index! + t[0].length,
-        text: formatTime(changes.duration, t[2] as "s" | "ms"),
-      });
-    else
-      splices.push({
-        start: anchor,
-        end: anchor,
-        text: ` ${formatTime(changes.duration, "ms")}`,
-      });
-  }
-  if (changes.delay !== undefined) {
-    const t2 = times[1];
-    if (t2)
-      splices.push({
-        start: base + t2.index!,
-        end: base + t2.index! + t2[0].length,
-        text: formatTime(changes.delay, t2[2] as "s" | "ms"),
-      });
-    else if (times[0]) {
-      const after = base + times[0].index! + times[0][0].length;
-      splices.push({
-        start: after,
-        end: after,
-        text: ` ${formatTime(changes.delay, "ms")}`,
-      });
-    } else {
-      return {
-        error: `cannot set delay on '${animationName}': shorthand has no duration`,
-      };
+/** Top-level whitespace-separated tokens of one `animation:` item. */
+function itemTokens(item: string): { text: string; start: number }[] {
+  const out: { text: string; start: number }[] = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i <= item.length; i++) {
+    const ch = item[i];
+    if (i === item.length || (depth === 0 && /\s/.test(ch))) {
+      if (start !== -1) out.push({ text: item.slice(start, i), start });
+      start = -1;
+      continue;
     }
+    if (start === -1) start = i;
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
   }
-  return { splices };
+  return out;
+}
+
+const PLAIN_TIME = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:ms|s)$/;
+
+/** The duration and delay tokens of one `animation:` item, in that order. */
+const itemTimes = (item: string) =>
+  itemTokens(item).filter(
+    (t) => PLAIN_TIME.test(t.text) || /^(?:calc|var)\(/.test(t.text),
+  );
+
+/** `text` rewritten to `ms`, or shifted by `ms - from` when it is a formula; null when neither can be written. */
+function retimed(text: string, ms: number, from?: number): string | null {
+  const v = text.trim();
+  if (PLAIN_TIME.test(v)) return formatTime(ms, unitOf(v));
+  if (from === undefined) return formatTime(ms, "ms");
+  const inner = /^calc\(([\s\S]*)\)$/.exec(v)?.[1].trim();
+  if (inner === undefined) return null;
+  // A trailing `+ 1s` or `- 1s` term takes the shift; it is outside any parens.
+  const tail = /^([\s\S]*\S)\s+([+-])\s+((?:\d*\.)?\d+)(ms|s)$/.exec(inner);
+  const unit = tail?.[4] === "ms" ? "ms" : "s";
+  const was = tail
+    ? Number(tail[3]) * (unit === "s" ? 1000 : 1) * (tail[2] === "-" ? -1 : 1)
+    : 0;
+  const now = was + ms - from;
+  const body = tail ? tail[1] : inner;
+  return Math.abs(now) < 0.5
+    ? `calc(${body})`
+    : `calc(${body} ${now < 0 ? "-" : "+"} ${formatTime(Math.abs(now), unit)})`;
 }
 
 /** Insert `<indent><prop>: <value>;` on its own line after `anchor`. */
@@ -177,84 +150,123 @@ function insertLonghand(
 }
 
 /**
- * Rewrite `animation-delay` and/or `animation-duration` for the animation named
- * `animationName` on the rule/`:state()` block matching `selector`. Handles the
- * `animation:` shorthand and longhand declarations, and inserts a longhand
- * declaration when the property is absent.
+ * Rewrite the delay and/or duration of the animation named `animationName` where the
+ * player reads it: the rule's `animation:` item, a longhand after it, or a new longhand
+ * (on a symbol instance too). `selector` may name a drawn copy or symbol part.
  */
 export function retimeAnimation(
   source: string,
   selector: string,
   animationName: string,
-  changes: RetimeChanges,
+  { from, ...changes }: RetimeChanges,
 ): TimelineEditResult {
   if (changes.delay === undefined && changes.duration === undefined)
     return fail("no changes requested");
-
   const cur = parseCurrent(source);
   if (typeof cur === "string") return fail(cur);
-  const errsBefore = cur.errs;
+  const { base } = parseSelectorArg(selector);
+  const rule =
+    ruleSelectorFor(source, base) + selector.trim().slice(base.length);
+  let out = source;
+  for (const key of ["duration", "delay"] as const) {
+    const ms = changes[key];
+    if (ms === undefined) continue;
+    const r = retimeOne(out, rule, animationName, key, ms, from?.[key]);
+    if (!r.ok) return r;
+    out = r.source;
+  }
+  return commitValidated(out, cur.errs);
+}
 
-  const resolved = resolveDeclarations(cur.sheet.rules, selector);
-  if ("error" in resolved) return fail(resolved.error);
-  const decls = resolved.declarations;
-
-  const shorthand = decls.find(
-    (d) =>
-      d.property === "animation" &&
-      includesName(
-        source.slice(d.valueSpan.start, d.valueSpan.end),
-        animationName,
-      ),
+function retimeOne(
+  source: string,
+  selector: string,
+  animationName: string,
+  key: "delay" | "duration",
+  ms: number,
+  from: number | undefined,
+): TimelineEditResult {
+  const own = ruleDeclarations(source, selector);
+  if ("error" in own) return fail(own.error);
+  const prop = `animation-${key}`;
+  const loc = locateTiming(
+    source,
+    [...inheritedDeclarations(source, selector), ...own.declarations],
+    animationName,
+    prop,
   );
+  if (!loc)
+    return fail(`animation '${animationName}' not found on '${selector}'`);
+  const bound = `its ${key} is set by a variable; change that instead`;
+  const isOwn = (d: Declaration) => own.declarations.includes(d);
+  const items = loc.at
+    ? splitTopLevel(
+        source.slice(loc.at.decl.valueSpan.start, loc.at.decl.valueSpan.end),
+      )
+    : [];
 
-  let splices: Splice[];
-  if (shorthand) {
-    const r = shorthandSplices(source, shorthand, animationName, changes);
-    if ("error" in r) return fail(r.error);
-    splices = r.splices;
-  } else {
-    // Longhand: anchored by an `animation-name` declaring this animation.
-    // NOTE: single-animation longhand only; comma-listed longhand would need
-    // per-index targeting, which no timeline scene uses today.
-    const nameDecl = decls.find(
-      (d) =>
-        d.property === "animation-name" &&
-        includesName(
-          source.slice(d.valueSpan.start, d.valueSpan.end),
-          animationName,
-        ),
-    );
-    if (!nameDecl)
-      return fail(`animation '${animationName}' not found on '${selector}'`);
-    splices = [];
-    const each: [keyof RetimeChanges, string][] = [
-      ["duration", "animation-duration"],
-      ["delay", "animation-delay"],
-    ];
-    for (const [key, prop] of each) {
-      const ms = changes[key];
-      if (ms === undefined) continue;
-      const existing = decls.find((d) => d.property === prop);
-      if (existing) {
-        const cur = source.slice(
-          existing.valueSpan.start,
-          existing.valueSpan.end,
-        );
-        splices.push({
-          start: existing.valueSpan.start,
-          end: existing.valueSpan.end,
-          text: formatTime(ms, unitOf(cur)),
-        });
-      } else {
-        splices.push(
-          insertLonghand(source, nameDecl, prop, formatTime(ms, "ms")),
-        );
-      }
+  if (loc.at?.kind === "shorthand" && isOwn(loc.at.decl)) {
+    const item = items[loc.index];
+    const at = loc.at.decl.valueSpan.start + item.start;
+    const times = itemTimes(item.text);
+    const nth = key === "duration" ? 0 : 1;
+    const t = times[nth];
+    if (t) {
+      const text = retimed(t.text, ms, from);
+      if (text === null) return fail(bound);
+      const start = at + t.start;
+      return {
+        ok: true,
+        source: applySplices(source, [
+          { start, end: start + t.text.length, text },
+        ]),
+      };
     }
+    // A lone time is the duration, so a delay follows it and a duration follows the name.
+    const after =
+      nth === 1
+        ? times[0]
+        : itemTokens(item.text).find((x) => x.text === animationName);
+    if (!after)
+      return fail(
+        `cannot set delay on '${animationName}': shorthand has no duration`,
+      );
+    const p = at + after.start + after.text.length;
+    return {
+      ok: true,
+      source: applySplices(source, [
+        { start: p, end: p, text: ` ${formatTime(ms, "ms")}` },
+      ]),
+    };
   }
 
-  return commitValidated(applySplices(source, splices), errsBefore);
+  // A longhand holds one time per animation; the others keep what they had.
+  const had = Array.from({ length: loc.slots }, (_, i) =>
+    loc.at?.kind === "longhand"
+      ? items[i % items.length].text.trim()
+      : ((loc.at && itemTimes(items[i].text)[key === "duration" ? 0 : 1])
+          ?.text ?? "0ms"),
+  );
+  const text = retimed(had[loc.index], ms, from);
+  if (text === null) return fail(bound);
+  had[loc.index] = text;
+  const list = had.join(", ");
+  if (loc.at && isOwn(loc.at.decl)) {
+    const { start, end } = loc.at.decl.valueSpan;
+    return {
+      ok: true,
+      source: applySplices(source, [{ start, end, text: list }]),
+    };
+  }
+  if (isOwn(loc.anchor))
+    return {
+      ok: true,
+      source: applySplices(source, [
+        insertLonghand(source, loc.anchor, prop, list),
+      ]),
+    };
+  // The symbol or repeated rule plays it, so only this instance is retimed.
+  return setDeclaration(source, selector, prop, list);
 }
 
 // --- animation timing function -----------------------------------------------
@@ -263,15 +275,16 @@ export function retimeAnimation(
 const ITEM_EASING_RE =
   /(?:cubic-bezier|steps|linear)\([^)]*\)|(?<![\w-])(?:ease-in-out|ease-in|ease-out|ease|linear|step-start|step-end)(?![\w-])/;
 
-/** Where the animation's timing function is decided, following the player's shorthand-then-longhand order. */
+/** Where the animation's `longhand` value is decided, following the player's shorthand-then-longhand order. */
 function locateTiming(
   source: string,
   decls: Declaration[],
   animationName: string,
+  longhand = "animation-timing-function",
 ): {
   slots: number;
   index: number;
-  /** The declaration that decides the timing; null when it is the default. */
+  /** The declaration that decides the value; null when it is the default. */
   at: { decl: Declaration; kind: "shorthand" | "longhand" } | null;
   /** Anchor for inserting a longhand. */
   anchor: Declaration;
@@ -283,12 +296,11 @@ function locateTiming(
   let anchor: Declaration | null = null;
   let at: { decl: Declaration; kind: "shorthand" | "longhand" } | null = null;
   for (const d of decls) {
-    if (d.property === "animation-timing-function")
-      at = { decl: d, kind: "longhand" };
+    if (d.property === longhand) at = { decl: d, kind: "longhand" };
     // The shorthand resets every longhand before it.
     else if (d.property === "animation") at = { decl: d, kind: "shorthand" };
     else if (d.property !== "animation-name") continue;
-    if (d.property === "animation-timing-function") continue;
+    if (d.property === longhand) continue;
     const items = splitTopLevel(text(d));
     const i = items.findIndex((it) => includesName(it.text, animationName));
     if (i !== -1) [slots, index, anchor] = [items.length, i, d];
@@ -1269,51 +1281,64 @@ export function offsetAtTime(
   return { offset: reversed ? 1 - p : p };
 }
 
-/** Timing of `animationName` on the node `selector` names, from the built scene. */
-function timingFor(
+const WARPED =
+  "this element's time is shifted, scaled or remapped; edit its keyframes in the source";
+
+/** The first node `base` draws that `match` accepts, and whether its clock differs from the scene's. */
+function builtNode(
   sheet: StyleSheet,
-  selector: string,
-  animationName: string,
-): AnimTiming | string {
+  base: string,
+  match: (n: SceneNode) => boolean = () => true,
+): { node: SceneNode; warped: boolean } | null | string {
   let root: SceneNode;
   try {
     root = buildSceneGraph(sheet);
   } catch (e) {
     return `scene does not build: ${e instanceof Error ? e.message : String(e)}`;
   }
-  const { base, state } = parseSelectorArg(selector);
-  let warped = false;
-  let found = null as AnimTiming | null;
-  const walk = (n: SceneNode, inheritedWarp: boolean): boolean => {
-    const w =
-      inheritedWarp ||
+  const walk = (
+    n: SceneNode,
+    inherited: boolean,
+  ): { node: SceneNode; warped: boolean } | null => {
+    const warped =
+      inherited ||
       n.timeOffset !== 0 ||
       n.timeScale !== 1 ||
       n.timeRemap !== null ||
       n.timeRemapValue !== null;
     const label = n.className ? `.${n.className}` : `#${n.id}`;
-    if (label === base || (n.className && `#${n.id}` === base)) {
-      const anims = state
-        ? (n.stateStyles.find(
-            (s) =>
-              s.name === state.name &&
-              (state.machine === null || s.machine === state.machine),
-          )?.animations ?? [])
-        : n.animations;
-      const a = anims.find((x) => x.name === animationName);
-      if (a) {
-        found = a;
-        warped = w;
-        return true;
-      }
+    if ((label === base || (n.className && `#${n.id}` === base)) && match(n))
+      return { node: n, warped };
+    for (const c of n.children) {
+      const hit = walk(c, warped);
+      if (hit) return hit;
     }
-    return n.children.some((c) => walk(c, w));
+    return null;
   };
-  walk(root, false);
-  if (!found) return `'${selector}' does not play '${animationName}'`;
-  if (warped)
-    return "this element's time is shifted, scaled or remapped; edit its keyframes in the source";
-  return found;
+  return walk(root, false);
+}
+
+/** Timing of `animationName` on the node `selector` names, from the built scene. */
+function timingFor(
+  sheet: StyleSheet,
+  selector: string,
+  animationName: string,
+): AnimTiming | string {
+  const { base, state } = parseSelectorArg(selector);
+  const played = (n: SceneNode) =>
+    (state
+      ? (n.stateStyles.find(
+          (s) =>
+            s.name === state.name &&
+            (state.machine === null || s.machine === state.machine),
+        )?.animations ?? [])
+      : n.animations
+    ).find((x) => x.name === animationName);
+  const hit = builtNode(sheet, base, (n) => !!played(n));
+  if (typeof hit === "string") return hit;
+  if (!hit) return `'${selector}' does not play '${animationName}'`;
+  // Machine states run on the scene clock, whatever scopes their element.
+  return hit.warped && !state ? WARPED : played(hit.node)!;
 }
 
 // Stops this close to the target time (ms) are reused rather than doubled.
@@ -1502,7 +1527,10 @@ export function addAnimation(
       `'${property}' is already animated by '${taken}', which comes from its symbol`,
     );
 
-  const { base } = parseSelectorArg(selector);
+  const { base, state } = parseSelectorArg(selector);
+  const built = builtNode(cur.sheet, base);
+  if (typeof built === "string") return fail(built);
+  if (built?.warped && !state) return fail(WARPED);
   const name = freshName(cur.sheet, editTrackStem(base, property));
   const pct = round2((timeMs / duration) * 100);
   const start =
