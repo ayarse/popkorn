@@ -95,6 +95,7 @@ node id(s) under **Details**:
 | `filter/box-shadow not exported` | Lottie carries `blur()` then one `drop-shadow()` (a plain `box-shadow` counts as one), not `inset` or spread shadows, several shadows, or other CSS filters. | Yes, as-is |
 | `text or image used as a mask not exported` | The mask would be empty, so the element exports unmasked. | Yes, as-is |
 | `dense particles exported with only some grains` | Every grain is a shape with its own keyframes, so the file keeps 1,000 per field. | Yes, as-is |
+| `overlapping particles don't add up to a glow` | Lottie blends the whole field with what is behind it, so grains cover each other instead of adding their light. | Yes, as-is |
 | `particles with emit-from need a browser to export` | Reading the source shape's pixels needs a browser canvas, so the exporter drops them when run in Node or Bun. | Yes, as-is |
 | `conic gradient not exported` | Lottie only defines linear and radial gradients. | Yes, as-is |
 | `animated z-index uses its first-frame order` | Lottie layer order is fixed at export time. | Yes, as-is |

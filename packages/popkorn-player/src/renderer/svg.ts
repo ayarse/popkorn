@@ -522,7 +522,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
       }
       this.setAttr(inner, "preserveAspectRatio", "none");
       this.setHref(inner, src);
-      this.setOpacityAttr(outer);
+      this.setBlitAttrs(outer);
       return;
     }
 
@@ -534,7 +534,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     this.setAttr(el, "width", w > 0 ? String(w) : null);
     this.setAttr(el, "height", h > 0 ? String(h) : null);
     this.setHref(el, src);
-    this.setOpacityAttr(el);
+    this.setBlitAttrs(el);
   }
 
   /** Grains as pixels in a canvas inside the SVG: one element, however many grains. */
@@ -569,7 +569,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     this.setAttr(el, "height", String(h));
     // The grains are already in device px, so undo the group's transform.
     this.setAttr(el, "transform", matrixToSVG(invertMatrix(ctm)));
-    this.setOpacityAttr(el);
+    this.setBlitAttrs(el);
   }
 
   rasterize(
@@ -601,11 +601,17 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
   }
 
   // Leaf alpha from the walk; an isolated group's opacity rides its compositeGroup wrapper instead.
-  private setOpacityAttr(el: SVGElement): void {
+  private setBlitAttrs(el: SVGElement): void {
     this.setAttr(
       el,
       "opacity",
       this.opacity === 1 ? null : String(this.opacity),
+    );
+    // mix-blend-mode has no presentation attr; 'normal' clears it.
+    this.setAttr(
+      el,
+      "style",
+      this.blendMode === "normal" ? null : `mix-blend-mode:${this.blendMode}`,
     );
   }
 
@@ -890,13 +896,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
       "paint-order",
       this.paintOrder === "stroke" ? "stroke" : null,
     );
-    this.setOpacityAttr(el);
-    // mix-blend-mode has no presentation attr; 'normal' clears it.
-    this.setAttr(
-      el,
-      "style",
-      this.blendMode === "normal" ? null : `mix-blend-mode:${this.blendMode}`,
-    );
+    this.setBlitAttrs(el);
   }
 
   private ensureGradient(id: string, g: GradientData, bounds: PaintBox): void {

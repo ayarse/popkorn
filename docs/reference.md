@@ -774,8 +774,8 @@ may still change.
 | `count` | no: how many grains | 0 |
 | `x`, `y` | center of the grain | 0 |
 | `size` | diameter | 1 |
-| `grain-opacity` | 0 to 1 | 1 |
-| `fill-position` | 0 to 1 along a gradient `fill` | 0 |
+| `grain-opacity` | 0 to 1, or a percentage | 1 |
+| `fill-position` | 0 to 1, or a percentage, along a gradient `fill` | 0 |
 | `emit-from` | no: `#id` of a node to break into grains | none |
 
 - Inside these formulas `sibling-index()` is the grain's number (from 1),
@@ -793,8 +793,8 @@ may still change.
 - `emit-from: #id` spreads the grains over that node's opaque pixels and stops
   drawing the node itself. The node is read once, at rest: its own animation,
   visibility window and `opacity` don't change the grains. Each grain gets its
-  spot as `var(--source-x)` and `var(--source-y)`. Leave out `fill` and each grain keeps the color of the pixel
-  it came from.
+  spot as `var(--source-x)` and `var(--source-y)`. Leave out `fill` and each
+  grain keeps the color of the pixel it came from.
 - `:root` variables in a formula are read when the scene loads, so `setVariable`
   doesn't change them. `input(pointer.x)` and other inputs are live.
 

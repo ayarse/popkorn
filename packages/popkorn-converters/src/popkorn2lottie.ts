@@ -2053,6 +2053,9 @@ export class Converter {
     if (!field) return;
     if (field.count < field.total)
       this.skip("dense particles exported with only some grains", node);
+    // Lottie blends a layer as a whole, so its dots cover each other.
+    if (node.mixBlendMode === "plus-lighter" && field.count > 1)
+      this.skip("overlapping particles don't add up to a glow", node);
     // Listing the losses never reads the source, so only a real export can tell.
     if (this.grains && field.sourceNode && !field.source)
       this.skip("particles with emit-from need a browser to export", node);

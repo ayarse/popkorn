@@ -12,6 +12,8 @@ const PLAIN: Record<string, string> = {
   "filter/box-shadow not exported": "Some shadows and filters",
   "dense particles exported with only some grains":
     "Dense particles (only 1,000 grains of each are kept)",
+  "overlapping particles don't add up to a glow":
+    "Glow where particles overlap",
   "particles with emit-from need a browser to export":
     "Particles made from another shape",
   "conic gradient not exported":

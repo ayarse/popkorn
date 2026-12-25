@@ -515,6 +515,7 @@ export class RenderLoop {
     return (
       this.clockMoves() ||
       this.interactionManager.tweening ||
+      this.unsampled.length > 0 ||
       !!this.renderer.hasPendingImages?.()
     );
   }
@@ -1108,8 +1109,8 @@ export class RenderLoop {
     const field = node.particles!;
     const { renderer } = this;
     if (!renderer.drawParticles) return;
-    // Keeps the loop awake: grains move with the clock.
-    this.variableResolver.resolveInput("time");
+    // Keeps the loop awake while the grains move with the clock.
+    if (field.inputs.has("time")) this.variableResolver.resolveInput("time");
     if (field.sourceNode && !field.source) return;
     renderer.drawParticles(
       field,
@@ -1124,7 +1125,10 @@ export class RenderLoop {
 
   /** Read each `emit-from` source once, at rest, so the grains don't depend on when the field is first drawn. */
   private sampleSources(root: SceneNode): void {
-    if (!this.renderer.drawParticles || !this.renderer.rasterize) return;
+    if (!this.renderer.drawParticles || !this.renderer.rasterize) {
+      this.unsampled = [];
+      return;
+    }
     if (typeof document !== "undefined" && document.fonts?.status === "loading")
       return;
     this.restInput.time = 0;

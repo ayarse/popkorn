@@ -26,6 +26,8 @@ const DEFAULTS: Record<ParticleProp, number> = {
   "grain-opacity": 1,
   "fill-position": 0,
 };
+/** Properties from 0 to 1, where 50% is 0.5. */
+const FRACTIONS = new Set<ParticleProp>(["grain-opacity", "fill-position"]);
 export const MAX_PARTICLES = 2_000_000;
 
 const BLOCK = 512;
@@ -106,7 +108,12 @@ export class ParticleField {
     this.formulas = Object.values(formulas).filter((v) => v !== undefined);
     for (const p of PARTICLE_PROPS) {
       const v = formulas[p];
-      this.roots.push(v ? this.value(v) : this.constant(DEFAULTS[p], ""));
+      const t = v ? this.value(v) : this.constant(DEFAULTS[p], "");
+      this.roots.push(
+        t.unit === "%" && FRACTIONS.has(p)
+          ? this.node("*", [t, this.constant(0.01, "")], "")
+          : t,
+      );
     }
   }
 
@@ -245,12 +252,16 @@ export class ParticleField {
     if (e.type === "calc-binary") {
       const l = this.expr(e.left);
       const r = this.expr(e.right);
-      return this.node(e.op, [l, r], l.unit || r.unit);
+      // A ratio of two units has none.
+      const ratio = e.op === "/" && l.unit && r.unit;
+      return this.node(e.op, [l, r], ratio ? "" : l.unit || r.unit);
     }
     if (e.name === "sibling-count") return this.constant(this.total, "");
     if (e.name === "sibling-index")
       return this.term("index", FIXED, "leaf", [], "", { fill: (i) => i + 1 });
     const args = e.args.map((a) => this.expr(a));
+    // The unit any argument has, as in evalCalcFunction.
+    const shared = args.find((a) => a.unit)?.unit ?? "";
     if (TRIG.has(e.name)) {
       const rad =
         args[0].unit === "deg"
@@ -260,12 +271,12 @@ export class ParticleField {
     }
     // Folded pairwise so every kernel takes at most two inputs.
     if (e.name === "min" || e.name === "max" || e.name === "hypot")
-      return args.reduce((a, b) => this.node(e.name, [a, b], a.unit));
+      return args.reduce((a, b) => this.node(e.name, [a, b], shared));
     if (e.name === "clamp")
       return this.node(
         "max",
-        [args[0], this.node("min", [args[1], args[2]], args[1].unit)],
-        args[1].unit,
+        [args[0], this.node("min", [args[1], args[2]], shared)],
+        shared,
       );
     if (e.name === "round") {
       const step = args[1] ?? this.constant(1, "");
@@ -276,7 +287,7 @@ export class ParticleField {
         "to-zero": "trunc",
       }[e.strategy ?? "nearest"];
       const q = this.node(op, [this.node("/", [args[0], step], "")], "");
-      return this.node("*", [q, step], args[0].unit);
+      return this.node("*", [q, step], shared);
     }
     if (e.name === "log" && args[1])
       return this.node(
@@ -288,7 +299,7 @@ export class ParticleField {
       ? "deg"
       : UNITLESS.has(e.name)
         ? ""
-        : args[0].unit;
+        : shared;
     return this.node(e.name, args, unit);
   }
 

@@ -276,3 +276,26 @@ test("the particle ceiling covers the whole scene, repeat copies included", () =
   const nan = "#n { type: particles; count: calc(sqrt(-1)); }";
   expect(() => build(3, MAX_PARTICLES / 2, nan)).toThrow("particles in all");
 });
+
+test("percentages are fractions in grain-opacity and fill-position", () => {
+  const first = (value: string) => {
+    const f = field(
+      `count: 2; grain-opacity: ${value}; fill-position: ${value};`,
+    );
+    f.update(env(1000));
+    expect(f.out["fill-position"][0]).toBe(f.out["grain-opacity"][0]);
+    return f.out["grain-opacity"][0];
+  };
+  expect(first("50%")).toBe(0.5);
+  expect(first("0.5")).toBe(0.5);
+  expect(first("calc(100% - input(time) * 0.02%)")).toBeCloseTo(0.8);
+  expect(first("calc(sibling-index() * 25%)")).toBe(0.25);
+  expect(first("max(0, 100% - input(time) * 0.02%)")).toBeCloseTo(0.8);
+  // A ratio of percentages is already a plain number.
+  expect(first("calc(50% / 100%)")).toBe(0.5);
+  const f = field("count: 2; grain-opacity: random(per-element, 20%, 40%);");
+  f.update(env(0));
+  const rolled = f.out["grain-opacity"][0];
+  expect(rolled).toBeGreaterThanOrEqual(0.2);
+  expect(rolled).toBeLessThan(0.4);
+});

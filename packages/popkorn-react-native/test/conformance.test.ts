@@ -76,6 +76,7 @@ function mockSkia() {
     drawCircle: (_x: number, _y: number, _r: number, p: any) => record('drawCircle', p),
     drawPath: (_path: unknown, p: any) => record('drawPath', p),
     drawText: (t: string, _x: number, _y: number, p: any, font: any) => { texts.push({ text: t, italic: font?.__italic === true }); record('drawText', p); },
+    drawAtlas: (_img: unknown, _srcs: unknown, _xforms: unknown, p: any) => record('drawAtlas', p),
     drawImageRect: (_img: unknown, _src: unknown, _dest: unknown, _p: any) => draws.push({ op: 'drawImageRect' }),
   };
 
@@ -85,6 +86,8 @@ function mockSkia() {
     Paint: makePaint,
     Color: (css: string) => Object.assign(new Float32Array([0, 0, 0, 1]), { __css: css }) as SkColorMock,
     Path: { Make: makePath },
+    RSXform: () => ({ set: () => {} }),
+    Surface: { Make: () => ({ getCanvas: () => ({ drawCircle: () => {} }), flush: () => {}, makeImageSnapshot: () => ({}) }) },
     XYWHRect: (x: number, y: number, w: number, h: number) => ({ x, y, w, h }),
     RRectXY: (rect: unknown, rx: number, ry: number) => ({ rect, rx, ry }),
     Shader: {

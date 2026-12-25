@@ -1555,4 +1555,10 @@ test("particles export as keyframed dots, in masks too", () => {
   expect(popkornExportWarnings(field(5000), { timed: true })).toEqual(
     dense.warnings,
   );
+  const glow = (count: number) =>
+    convertPopkorn(field(count, "mix-blend-mode: plus-lighter;"), {
+      durationMs: 100,
+    }).warnings;
+  expect(glow(3)).toEqual(["overlapping particles don't add up to a glow: #p"]);
+  expect(glow(1)).toEqual([]);
 });

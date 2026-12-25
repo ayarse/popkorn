@@ -141,6 +141,47 @@ test("scenes that keep changing never idle", () => {
   expect(run(160)).toBe(10);
 });
 
+test("particles idle unless a formula reads the time", () => {
+  const over: Partial<Renderer> = {
+    drawParticles: (field, env) => field.updateUniforms(env),
+  };
+  const frames = (x: string) => {
+    const src = `:root { --t: input(time); } #p { type: particles; count: 3; x: ${x}; }`;
+    const { loop } = load(src, over);
+    loop.start();
+    run(3000);
+    const n = run(160);
+    loop.stop();
+    return n;
+  };
+  expect(frames("random(per-element, 0px, 9px)")).toBe(0);
+  expect(frames("calc(input(cursor.x) * 1px)")).toBe(0);
+  expect(frames("calc(input(time) * 1px)")).toBe(10);
+  expect(frames("calc(var(--t) * 1px)")).toBe(10);
+});
+
+test("a still emit-from field stays awake until its source is read", () => {
+  let img: { data: Uint8ClampedArray; width: number; height: number } | null =
+    null;
+  const over: Partial<Renderer> = {
+    drawParticles: () => {},
+    rasterize: () => img,
+  };
+  const { loop, root } = load(
+    `#s { ${BOX} } #p { type: particles; count: 3; emit-from: #s; x: var(--source-x); }`,
+    over,
+  );
+  loop.start();
+  run(1000);
+  expect(pending).not.toBeNull();
+  img = { data: new Uint8ClampedArray([0, 0, 0, 255]), width: 1, height: 1 };
+  run(1000);
+  expect(pending).toBeNull();
+  expect(
+    root.children.find((n) => n.particles)!.particles!.source,
+  ).not.toBeNull();
+});
+
 test("time-offset and visibility windows run to their real end, then idle", () => {
   const scoped = `#g { type: group; time-offset: 1.5s; time-scale: 0.5; > #a { ${BOX} animation: move 1s forwards; } } ${MOVE}`;
   expect(sceneLastChange(buildSceneGraph(parse(scoped)))).toBe(3500);
