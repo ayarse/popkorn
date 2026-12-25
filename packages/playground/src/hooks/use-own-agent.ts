@@ -37,6 +37,8 @@ const STORAGE_KEY = "popkorn.agent.mcp-session";
 
 // NOTE: the protocol has no turn id; a turn starts at announce(request) or after this idle gap between tool calls.
 const AGENT_TURN_GAP_MS = 60_000;
+// Well inside the relay's 30s limit on a tool call.
+const LOTTIE_CHECK_MS = 10_000;
 let agentTurn = 0;
 let lastAgentCall = 0;
 
@@ -86,6 +88,11 @@ export async function liveToolContext(
       (await loadChunk(import("@/lib/frame-sheet"))).renderFrameSheet(
         src,
         args,
+      ),
+    lottieWarnings: async (src) =>
+      (await loadChunk(import("@/lib/lottie-export"))).lottieWarningsInWorker(
+        src,
+        { signal: AbortSignal.timeout(LOTTIE_CHECK_MS) },
       ),
   };
 }

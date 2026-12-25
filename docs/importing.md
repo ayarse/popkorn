@@ -41,12 +41,11 @@ the left rail, or switch to [Edit mode](edit-mode.md) to tweak values by hand.
 
 ### 3. Check the export warnings
 
-The workspace defaults to the **Lottie** export target after an import. While
-you and your agent work, Popkorn continuously checks the scene against the
-Lottie exporter. If an edit introduces something Lottie cannot carry (such as
-`:hover`, `transition`, text, or an unsupported filter), your agent's edit
-response says so, and exporting to Lottie lists what won't carry over before you
-download.
+The workspace defaults to the **Lottie** export target after an import. If
+the scene uses something Lottie cannot carry (such as `:hover`, `transition`,
+text, or an unsupported filter), your agent is told when it calls
+`render_frames`, and exporting to Lottie lists what won't carry over before you
+download. Very large scenes are not checked.
 
 Fix those warnings if you plan to ship Lottie, or switch to the Popkorn player
 if you intentionally added interactivity. See [Exporting to

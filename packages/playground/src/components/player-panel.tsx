@@ -32,7 +32,7 @@ import {
 } from "@/components/player/view-controls";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import type { LottieCompat } from "@/hooks/use-lottie-compat";
+import { useLottieCompat } from "@/hooks/use-lottie-compat";
 import type { CommunityScene } from "@/hooks/use-scene";
 import type { ExportTarget } from "@/lib/export-target";
 
@@ -53,7 +53,6 @@ export function PlayerPanel({
   onSelectMany,
   exportTarget,
   onExportTargetChange,
-  lottieCompat,
   selectedSelector,
   onClearSelection,
   onEdit,
@@ -82,7 +81,6 @@ export function PlayerPanel({
   onSelectMany: (selected: Selection[]) => void;
   exportTarget: ExportTarget;
   onExportTargetChange: (target: ExportTarget) => void;
-  lottieCompat: LottieCompat;
   selectedSelector?: string | null;
   onClearSelection?: () => void;
   /** Applies canvas edits (move/resize/rotate); without it edit mode only selects. */
@@ -102,9 +100,12 @@ export function PlayerPanel({
   // Right-click context menu over the player area ({x,y} | null).
   const [bgMenu, setBgMenu] = useState<{ x: number; y: number } | null>(null);
   const eventBadge = useEventBadge(player);
-  const { exporting, prompt, closePrompt, runExport, cancelExport } = useExport(
+  const { exporting, prompt, closePrompt, runExport, cancelExport } =
+    useExport(source);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const lottieCompat = useLottieCompat(
     source,
-    lottieCompat,
+    exportMenuOpen || showEmbed || prompt !== null,
   );
 
   const [sceneRoot, setSceneRoot] = useState<SceneNode | null>(null);
@@ -154,6 +155,8 @@ export function PlayerPanel({
           <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
           <ExportMenu
             exporting={exporting}
+            onOpenChange={setExportMenuOpen}
+            checkingLottie={lottieCompat.checking}
             onExport={runExport}
             onDownloadScene={() => downloadScene(source)}
             onEmbedPopkorn={() => setShowEmbed(true)}

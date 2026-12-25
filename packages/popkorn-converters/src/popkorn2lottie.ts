@@ -383,6 +383,10 @@ function dropShadow(rec: Rec, ix: number): Item {
 }
 
 const MAX_FRAMES = 3600;
+/** Node samples a check may hold (about 1 KB each); past this it can exhaust a browser tab. */
+const MAX_CHECK_SAMPLES = 1_000_000;
+/** What a check says of a scene over its limit. */
+export const TOO_LARGE_TO_CHECK = "scene too large to check for Lottie";
 /** Every exported grain is a shape with keyframes of its own, so a file can only hold so many. */
 const MAX_GRAINS = 1000;
 // Grains are small and many: looser fits, which a dot hides.
@@ -1327,6 +1331,8 @@ export class Converter {
   timed = false;
   /** False only lists what a particle field would lose. */
   grains = true;
+  /** Throws `TOO_LARGE_TO_CHECK` rather than sample more than this. */
+  maxSamples = Number.POSITIVE_INFINITY;
 
   /** Whether a value reads an input() the per-frame sampling can't capture. */
   private isLive(value: Value): boolean {
@@ -1415,6 +1421,9 @@ export class Converter {
       for (const c of node.children) collect(c);
     };
     collect(root);
+    // Every node is sampled on each frame and half-frame.
+    if (recs.size * op * 2 > this.maxSamples)
+      throw new Error(TOO_LARGE_TO_CHECK);
 
     // The last frame samples just before the loop wraps to 0.
     const seek = (fi: number) => {
@@ -2361,12 +2370,16 @@ function trItem(
   };
 }
 
-/** Convert Popkorn source to a Lottie animation object. No file I/O — safe for browser use. */
+/** Convert Popkorn source to a Lottie animation object. No file I/O — safe for browser use. `check`: throws on a scene too large to convert just to look at. */
 export function convertPopkorn(
   source: string,
-  opts: { fps?: number; durationMs?: number } = {},
+  {
+    check = false,
+    ...opts
+  }: { fps?: number; durationMs?: number; check?: boolean } = {},
 ): { lottie: LottieJson; warnings: string[] } {
   const c = new Converter();
+  if (check) c.maxSamples = MAX_CHECK_SAMPLES;
   const lottie = c.convert(source, opts);
   return { lottie, warnings: c.warnings };
 }
@@ -2380,6 +2393,13 @@ export function popkornExportWarnings(
   c.reduce = false;
   c.timed = timed;
   c.grains = false;
-  c.convert(source);
+  c.maxSamples = MAX_CHECK_SAMPLES;
+  try {
+    c.convert(source);
+  } catch (e) {
+    if (e instanceof Error && e.message === TOO_LARGE_TO_CHECK)
+      return [TOO_LARGE_TO_CHECK];
+    throw e;
+  }
   return c.warnings;
 }

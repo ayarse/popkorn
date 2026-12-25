@@ -4,6 +4,7 @@ import {
   FileCode,
   FileJson,
   Film,
+  Loader2,
   Video,
   X,
 } from "lucide-react";
@@ -28,20 +29,24 @@ import type { ExportFormat } from "./use-export";
 /** Export dropdown (Lottie / MP4 / GIF / Popkorn player); trigger shows progress. */
 export function ExportMenu({
   exporting,
+  onOpenChange,
   onExport,
   onDownloadScene,
   onEmbedPopkorn,
   onCancel,
+  checkingLottie,
   lottieBytes,
   popkornBytes,
   exportTarget,
   onExportTargetChange,
 }: {
   exporting: { format: ExportFormat; progress: number } | null;
+  onOpenChange: (open: boolean) => void;
   onExport: (format: ExportFormat) => void;
   onDownloadScene: () => void;
   onEmbedPopkorn: () => void;
   onCancel: () => void;
+  checkingLottie: boolean;
   lottieBytes: number | null;
   popkornBytes: number;
   exportTarget: ExportTarget;
@@ -51,7 +56,7 @@ export function ExportMenu({
   const canExportMp4 = typeof VideoEncoder !== "undefined";
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={onOpenChange}>
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
@@ -85,6 +90,13 @@ export function ExportMenu({
               <FileJson className="size-3.5" />
               Lottie (.json)
             </span>
+            {checkingLottie && (
+              <Loader2
+                role="img"
+                aria-label="Working out the file size"
+                className="size-3.5 animate-spin text-muted-foreground"
+              />
+            )}
             {lottieBytes !== null && (
               <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                 {humanBytes(lottieBytes)}

@@ -15,6 +15,7 @@ import {
   Converter,
   convertPopkorn,
   popkornExportWarnings,
+  TOO_LARGE_TO_CHECK,
 } from "./popkorn2lottie.js";
 
 const GALLERY = join(import.meta.dir, "..", "..", "..", "examples", "popkorn");
@@ -1400,6 +1401,21 @@ test("popkornExportWarnings gives the export's warnings", () => {
   const { warnings } = convertPopkorn(src);
   expect(warnings.length).toBeGreaterThan(1);
   expect(popkornExportWarnings(src)).toEqual(warnings);
+});
+
+test("a check refuses a scene too large to sample", () => {
+  const rects = Array.from(
+    { length: 150 },
+    (_, i) => `#r${i} { type: rect; width: 9px; height: 9px; fill: #f00; }`,
+  ).join("\n");
+  const src = `:root { width: 100px; height: 100px; duration: 300s; } ${rects}`;
+  expect(popkornExportWarnings(src)).toEqual([TOO_LARGE_TO_CHECK]);
+  expect(() => convertPopkorn(src, { check: true })).toThrow(
+    TOO_LARGE_TO_CHECK,
+  );
+  const small = `:root { width: 100px; height: 100px; duration: 1s; } ${rects}`;
+  expect(popkornExportWarnings(small)).toEqual([]);
+  expect(convertPopkorn(small, { check: true })).toEqual(convertPopkorn(small));
 });
 
 test("popkornExportWarnings with timed drops what a chosen length captures", () => {

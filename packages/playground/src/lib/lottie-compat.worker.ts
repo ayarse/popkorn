@@ -1,22 +1,11 @@
 import { convertPopkorn } from "@popkorn/converters";
 
-export type CompatRequest = { id: number; source: string };
-export type CompatReply = {
-  id: number;
-  warnings: string[];
-  lottieBytes: number | null;
-};
-
-self.onmessage = (e: MessageEvent<CompatRequest>) => {
-  const { id, source } = e.data;
-  let reply: CompatReply = { id, warnings: [], lottieBytes: null };
+/** Replies with the scene's size as Lottie JSON, or null when it can't be worked out. */
+self.onmessage = (e: MessageEvent<string>) => {
+  let size: number | null = null;
   try {
-    const { lottie, warnings } = convertPopkorn(source);
-    reply = {
-      id,
-      warnings,
-      lottieBytes: new TextEncoder().encode(JSON.stringify(lottie)).length,
-    };
+    const { lottie } = convertPopkorn(e.data, { check: true });
+    size = new TextEncoder().encode(JSON.stringify(lottie)).length;
   } catch {}
-  self.postMessage(reply);
+  self.postMessage(size);
 };

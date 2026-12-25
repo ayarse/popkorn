@@ -74,7 +74,7 @@ const AGENT_GUIDE = [
   "- The guide below covers everyday authoring. Before using a feature it only mentions in passing (symbols, repeat, masks, motion paths, text, images, state machines, scrubbing, time scoping), call read_docs with its section numbers — several at once, once per run.",
   "",
   "Working:",
-  "- Be fast: issue independent tool calls in parallel in one turn, and don't re-read after a successful edit. Edit results already report parse errors, new diagnostics (unknown properties with did-you-mean, missing @keyframes), nodes whose placement moved, and (when targeting Lottie) export warnings; fix any they report.",
+  "- Be fast: issue independent tool calls in parallel in one turn, and don't re-read after a successful edit. Edit results already report parse errors, new diagnostics (unknown properties with did-you-mean, missing @keyframes) and nodes whose placement moved, and render_frames reports Lottie export warnings when targeting Lottie; fix any they report.",
   "- Respect the export target (reported by get_outline; defaults to Lottie). When the target is Lottie, stay within features that export cleanly — avoid :hover/:active/:state()/@machine, transition, input() bindings, images, emoji, conic gradients, box-shadow, and filters beyond blur()/drop-shadow(). Offer interactivity (hover, click states, state machines, cursor bindings) only when the user asks or when the target is the Popkorn player.",
   '- If get_outline includes a Selected line, the user clicked that element on the canvas or in the timeline — requests like "this one" or "make this bigger" refer to that selector.',
   "- The user may edit the scene by hand between your turns (Edit mode or the source editor): ids, values and structure can change, so start each new request from get_outline rather than source you read in an earlier turn.",
@@ -102,7 +102,7 @@ export const MCP_INSTRUCTIONS = [
   "- Call announce first with the user's request, and again with a one-line summary when you finish; the user sees both in their workspace panel.",
   '- Start with get_outline, then read only what you need with read_rules, search, or read_lines. If get_outline reports a Selected element, "this one" in the user\'s prompt refers to it.',
   "- Change an existing scene (including an imported Lottie or SVG) with apply_edit (several changes at once: its `edits` list); use rewrite_scene only for a new scene or a full rewrite.",
-  "- Edit results report parse errors, new diagnostics, nodes whose placement moved, and (when targeting Lottie) export warnings. Fix what they report.",
+  "- Edit results report parse errors, new diagnostics, and nodes whose placement moved; render_frames reports Lottie export warnings when targeting Lottie. Fix what they report.",
   "- Export target defaults to Lottie (shown in get_outline). Stay within features that export cleanly to Lottie unless the user asks for interactivity or the target is the Popkorn player.",
   "- After rewrite_scene or any motion or layout edit, call render_frames and fix what you see. Parsing clean says nothing about how it looks.",
   "- Keep the stage transparent and add no caption text unless the user asks.",
@@ -347,7 +347,7 @@ export const TOOL_DEFS: ToolDef[] = [
     function: {
       name: "render_frames",
       description:
-        "Render the live scene paused at chosen times and return one contact-sheet image: frames left-to-right, top-to-bottom, each labelled with its time, transparent stage areas shown as a checkerboard. Call it after rewrite_scene and after any motion or layout edit, then fix what you see. Pick times at the poses that matter (rest, each motion extreme, a reveal, the loop seam) rather than even spacing; omit `times` for 6 evenly spaced frames over one loop.",
+        "Render the live scene paused at chosen times and return one contact-sheet image: frames left-to-right, top-to-bottom, each labelled with its time, transparent stage areas shown as a checkerboard. Call it after rewrite_scene and after any motion or layout edit, then fix what you see. Pick times at the poses that matter (rest, each motion extreme, a reveal, the loop seam) rather than even spacing; omit `times` for 6 evenly spaced frames over one loop. When targeting Lottie it also lists what the export would drop.",
       parameters: {
         type: "object",
         properties: {

@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ExportChoice } from "@/components/export-dialog";
-import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import { track } from "@/lib/analytics";
 import { downloadBytes } from "@/lib/export-common";
 import { type LottieLoss, lottieLosses } from "@/lib/lottie-loss";
@@ -61,7 +60,7 @@ const EXPORTERS: Record<
 };
 
 /** Export state + the settings-dialog promise; `runExport` drives any format. */
-export function useExport(source: string, compat: LottieCompat) {
+export function useExport(source: string) {
   // null = idle; otherwise the in-flight export's format + 0..1 progress.
   const [exporting, setExporting] = useState<{
     format: ExportFormat;
@@ -71,15 +70,11 @@ export function useExport(source: string, compat: LottieCompat) {
   const [prompt, setPrompt] = useState<ExportPrompt | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  /** What a Lottie export would lose; the live check's answer unless it is behind the source or the picked length changes it. */
+  /** What a Lottie export would lose. */
   async function findLosses(
     durationMs: number | undefined,
     signal: AbortSignal,
   ): Promise<LottieLoss[]> {
-    const fresh = compat.checked === source;
-    const timed = durationMs !== undefined;
-    if (fresh && !(timed && compat.warnings.some((w) => w.includes("input()"))))
-      return lottieLosses(compat.warnings);
     const { lottieWarningsInWorker } = await loadChunk(
       import("@/lib/lottie-export"),
     );

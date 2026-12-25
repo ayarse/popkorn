@@ -616,33 +616,37 @@ test("rewrite_scene reports every diagnostic, with did-you-mean hints", () => {
   expect(out).toContain("Did you mean 'fill'?");
 });
 
-test("apply_edit appends Lottie export warnings when target is Lottie (default)", () => {
-  const ctx = ctxOf(SCENE);
-  const out = executeTool(
-    "apply_edit",
-    {
-      search: "  fill: #f00;\n}",
-      replace: "  fill: #f00;\n  &:hover { fill: #00f; }\n}",
-    },
-    ctx,
-  );
-  expect(out).toContain("Edit applied");
-  expect(out).toContain("Lottie export warnings");
-  expect(out).toContain("interactive states not exported: #ball");
-});
+describe("render_frames Lottie export warnings", () => {
+  const render = (extra: Partial<ToolContext>) =>
+    executeToolAsync(
+      "render_frames",
+      {},
+      {
+        ...ctxOf(SCENE),
+        renderFrames: async () => ({ text: "Rendered", images: [] }),
+        lottieWarnings: async () => ["interactive states not exported: #ball"],
+        ...extra,
+      },
+    );
 
-test("apply_edit omits Lottie export warnings when target is Popkorn player", () => {
-  const ctx = { ...ctxOf(SCENE), getExportTarget: () => "popkorn" as const };
-  const out = executeTool(
-    "apply_edit",
-    {
-      search: "  fill: #f00;\n}",
-      replace: "  fill: #f00;\n  &:hover { fill: #00f; }\n}",
-    },
-    ctx,
-  );
-  expect(out).toContain("Edit applied");
-  expect(out).not.toContain("Lottie export warnings");
+  test("are listed when the target is Lottie (default)", async () => {
+    const { text } = await render({});
+    expect(text).toContain("Lottie export warnings");
+    expect(text).toContain("interactive states not exported: #ball");
+  });
+
+  test("are left out when the target is Popkorn player", async () => {
+    const { text } = await render({ getExportTarget: () => "popkorn" });
+    expect(text).toBe("Rendered");
+  });
+
+  test("a check that fails still returns the frames", async () => {
+    const out = await render({
+      lottieWarnings: () => Promise.reject(new Error("timed out")),
+    });
+    expect(out.images).toBeDefined();
+    expect(out.text).toContain("didn't finish");
+  });
 });
 
 test("get_outline reports the active export target", () => {

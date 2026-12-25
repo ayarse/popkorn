@@ -1,4 +1,3 @@
-import { popkornExportWarnings } from "@popkorn/converters";
 import {
   type Diagnostic,
   NAMED_COLOR_RGB,
@@ -24,6 +23,8 @@ export type ToolContext = {
   startTurn?: () => void;
   // Workspace export target; defaults to "lottie" when omitted.
   getExportTarget?: () => ExportTarget;
+  // What a Lottie export of the scene would drop; render_frames reports it.
+  lottieWarnings?: (source: string) => Promise<string[]>;
   // Currently selected element selector from canvas or timeline (e.g. "#ball").
   getSelection?: () => string | null;
   // Optional curated gallery scenes for the read_example tool. Absent (the
@@ -746,12 +747,12 @@ function tryParse(source: string): StyleSheet | null {
   }
 }
 
-// Lottie-target edits report what the exporter would drop.
-// NOTE: samples the whole scene inline, up to about 2s on heavy ones; move to a worker if agent edits feel slow.
-function lottieExportWarnings(next: string, target: ExportTarget): string {
-  if (target !== "lottie") return "";
+/** What a Lottie export would drop, for a Lottie-target scene. */
+async function lottieExportWarnings(ctx: ToolContext): Promise<string> {
+  if (!ctx.lottieWarnings || (ctx.getExportTarget?.() ?? "lottie") !== "lottie")
+    return "";
   try {
-    const warnings = popkornExportWarnings(next);
+    const warnings = await ctx.lottieWarnings(ctx.getSource());
     if (warnings.length === 0) return "";
     const shown = warnings.slice(0, DIAGNOSTIC_CAP).map((w) => `- ${w}`);
     if (warnings.length > shown.length) {
@@ -759,7 +760,7 @@ function lottieExportWarnings(next: string, target: ExportTarget): string {
     }
     return `\nLottie export warnings (target is Lottie; these features work as-is on the Popkorn player):\n${shown.join("\n")}`;
   } catch {
-    return "";
+    return "\nThe Lottie export check didn't finish, so export warnings are unknown.";
   }
 }
 
@@ -797,8 +798,7 @@ function buildReport(
   };
 }
 
-// Parses `next` once, commits it, and reports new diagnostics, moved nodes,
-// and (when targeting Lottie) export warnings.
+// Parses `next` once, commits it, and reports new diagnostics and moved nodes.
 function commitValidated(
   next: string,
   ctx: ToolContext,
@@ -822,10 +822,7 @@ function commitValidated(
   );
   const { scene, text: built } = buildReport(before, sheet);
   const moved = before && scene ? placementWarning(before, sheet, scene) : "";
-  const exportWarns = scene
-    ? lottieExportWarnings(next, ctx.getExportTarget?.() ?? "lottie")
-    : "";
-  return `${verb}. Scene is now ${lines} lines.${diags}${built}${moved}${exportWarns}`;
+  return `${verb}. Scene is now ${lines} lines.${diags}${built}${moved}`;
 }
 
 function closestRegion(srcLines: string[], idx: number, span: number): string {
@@ -1036,7 +1033,9 @@ export async function executeToolAsync(
   if (!ctx.renderFrames) {
     return { text: "Error: render_frames isn't available in this session." };
   }
-  return ctx.renderFrames(ctx.getSource(), args);
+  const out = await ctx.renderFrames(ctx.getSource(), args);
+  if (!out.images) return out;
+  return { ...out, text: out.text + (await lottieExportWarnings(ctx)) };
 }
 
 export { TOOL_DEFS } from "./agent-defs";

@@ -23,7 +23,6 @@ import {
 } from "@/components/timeline-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-is-mobile";
-import { useLottieCompat } from "@/hooks/use-lottie-compat";
 import { useScene } from "@/hooks/use-scene";
 import { useWebMcp } from "@/hooks/use-webmcp";
 import { track, trackOnce } from "@/lib/analytics";
@@ -52,7 +51,6 @@ function App({
   onImportClose?: (imported: boolean) => void;
 }) {
   const scene = useScene();
-  const lottieCompat = useLottieCompat(scene.playerSource);
   // The whole selection; the last entry is the primary (last clicked), which single-node UI reads.
   const [selected, setSelected] = useState<Selection[]>([]);
   const selection = selected[selected.length - 1] ?? null;
@@ -392,7 +390,6 @@ function App({
               lockedState={view.kind === "default" ? null : viewLabel(view)}
               exportTarget={scene.exportTarget}
               onExportTargetChange={scene.setExportTarget}
-              lottieCompat={lottieCompat}
               selectedSelector={selectedSelector}
               onClearSelection={() => setSelection(null)}
             />

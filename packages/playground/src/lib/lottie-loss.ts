@@ -1,5 +1,7 @@
 // The converter's warning features, worded for someone exporting a scene.
 const PLAIN: Record<string, string> = {
+  "scene too large to check for Lottie":
+    "Not checked: the scene is very large, so the export may be slow or run out of memory",
   "state machine with no timeline animation exported as its initial frame":
     "Animation driven by states (exports as a still image)",
   "interactive states not exported": "Hover, pressed and interactive states",
