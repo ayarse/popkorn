@@ -1,5 +1,12 @@
 # @popkorn/parser
 
+## 0.3.0
+
+### Minor Changes
+
+- 7e4edeb: `@function --name(--arg: default) { result: …; }` names a formula that any value can call as `--name(…)`.
+- 1ab6a3a: `:root { random-seed: 1; }` keeps `random()` values stable while you edit a scene. Without it, any edit can still reroll them.
+
 ## 0.2.13
 
 ### Patch Changes

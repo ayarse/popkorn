@@ -1,5 +1,22 @@
 # @popkorn/player
 
+## 0.3.0
+
+### Minor Changes
+
+- 7e4edeb: `@function --name(--arg: default) { result: …; }` names a formula that any value can call as `--name(…)`.
+- 1ab6a3a: `:root { random-seed: 1; }` keeps `random()` values stable while you edit a scene. Without it, any edit can still reroll them.
+- 7e4edeb: Children of a `@define` can use `repeat:`, with the count set per instance through a scoped custom property.
+- 1d0b505: Custom properties now work on any element, not just `:root`. The element and its descendants see the value, so `--i: sibling-index()` gives a repeated copy's children its index, and a symbol can take parameters: `#b { use: petal; --len: 90px; }`. Out-of-scope and self-referencing properties are reported.
+
+### Patch Changes
+
+- 7e4edeb: Text exports to Lottie as outlines in the browser. Without a canvas (Node, Bun) it is still dropped with a warning.
+- 5a0cde7: `mask: #id` inside a repeated element or a symbol now uses that copy's own mask shape instead of failing to build.
+- Updated dependencies [7e4edeb]
+- Updated dependencies [1ab6a3a]
+  - @popkorn/parser@0.3.0
+
 ## 0.2.13
 
 ### Patch Changes
