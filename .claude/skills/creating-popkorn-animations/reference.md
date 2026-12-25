@@ -831,8 +831,10 @@ overrides this: siblings paint in ascending z-index, document order breaking tie
 
 ### Visibility window — `visible-from` / `visible-until`
 
-Show a node (and its whole subtree) only during a time window, in **scene-local ms**
-(the same scoped time the scheduler samples — so it respects `time-offset`/`time-scale`).
+Show a node (and its whole subtree) only during a time window on its **parent's**
+clock. An ancestor's `time-offset`/`time-scale` shifts the window; the node's own
+doesn't, so a node with `time-offset: 5s` that plays for 2s needs `visible-from: 5s;
+visible-until: 7s`.
 
 ```css
 #flash { type: circle; …; visible-from: 1s; visible-until: 3s; }  /* on screen 1s–3s only */
@@ -1420,7 +1422,7 @@ More worked scenes (static composition, keyframe groups, state machines) live in
 - **`:root { duration }`** sets the loop point; set it for a static tail or a `visible-from`/`visible-until`-only scene.
 - **`time-scale`/`time-offset`** retime a node + its subtree (precomp-style); static, must be `> 0` for scale.
 - **Paint order = document order**, override with `z-index` (negatives allowed); it also sets hit-test priority.
-- **`visible-from`/`visible-until`** gate a node + subtree to a scene-local time window (skipped in render _and_ hit-test outside it).
+- **`visible-from`/`visible-until`** gate a node + subtree to a time window on the parent's clock, unaffected by the node's own `time-offset` (skipped in render _and_ hit-test outside it).
 - **Geometry props are type-gated** — `r` on a rect is ignored, etc.
 - **`@machine` scenes are unbounded** — no loop-wrap/play-once clamp; `:state()` animations default to `fill-mode: both` (a one-shot holds its final frame), unlike the node-level `forwards`.
 - **`filter`** supports only `blur()` (animatable) and `drop-shadow()` (static); anything else is dropped.
