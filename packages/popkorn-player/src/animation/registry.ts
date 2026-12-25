@@ -10,6 +10,7 @@ import type {
   GradientPoint,
   PathCommand,
   RadialGradientData,
+  RGBAColor,
 } from "../renderer/types.js";
 import { isGradientData } from "../renderer/types.js";
 import { lerp } from "../scene/matrix.js";
@@ -556,23 +557,24 @@ export function interpolatePath(
   return out;
 }
 
+// `transparent` has no hue of its own: it takes the other endpoint's, as CSS's premultiplied mix does.
+// NOTE: other alphas mix unpremultiplied, matching Lottie's separate colour and opacity tracks.
+function withHueOf(c: RGBAColor, other: RGBAColor): RGBAColor {
+  return c.a === 0 && c.r + c.g + c.b === 0 ? { ...other, a: 0 } : c;
+}
+
 // CSS Color 4: legacy sRGB pairs lerp in sRGB, anything with an oklab() endpoint in Oklab.
 export function interpolateColor(
   color1: string,
   color2: string,
   t: number,
 ): string {
-  if (isOklabSpelling(color1) || isOklabSpelling(color2)) {
-    const mixed = mixOklab(
-      rgbaToOklab(parseColor(color1)),
-      rgbaToOklab(parseColor(color2)),
-      t,
-    );
-    return oklabToString(mixed);
-  }
-
-  const c1 = parseColor(color1);
-  const c2 = parseColor(color2);
+  const p1 = parseColor(color1);
+  const p2 = parseColor(color2);
+  const c1 = withHueOf(p1, p2);
+  const c2 = withHueOf(p2, p1);
+  if (isOklabSpelling(color1) || isOklabSpelling(color2))
+    return oklabToString(mixOklab(rgbaToOklab(c1), rgbaToOklab(c2), t));
 
   const r = Math.round(lerp(c1.r, c2.r, t));
   const g = Math.round(lerp(c1.g, c2.g, t));

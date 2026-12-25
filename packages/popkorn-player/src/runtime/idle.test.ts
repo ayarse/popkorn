@@ -383,3 +383,14 @@ test("masks nested through many shared sources stay bounded", () => {
     5000,
   );
 });
+
+test("a fade to or from transparent keeps the other colour's hue", () => {
+  const { loop, root } = load(`
+    #a { ${BOX} animation: out 1s linear; } #b { ${BOX} animation: in 1s linear; }
+    @keyframes out { from { fill: #ff0000 } to { fill: transparent } }
+    @keyframes in { from { fill: transparent } to { fill: oklab(0.6 0.2 0.1) } }`);
+  loop.pause();
+  loop.seek(500);
+  expect(root.children[0].fill).toBe("rgba(255, 0, 0, 0.500)");
+  expect(root.children[1].fill).toMatch(/^oklab\(0\.[56].* \/ 0\.5\)$/);
+});
