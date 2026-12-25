@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # `npm stage publish` needs npm >= 11.15 (Node 24 ships it).
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -26,7 +26,7 @@ jobs:
       # With pending changesets: opens/updates a "Version Packages" PR (runs `version`).
       # On merge of that PR (no changesets left): stages each new version on npm.
       # A maintainer then approves them on npmjs.com under Staged Packages.
-      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2
         with:
           version-script: bun run version-packages
           publish-script: bun run release
