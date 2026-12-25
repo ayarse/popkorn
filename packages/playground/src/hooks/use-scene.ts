@@ -16,6 +16,7 @@ import {
   type SizeDelta,
 } from "@/lib/import-size";
 import { SourceHistory } from "@/lib/source-history";
+import { loadChunk } from "@/lib/stale";
 import { PENDING_LOTTIE_KEY } from "@/routes/-landing";
 import { PENDING_SVG_KEY } from "@/routes/svg-to-lottie";
 
@@ -309,7 +310,7 @@ export function useScene() {
       return false;
     }
     try {
-      const { convertLottie } = await import("@popkorn/converters");
+      const { convertLottie } = await loadChunk(import("@popkorn/converters"));
       applyImport("Lottie", label, text, convertLottie(lottie));
       setExportTargetState("lottie");
       writeExportTarget("scratch", "lottie");
@@ -323,7 +324,7 @@ export function useScene() {
   async function importSvg(text: string, label: string): Promise<boolean> {
     setError(null);
     try {
-      const { convertSvg } = await import("@popkorn/converters");
+      const { convertSvg } = await loadChunk(import("@popkorn/converters"));
       applyImport("SVG", label, text, convertSvg(text));
       return true;
     } catch (e: any) {

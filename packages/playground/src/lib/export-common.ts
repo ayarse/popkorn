@@ -7,6 +7,7 @@ import {
   RenderLoop,
 } from "@popkorn/player";
 import { scaledFrame } from "@/lib/export-scale";
+import { STALE_MESSAGE } from "@/lib/stale";
 
 export type ExportFormat = "gif" | "mp4";
 
@@ -151,7 +152,8 @@ export function runExportWorker(
     };
     worker.onerror = (e) => {
       finish();
-      reject(new Error(e.message));
+      // A script that never loaded gives a plain event, without a message.
+      reject(new Error(e.message || STALE_MESSAGE));
     };
     worker.postMessage({ format, source, durationMs, scale });
   });

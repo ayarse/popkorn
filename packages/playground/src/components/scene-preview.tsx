@@ -3,12 +3,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { loadExampleSource } from "@/examples";
 import { sceneAspect } from "@/lib/scene-aspect";
 import { getScene } from "@/lib/scenes";
+import { loadChunk } from "@/lib/stale";
 import { cn } from "@/lib/utils";
 
 // <popkorn-player> extends HTMLElement at module scope — never import it eagerly
 // from a route that server-renders.
 const MotionCanvas = lazy(() =>
-  import("@/components/motion-canvas").then((m) => ({
+  loadChunk(import("@/components/motion-canvas")).then((m) => ({
     default: m.MotionCanvas,
   })),
 );

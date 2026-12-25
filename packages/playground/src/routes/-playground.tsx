@@ -13,6 +13,7 @@ import { ScenePreview } from "@/components/scene-preview";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { GITHUB_REPO } from "@/lib/docs";
 import { highlightCss, highlightJson } from "@/lib/docs-highlight";
+import { loadChunk } from "@/lib/stale";
 import { cn } from "@/lib/utils";
 import { HOME_FAQ } from "@/routes/-faq";
 import { FaqSection } from "@/routes/-landing";
@@ -28,7 +29,7 @@ const FOOTER_LINKS = [
 
 // The workspace is a canvas/worker/custom-element app end to end. Loading it
 // lazily inside ClientOnly keeps HTMLElement off the server entirely.
-const App = lazy(() => import("@/app"));
+const App = lazy(() => loadChunk(import("@/app")));
 
 const SAMPLE_POPKORN = `:root { width: 200px; height: 200px; }
 @keyframes bounce {

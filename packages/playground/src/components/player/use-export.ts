@@ -5,6 +5,7 @@ import type { LottieCompat } from "@/hooks/use-lottie-compat";
 import { track } from "@/lib/analytics";
 import { downloadBytes } from "@/lib/export-common";
 import { type LottieLoss, lottieLosses } from "@/lib/lottie-loss";
+import { loadChunk } from "@/lib/stale";
 
 export type ExportFormat = "GIF" | "MP4" | "Lottie";
 
@@ -78,11 +79,13 @@ export function useExport(source: string, compat: LottieCompat) {
     format: ExportFormat,
   ): Promise<ExportChoice | null> {
     const [{ parse }, { buildSceneGraph, sceneExportLength }, { maxMp4Scale }] =
-      await Promise.all([
-        import("@popkorn/parser"),
-        import("@popkorn/player"),
-        import("@/lib/mp4-plan"),
-      ]);
+      await loadChunk(
+        Promise.all([
+          import("@popkorn/parser"),
+          import("@popkorn/player"),
+          import("@/lib/mp4-plan"),
+        ]),
+      );
     const ast = parse(source);
     const length = sceneExportLength(buildSceneGraph(ast), ast.variables);
     const lengthMs = length && !length.fixed ? length.suggestedMs : undefined;

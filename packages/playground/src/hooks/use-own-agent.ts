@@ -6,6 +6,7 @@ import { loadAgentExamples } from "@/lib/agent-examples";
 import { executeToolAsync, type ToolContext } from "@/lib/agent-tools";
 import { track } from "@/lib/analytics";
 import type { ExportTarget } from "@/lib/export-target";
+import { loadChunk } from "@/lib/stale";
 import { handleTabFrame } from "./tab-frame";
 
 export type OwnAgentStatus = "idle" | "waiting" | "connected" | "disconnected";
@@ -81,7 +82,10 @@ export async function liveToolContext(
     getSelection: () => selectionRef?.current ?? null,
     examples: await loadAgentExamples(),
     renderFrames: async (src, args) =>
-      (await import("@/lib/frame-sheet")).renderFrameSheet(src, args),
+      (await loadChunk(import("@/lib/frame-sheet"))).renderFrameSheet(
+        src,
+        args,
+      ),
   };
 }
 
