@@ -394,7 +394,4 @@ Edit mode covers the everyday tweaks. Some things are still to come:
 - **A keyed rotate holds its pivot only at its keyframes.** Between two
   keyframes the element can drift a little off its centre, because the turn
   and the position animate separately.
-- **The first Hover or Pressed edit on an instance replaces the symbol's.** An
-  instance's own `&:hover` block takes the place of the symbol's instead of
-  adding to it.
 - **Desktop only.**

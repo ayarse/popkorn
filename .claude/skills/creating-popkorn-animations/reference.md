@@ -543,7 +543,7 @@ out-of-bounds crop draws only the overlapping region.
 - `use:` is a merge directive resolved before build (not a node type).
 - **Merge order:** definition declarations first, then use-site (use-site wins on conflicts).
 - **Children:** definition children (deep-cloned, ids namespaced `<instance>.<child>`) first, then use-site children.
-- A use-site `&:hover`/`&:active` block replaces the definition's for that pseudo.
+- **State blocks** (`&:hover`, `&:active`, `&:state()`) merge the same way: a use-site block adds to the definition's and wins on conflicts.
 - Definitions may `use:` other definitions (recursive). Cycles throw `cyclic symbol definition`. Unknown name throws `unknown symbol '…' referenced by use:`.
 
 ### Repeat & sibling math

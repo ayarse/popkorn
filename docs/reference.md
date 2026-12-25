@@ -247,7 +247,8 @@ handle), and correspond one-to-one to After Effects' star roundness.
 
 `@define <name> { ... }` declares a reusable symbol whose body is an ordinary
 rule body (declarations, `>` children, `&:hover`/`&:active`). Instantiate it
-with `use: <name>`; use-site declarations override the definition's.
+with `use: <name>`; use-site declarations override the definition's, in state
+blocks too.
 
 ```css
 @define spark {

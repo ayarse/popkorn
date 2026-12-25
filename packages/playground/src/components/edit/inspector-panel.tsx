@@ -89,6 +89,7 @@ import {
   describeRule,
   type EditView,
   getDeclarations,
+  inheritedDeclarations,
   overriddenProps,
   parseTransformList,
   resetOverrides,
@@ -428,7 +429,6 @@ function RuleInspector({
       ? viewSelector(editBase, view)
       : editBase + selector.slice(nodeBase.length);
   const inState = target !== editBase;
-  // NOTE: an instance's first state block replaces the symbol's same block (no merge); copying the symbol's block in first would keep it.
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -458,16 +458,21 @@ function RuleInspector({
     [source, editBase, isStage],
   );
   const useName = lastValue(baseDecls, "use")?.trim();
-  // What shows through where this block sets nothing: the symbol chain, then (in a state) the default rule.
+  // What shows through where this block sets nothing: the symbol chain, then (in a state) the default rule and the symbol's own block for it.
   const below = useMemo(() => {
     const sym = useName ? symbolDeclarations(source, useName) : [];
     // `use` and `repeat` describe the element, not a look, so a state block never takes them.
     return inState
-      ? [...sym, ...baseDecls].filter(
-          (d) => d.property !== "use" && d.property !== "repeat",
-        )
+      ? [
+          ...sym,
+          ...baseDecls,
+          ...inheritedDeclarations(source, target).map((d) => ({
+            property: d.property,
+            value: source.slice(d.valueSpan.start, d.valueSpan.end),
+          })),
+        ].filter((d) => d.property !== "use" && d.property !== "repeat")
       : sym;
-  }, [source, useName, inState, baseDecls]);
+  }, [source, useName, inState, baseDecls, target]);
   const decls: Decl[] = useMemo(() => [...below, ...own], [below, own]);
   const marked = useMemo(
     () =>

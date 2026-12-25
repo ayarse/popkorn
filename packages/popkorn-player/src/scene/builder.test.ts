@@ -1836,3 +1836,12 @@ test("a transparent gradient stop fades its neighbour's hue", () => {
     { color: "rgba(255, 0, 0, 0)", offset: 1 },
   ]);
 });
+
+test("an instance's :hover adds to its symbol's and wins where both set a value", () => {
+  const { children } = buildSceneGraph(
+    parse(`@define s { type: rect; fill: #000; &:hover { fill: #f00; opacity: 0.5; } }
+#a { use: s; &:hover { fill: #0f0; } }`),
+  );
+  applyStateStyles(children[0], children[0].hoverStyles!);
+  expect([children[0].fill, children[0].opacity]).toEqual(["#0f0", 0.5]);
+});

@@ -1381,6 +1381,12 @@ test("a symbol's motion path or animated transform refuses the move", () => {
   expect(ok(moveElement(src, "#c", "rect", 1, 1))).toContain("x: 1px");
 });
 
+test("a transform in the symbol's own :hover blocks a move of the instance", () => {
+  const src = `@define s { type: rect; transform: translate(1px, 0); &:hover { transform: scale(2); } }
+#a { use: s; }`;
+  expect(bad(moveElement(src, "#a", "rect", 1, 1))).toContain(":hover");
+});
+
 test("a circle placed by x/y moves and resizes by x/y", () => {
   const src = "#c { type: circle; x: 100px; y: 50px; r: 20px; }";
   const out = ok(moveElement(src, "#c", "circle", 10, 5));
