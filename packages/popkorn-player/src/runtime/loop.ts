@@ -474,7 +474,8 @@ export class RenderLoop {
     try {
       // `timestamp` anchors any transition a hover/active flip starts.
       const st = this.inputTracker.getState();
-      this.pointerClippedOut = this.clippedOut(st.cursor.x, st.cursor.y);
+      this.pointerClippedOut =
+        !!st.cursor.outside || this.clippedOut(st.cursor.x, st.cursor.y);
       if (this.interactive)
         this.interactionManager.update(st, timestamp, this.pointerClippedOut);
       else this.interactionManager.release(timestamp);
@@ -542,10 +543,7 @@ export class RenderLoop {
         const events = this.detectPointerEvents();
         // Suspended: edge state still tracks (hover is released), machines hold their state.
         if (this.interactive && this.machineRunner.hasMachines()) {
-          const outputs = this.machineRunner.evaluate(t, {
-            variableResolver: this.variableResolver,
-            pointerEvents: events,
-          });
+          const outputs = this.evaluateMachines(t, events);
           // One transition per frame: a chain of them needs the next frame.
           if (outputs.length > 0) this.settle = SETTLE_FRAMES;
           if (this.machineEventCallback)
@@ -764,6 +762,22 @@ export class RenderLoop {
           : resolve(binding.value),
       );
     }
+  }
+
+  private evaluateMachines(
+    t: number,
+    events: PointerTriggerEvent[],
+  ): MachineOutput[] {
+    const evaluate = (pointerEvents: PointerTriggerEvent[]) =>
+      this.machineRunner.evaluate(t, {
+        variableResolver: this.variableResolver,
+        pointerEvents,
+      });
+    // A tap inside one frame: the state its press enters must still see the release.
+    const up = events.findIndex((e) => e.event === "pointerup");
+    if (up < 1 || events[up - 1].event !== "pointerdown")
+      return evaluate(events);
+    return [...evaluate(events.slice(0, up)), ...evaluate(events.slice(up))];
   }
 
   /** Pointer edges: machine triggers reuse this frame's hover hit; `popkorn:click` uses full-tree hitTestClick on edges only. */

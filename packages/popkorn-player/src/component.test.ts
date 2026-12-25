@@ -87,8 +87,8 @@ test("re-initializing the player detaches the outgoing RenderLoop's InputTracker
   try {
     const oldLoop = new RenderLoop({} as unknown as Renderer);
     oldLoop.getInputTracker().attach(canvas as unknown as HTMLCanvasElement);
-    expect(canvas.count()).toBe(3); // mousemove/mousedown/mouseup
-    expect(win.count()).toBe(1); // scroll
+    expect(canvas.count()).toBe(3); // mousemove/mouseleave/mousedown
+    expect(win.count()).toBe(2); // mouseup/scroll
 
     const fakePlayer = Object.create(PopkornPlayer.prototype) as PopkornPlayer;
     (fakePlayer as unknown as { renderLoop: RenderLoop }).renderLoop = oldLoop;

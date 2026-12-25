@@ -48,3 +48,50 @@ test("client↔scene mapping follows the on-screen rect, so CSS zoom on an ances
     g.window = prevWindow;
   }
 });
+
+test("leaving the canvas hits nothing but keeps the position; a press ends wherever it is released", () => {
+  const g = globalThis as { window?: unknown };
+  const prevWindow = g.window;
+  const target = () => {
+    const on: Record<string, (e?: unknown) => void> = {};
+    return {
+      on,
+      addEventListener: (k: string, f: (e?: unknown) => void) => {
+        on[k] = f;
+      },
+      removeEventListener: (k: string) => {
+        delete on[k];
+      },
+    };
+  };
+  const win = target();
+  g.window = win;
+  try {
+    const canvas = {
+      ...target(),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 9, height: 9 }),
+    };
+    const t = new InputTracker();
+    t.attach(canvas as unknown as HTMLCanvasElement);
+    let wakes = 0;
+    t.onInput = () => wakes++;
+    const { cursor } = t.getState();
+    // Nothing is hovered before the mouse arrives.
+    expect(cursor.outside).toBe(true);
+    canvas.on.mousemove({ clientX: 4, clientY: 5 });
+    canvas.on.mousedown();
+    expect(cursor).toMatchObject({ outside: false, isDown: true });
+    canvas.on.mouseleave();
+    expect(cursor).toMatchObject({ x: 4, y: 5, outside: true, isDown: true });
+    win.on.mouseup();
+    expect(cursor.isDown).toBe(false);
+    expect(wakes).toBe(4);
+    // A release that started elsewhere on the page is not ours.
+    win.on.mouseup();
+    expect(wakes).toBe(4);
+    t.detach();
+    expect(Object.keys({ ...canvas.on, ...win.on })).toEqual([]);
+  } finally {
+    g.window = prevWindow;
+  }
+});

@@ -216,7 +216,8 @@ test("mouse, scroll, resize, media-query and font events wake it; stop() unsubsc
     const events: [EventTarget, string][] = [
       [targets.canvas, "mousemove"],
       [targets.canvas, "mousedown"],
-      [targets.canvas, "mouseup"],
+      [targets.window, "mouseup"],
+      [targets.canvas, "mouseleave"],
       [targets.window, "scroll"],
       [targets.window, "resize"],
       [targets.media, "change"],
@@ -235,6 +236,23 @@ test("mouse, scroll, resize, media-query and font events wake it; stop() unsubsc
     g.document = prev.d;
     g.matchMedia = prev.m;
   }
+});
+
+test("the mouse leaving ends :hover, then the loop idles", () => {
+  const { loop, root } = load(
+    `#a { ${BOX} opacity: 0.2; &:hover { opacity: 1; } }`,
+  );
+  const cursor = loop.getInputTracker().getState().cursor;
+  cursor.x = cursor.y = 50;
+  loop.start();
+  run(100);
+  expect(root.children[0].opacity).toBe(1);
+  expect(pending).toBeNull();
+  cursor.outside = true;
+  loop.wake();
+  run(100);
+  expect(root.children[0].opacity).toBe(0.2);
+  expect(pending).toBeNull();
 });
 
 test("paused: a hover transition plays out, a trigger resets, then it idles", () => {
