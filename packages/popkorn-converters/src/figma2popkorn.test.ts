@@ -181,3 +181,95 @@ test("frame with no fill emits no background rect", () => {
   expect(css).toContain("clip-path: path('M 0 0 H 100 V 100 H 0 Z')");
   expect(blocked).not.toContain("clips-content");
 });
+
+const at = (x: number, y: number) => [
+  [1, 0, x],
+  [0, 1, y],
+];
+
+test("a group's children are placed relative to the frame around it", () => {
+  const dot = {
+    id: "3",
+    name: "dot",
+    type: "RECTANGLE",
+    width: 10,
+    height: 10,
+  };
+  const { css } = convertFigma({
+    document: { width: 200, height: 200 },
+    nodes: [
+      {
+        id: "1",
+        name: "outer",
+        type: "GROUP",
+        relativeTransform: at(100, 50),
+        children: [
+          {
+            id: "2",
+            name: "inner",
+            type: "GROUP",
+            relativeTransform: at(110, 50),
+            children: [{ ...dot, relativeTransform: at(115, 60) }],
+          },
+        ],
+      },
+    ],
+  });
+  const [outer] = buildSceneGraph(parse(css)).children;
+  const [inner] = outer.children;
+  const place = (n: typeof outer) => [
+    n.transform.translateX,
+    n.transform.translateY,
+  ];
+  expect([outer, inner, inner.children[0]].map(place)).toEqual([
+    [100, 50],
+    [10, 0],
+    [5, 10],
+  ]);
+});
+
+test("with no document size the stage is the captured nodes' page box", () => {
+  const box = { type: "RECTANGLE", width: 50, height: 40 };
+  const { css } = convertFigma({
+    document: {},
+    nodes: [
+      { ...box, id: "1", name: "a", absoluteTransform: at(1000, -300) },
+      { ...box, id: "2", name: "b", absoluteTransform: at(1100, -260) },
+    ],
+  });
+  const { canvas } = parse(css);
+  expect([canvas?.width, canvas?.height]).toEqual([150, 80]);
+  const [a, b] = buildSceneGraph(parse(css)).children;
+  expect([a.transform.translateX, a.transform.translateY]).toEqual([0, 0]);
+  expect([b.transform.translateX, b.transform.translateY]).toEqual([100, 40]);
+});
+
+test("a Plugin API gradientTransform places the gradient", () => {
+  const gradientStops = [
+    { position: 0, color: { r: 1, g: 0, b: 0 } },
+    { position: 1, color: { r: 0, g: 0, b: 1 } },
+  ];
+  const fill = (type: string, gradientTransform: number[][]) =>
+    convertFigma({
+      document: { width: 100, height: 100 },
+      nodes: [
+        {
+          id: "1",
+          name: "r",
+          type: "RECTANGLE",
+          width: 100,
+          height: 100,
+          fills: [{ type, gradientTransform, gradientStops }],
+        },
+      ],
+    });
+  // Top to bottom: gradient x follows node y.
+  const down = fill("GRADIENT_LINEAR", [
+    [0, 1, 0],
+    [-1, 0, 1],
+  ]);
+  expect(down.css).toContain("linear-gradient(from 50px 0px to 50px 100px");
+  expect(down.warnings).toEqual([]);
+  const radial = fill("GRADIENT_RADIAL", at(0, 0));
+  expect(radial.css).toContain("radial-gradient(circle 50px at 50px 50px");
+});
