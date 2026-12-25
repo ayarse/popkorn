@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { isToolImage, localToolResult, PendingCalls } from "./copilot-session";
+import {
+  CopilotSession,
+  isToolImage,
+  localToolResult,
+  PendingCalls,
+} from "./copilot-session";
 
 describe("localToolResult", () => {
   test("read_docs returns the authoring guide", () => {
@@ -80,4 +85,34 @@ test("isToolImage accepts only base64 image payloads", () => {
   expect(isToolImage({ data: "abc", mimeType: "text/html" })).toBe(false);
   expect(isToolImage({ data: 1, mimeType: "image/png" })).toBe(false);
   expect(isToolImage(null)).toBe(false);
+});
+
+test("a replaced tab closing late leaves the new tab's calls alone", async () => {
+  const socket = (readyState: number) => {
+    const sent: string[] = [];
+    return { readyState, sent, send: (d: string) => sent.push(d), close() {} };
+  };
+  const old = socket(2);
+  const tab = socket(1);
+  const session = new CopilotSession({
+    acceptWebSocket() {},
+    getWebSockets: () => [old, tab],
+  });
+  const res = session.fetch(
+    new Request("https://x/mcp", {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "get_outline", arguments: {} },
+      }),
+    }),
+  );
+  while (!tab.sent.length) await Bun.sleep(1);
+  expect(old.sent).toEqual([]);
+  session.webSocketClose();
+  const { id } = JSON.parse(tab.sent[0]);
+  session.webSocketMessage(tab, JSON.stringify({ id, result: "outline" }));
+  expect(JSON.stringify(await (await res).json())).toContain("outline");
 });
