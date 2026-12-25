@@ -131,11 +131,21 @@ export function viewLabel(view: EditView): string {
   return "Default";
 }
 
-/** The rule and optional state block named by `selector`; `fallback` is searched after `rules`, `defs` holds `@define` roots. */
+/** Every symbol part (a rule nested in a `@define`) with the selector `base`. */
+const partRules = (defs: Rule[], base: string): Rule[] =>
+  defs.flatMap((d) =>
+    nodeRules(d.children)
+      .map((p) => p.rule)
+      .filter((r) => ruleSelText(r) === base),
+  );
+
+const ambiguousPart = (base: string): string =>
+  `more than one element or symbol part is named ${base}, so it is ambiguous which one is meant; rename one in the source`;
+
+/** The rule and optional state block named by `selector`; `defs` holds `@define` roots, whose parts are searched after `rules`. */
 function resolveBlock(
   rules: Rule[],
   selector: string,
-  fallback: Rule[] = [],
   defs: Rule[] = [],
 ): ResolvedBlock | { error: string } {
   const parsed = parseSelectorArg(selector);
@@ -151,11 +161,22 @@ function resolveBlock(
   } else {
     rule = findRule(rules, base);
     if (!rule) {
-      rule = findRule(fallback, base);
+      const parts = partRules(defs, base);
+      if (parts.length > 1) return { error: ambiguousPart(base) };
+      rule = parts[0] ?? null;
       inDefinition = rule !== null;
     }
   }
-  if (!rule) return { error: `no rule matches selector '${parsed.base}'` };
+  if (!rule) {
+    // `ruleResolver` leaves a symbol part (`#koi-1.tail`) dotted only when its name is ambiguous.
+    const dot = base.lastIndexOf(".");
+    return {
+      error:
+        dot > 0
+          ? ambiguousPart(`#${base.slice(dot + 1)}`)
+          : `no rule matches selector '${parsed.base}'`,
+    };
+  }
   if (!parsed.state && !parsed.pseudo)
     return {
       rule,
@@ -259,9 +280,7 @@ const ROOT_SEL = { type: "root", name: "root" } as const;
  */
 function locate(
   source: string,
-):
-  | { rules: Rule[]; defRules: Rule[]; defs: Rule[]; keyframes: KeyframeRule[] }
-  | string {
+): { rules: Rule[]; defs: Rule[]; keyframes: KeyframeRule[] } | string {
   const rootAt = new Set<number>();
   // NOTE: a `:root {` inside a comment or string is masked too; harmless unless it parses as a rule.
   const masked = source.replace(/:root(?=\s*\{)/g, (_m, off: number) => {
@@ -277,13 +296,8 @@ function locate(
   const rules = sheet.rules.map((r) =>
     rootAt.has(r.preludeSpan.start) ? { ...r, selector: ROOT_SEL } : r,
   );
-  const defRules = sheet.definitions.flatMap((d) => [
-    ...d.children,
-    ...d.states.flatMap((s) => s.children),
-  ]);
   return {
     rules,
-    defRules,
     defs: defineRoots(source, sheet),
     keyframes: sheet.keyframes,
   };
@@ -473,7 +487,7 @@ function editOne(
   if (value === "") return { error: "empty value; pass null to remove" };
   const loc = locate(source);
   if (typeof loc === "string") return { error: loc };
-  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
+  const b = resolveBlock(loc.rules, selector, loc.defs);
   if ("error" in b) return b;
   const decls = b.declarations.filter((d) => d.span.end > 0);
   const covering = decls.filter((d) => covers(source, d, prop));
@@ -508,7 +522,7 @@ function editOne(
   const after = locate(edited);
   if (typeof after === "string")
     return { error: `edit produced unparseable source: ${after}` };
-  const b2 = resolveBlock(after.rules, selector, after.defRules, after.defs);
+  const b2 = resolveBlock(after.rules, selector, after.defs);
   if ("error" in b2)
     return { error: "edit changed the rule structure; not applied" };
   const win = lastOf(
@@ -569,7 +583,7 @@ function blockExists(source: string, selector: string): boolean {
   const loc = locate(source);
   return (
     typeof loc !== "string" &&
-    !("error" in resolveBlock(loc.rules, selector, loc.defRules, loc.defs))
+    !("error" in resolveBlock(loc.rules, selector, loc.defs))
   );
 }
 
@@ -583,7 +597,7 @@ function openBlock(
     return source;
   const loc = locate(source);
   if (typeof loc === "string") return { error: loc };
-  const r = resolveBlock(loc.rules, parsed.base, loc.defRules, loc.defs);
+  const r = resolveBlock(loc.rules, parsed.base, loc.defs);
   if ("error" in r) return r;
   if (r.rule.selector.type === "root")
     return { error: "the stage has no state blocks" };
@@ -608,7 +622,7 @@ function openBlock(
 function closeEmptyBlock(source: string, selector: string): string {
   const loc = locate(source);
   if (typeof loc === "string") return source;
-  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
+  const b = resolveBlock(loc.rules, selector, loc.defs);
   if ("error" in b || !b.state) return source;
   if (b.state.declarations.length || b.state.children.length) return source;
   const open = blockOpen(source, b);
@@ -625,7 +639,7 @@ export function getDeclarations(
 ): { property: string; value: string }[] | null {
   const loc = locate(source);
   if (typeof loc === "string") return null;
-  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
+  const b = resolveBlock(loc.rules, selector, loc.defs);
   if ("error" in b) return null;
   // 1:1 aliases report their canonical name; multi-property shorthands their written one.
   return sourceDecls(b.declarations).map((d) => ({
@@ -646,7 +660,7 @@ export function describeRule(
 } | null {
   const loc = locate(source);
   if (typeof loc === "string") return null;
-  const b = resolveBlock(loc.rules, selector, loc.defRules, loc.defs);
+  const b = resolveBlock(loc.rules, selector, loc.defs);
   if ("error" in b) return null;
   const has = (p: string) => b.rule.declarations.some((d) => d.property === p);
   const customProps = new Set<string>();
@@ -672,11 +686,54 @@ function* walkRules(rules: Rule[]): Generator<Rule> {
   }
 }
 
+/** What reaches `rule` from elsewhere, weakest first: its `use:` chain, and for a `#x-2` override of a `repeat:` copy the repeated rule. */
+function inheritedDecls(
+  source: string,
+  rule: Rule,
+  rules: Rule[],
+  defs: Rule[],
+  seen = new Set<Rule>(),
+): Declaration[] {
+  if (seen.has(rule)) return [];
+  seen.add(rule);
+  const find = (p: string) => rule.declarations.find((d) => d.property === p);
+  const from = (r: Rule): Declaration[] => [
+    ...inheritedDecls(source, r, rules, defs, seen),
+    ...r.declarations,
+  ];
+  const use = find("use");
+  if (use) {
+    const def = defs.find(
+      (d) => d.selector.name === valueText(source, use).trim(),
+    );
+    return def ? from(def) : [];
+  }
+  const copy = /^(.+)-\d+$/.exec(rule.selector.name);
+  if (!copy || rule.children.length || find("type")) return [];
+  const base = findRule(rules, `#${copy[1]}`);
+  return base?.declarations.some((d) => d.property === "repeat")
+    ? from(base)
+    : [];
+}
+
+/** The declarations the rule `selector` names gets from its symbol or repeated rule; none for a state block. */
+export function inheritedDeclarations(
+  source: string,
+  selector: string,
+): Declaration[] {
+  const loc = locate(source);
+  if (typeof loc === "string") return [];
+  const b = resolveBlock(loc.rules, selector, loc.defs);
+  return "error" in b || b.state
+    ? []
+    : inheritedDecls(source, b.rule, loc.rules, loc.defs);
+}
+
 /**
  * The source rule that draws a node's selector: itself, a `repeat` copy (`#ray-2` → `#ray`, nested
  * suffixes stripped), or a symbol part (`#koi-1.tail` → `#tail` inside its `@define`).
  */
-// NOTE: a part name used by two @define blocks resolves to the first; an instance-qualified lookup would fix it.
+// NOTE: a part name used by two @define blocks stays unresolved, since `#id` could edit either; an instance-qualified lookup would fix it.
 export function ruleSelectorFor(source: string, selector: string): string {
   return ruleResolver(source)(selector);
 }
@@ -690,15 +747,23 @@ export function ruleResolver(source: string): (selector: string) => string {
     const name = selector.slice(1);
     const dot = name.lastIndexOf(".");
     // A dotted id is always a namespaced part, so only @define bodies hold its rule.
-    const pools = dot === -1 ? [loc.rules, loc.defRules] : [loc.defRules];
-    for (let n = name.slice(dot + 1); ; ) {
-      if (pools.some((rules) => findRule(rules, `#${n}`)))
+    const count = [
+      ...(dot === -1 ? [(n: string) => (findRule(loc.rules, n) ? 1 : 0)] : []),
+      (n: string) => partRules(loc.defs, n).length,
+    ];
+    for (const hits of count)
+      for (let n = name.slice(dot + 1); ; ) {
+        const found = hits(`#${n}`);
         // NOTE: a part sharing its id with a top-level rule stays unresolved, since `#id` would edit that rule; a @define-scoped selector would fix it.
-        return dot !== -1 && findRule(loc.rules, `#${n}`) ? selector : `#${n}`;
-      const m = /^(.+)-\d+$/.exec(n);
-      if (!m) return selector;
-      n = m[1];
-    }
+        if (found)
+          return found > 1 || (dot !== -1 && findRule(loc.rules, `#${n}`))
+            ? selector
+            : `#${n}`;
+        const m = /^(.+)-\d+$/.exec(n);
+        if (!m) break;
+        n = m[1];
+      }
+    return selector;
   };
   return (sel) => {
     const hit = cache.get(sel);
@@ -723,7 +788,7 @@ export function symbolUsers(
       (d) => d.property === "use" && valueText(source, d).trim() === name,
     );
   return [
-    ...[...walkRules([...loc.rules, ...loc.defRules])]
+    ...[...walkRules([...loc.rules, ...loc.defs.flatMap((d) => d.children)])]
       .filter(uses)
       .map(ruleSelText),
     ...loc.defs
@@ -866,6 +931,7 @@ const SIZE: Record<string, string[]> = {
   circle: ["cx", "cy", "r"],
   ellipse: ["cx", "cy", "rx", "ry"],
 };
+const BOX_POS: Record<string, string> = { cx: "x", cy: "y" };
 const TRANSFORM_PROPS = ["transform", "translate", "rotate", "scale"];
 
 const NUM_RE = /^(-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?)([a-z]*)$/i;
@@ -1098,7 +1164,7 @@ interface Analysis {
   rule: Rule;
   parent: Rule | null;
   inDefinition: boolean;
-  /** Value text of the winning declaration of a canonical property. */
+  /** Value text of the winning declaration of a canonical property, the symbol's included. */
   last: (prop: string) => string | undefined;
   has: (prop: string) => boolean;
   animated: Set<string>;
@@ -1154,14 +1220,13 @@ function findParent(rules: Rule[], target: Rule): Rule | null {
 function analyze(source: string, selector: string): Analysis | string {
   const loc = locate(source);
   if (typeof loc === "string") return loc;
-  const b = resolveBlock(
-    loc.rules,
-    parseSelectorArg(selector).base,
-    loc.defRules,
-  );
+  const b = resolveBlock(loc.rules, parseSelectorArg(selector).base, loc.defs);
   if ("error" in b) return b.error;
   const { rule } = b;
-  const decls = sourceDecls(rule.declarations);
+  const decls = sourceDecls([
+    ...inheritedDecls(source, rule, loc.rules, loc.defs),
+    ...rule.declarations,
+  ]);
   const last = (prop: string) => {
     const d = lastOf(decls.filter((x) => x.property === prop));
     return d && valueText(source, d);
@@ -1170,12 +1235,16 @@ function analyze(source: string, selector: string): Analysis | string {
 
   // Properties animated by any @keyframes the rule (or its :state() blocks) names.
   const names = new Set<string>();
+  const namesAnimation = (d: Declaration) =>
+    d.property === "animation" || d.property === "animation-name";
+  const playing = lastOf(decls.filter(namesAnimation));
   for (const d of [
-    ...decls,
-    ...sourceDecls(rule.states.flatMap((s) => s.declarations)),
+    ...(playing ? [playing] : []),
+    ...sourceDecls(rule.states.flatMap((s) => s.declarations)).filter(
+      namesAnimation,
+    ),
   ])
-    if (d.property === "animation" || d.property === "animation-name")
-      for (const t of valueText(source, d).split(/[\s,]+/)) names.add(t);
+    for (const t of valueText(source, d).split(/[\s,]+/)) names.add(t);
   const animated = new Set<string>();
   const foreign = new Set<string>();
   for (const k of loc.keyframes)
@@ -1200,7 +1269,11 @@ function analyze(source: string, selector: string): Analysis | string {
     }
 
   const tfDecls = decls.filter((d) => d.property === "transform");
-  const tfValue = tfDecls.length ? valueText(source, tfDecls[0]) : "";
+  // Transform declarations merge per channel in the player, so the resolved list is all of them in order.
+  const tfValue = tfDecls
+    .map((d) => valueText(source, d))
+    .filter((v, _i, all) => all.length === 1 || v.trim() !== "none")
+    .join(" ");
   const fns = parseTransformList(tfValue);
   const tfAnimated = TRANSFORM_PROPS.some((p) => animated.has(p));
   const inStates = rule.states.some((st) =>
@@ -1208,7 +1281,8 @@ function analyze(source: string, selector: string): Analysis | string {
   );
   const staticBlock = ["translate", "rotate", "scale"].some(has)
     ? "it uses the translate/rotate/scale properties; edit them in the inspector"
-    : tfDecls.length > 1
+    : sourceDecls(rule.declarations).filter((d) => d.property === "transform")
+          .length > 1
       ? "it has several transform declarations"
       : !fns
         ? "its transform uses var(), input() or calc()"
@@ -1259,6 +1333,12 @@ function isGroupRule(a: Analysis): boolean {
   return t === undefined || t.trim() === "group";
 }
 
+/** The property that places a shape on `p`'s axis: a circle or ellipse with no `cx` may be placed by its box's `x`. */
+const placedBy = (a: Analysis, type: string, p: string): string => {
+  const box = type === "circle" || type === "ellipse" ? BOX_POS[p] : undefined;
+  return box && !a.has(p) && a.has(box) ? box : p;
+};
+
 function wrapRefusal(source: string, a: Analysis): string | null {
   if (a.inDefinition) return "it is inside a symbol definition";
   if (a.rule.selector.type !== "id")
@@ -1296,12 +1376,13 @@ export function describeMovability(
   type: string,
   keyed = false,
 ): Movability | null {
-  const a = analyze(source, selector);
-  if (typeof a === "string") return null;
   const off = (reason: string): Movability => {
     const h = { how: "disabled", reason } as const;
     return { move: h, scale: h, rotate: h };
   };
+  const a = analyze(source, selector);
+  if (typeof a === "string")
+    return parseSelectorArg(selector).base.lastIndexOf(".") > 0 ? off(a) : null;
   if (a.rule.selector.type === "root")
     return off("the stage itself does not move");
   if (a.has("offset-path"))
@@ -1344,7 +1425,8 @@ export function describeMovability(
   } else if (a.tfBlock) move = { how: "disabled", reason: a.tfBlock };
   else if (!a.has("transform") && POS[type]) {
     const [px, py] = POS[type];
-    const bad = plainProp(px) ?? plainProp(py);
+    const bad =
+      plainProp(placedBy(a, type, px)) ?? plainProp(placedBy(a, type, py));
     move = bad
       ? { how: "disabled", reason: bad }
       : (a.animated.has(px) || a.animated.has(py)) &&
@@ -1370,7 +1452,9 @@ export function describeMovability(
   let scale: Handling;
   if (SIZE[type]) {
     const props = SIZE[type];
-    const bad = props.map(plainProp).find((r) => r);
+    const bad = props
+      .map((p) => plainProp(placedBy(a, type, p)))
+      .find((r) => r);
     const anim = props.find(
       (p) => a.animated.has(p) && !(keyed && !a.foreign.has(p)),
     );
@@ -1435,11 +1519,15 @@ export function moveElement(
   const base = parseSelectorArg(selector).base;
   if (h.how === "geometry") {
     const a = analyze(source, base) as Analysis;
-    const [px, py] = POS[type];
-    const unit = geometryUnit(a, POS[type]);
+    // Only the centre can be keyed, so a keyed write reads it live even when the box places the shape.
+    const [px, py] = live
+      ? POS[type]
+      : POS[type].map((p) => placedBy(a, type, p));
+    const unit = geometryUnit(a, [px, py]);
     const cur = (p: string) => {
       const v = a.last(p) ?? "0";
-      return plainNumber((a.animated.has(p) && live?.(p, v)) || v)!;
+      const read = a.animated.has(p) || placedBy(a, type, p) !== p;
+      return plainNumber((read && live?.(p, v)) || v)!;
     };
     const cx = cur(px);
     const cy = cur(py);
@@ -1620,6 +1708,13 @@ export function resizeElement(
             }
           : { x: nb.x, y: nb.y, width: nb.width, height: nb.height };
     if (type === "circle") nb.height = nb.width;
+    // A shape placed by its box keeps being placed by it; only the centre can be keyed.
+    if (!live)
+      for (const p of ["cx", "cy"])
+        if (placedBy(a, type, p) !== p) {
+          delete geo[p];
+          geo[BOX_POS[p]] = p === "cx" ? nb.x : nb.y;
+        }
     const entries: Record<string, string> = {};
     for (const [p, v] of Object.entries(geo)) entries[p] = num(v, u(p));
     // A percent origin follows the new box; keep the anchor fixed by shifting translate.
@@ -1887,9 +1982,10 @@ function structuralTarget(
   if (hits.length > 1)
     return `${hits.length} rules are named ${base}, so it is ambiguous which one is meant`;
   if (hits.length === 1) return { placed: hits[0], rule: hits[0].rule, loc };
-  const def = findRule(loc.defRules, base);
-  return def
-    ? { placed: null, rule: def, loc }
+  const parts = partRules(loc.defs, base);
+  if (parts.length > 1) return ambiguousPart(base);
+  return parts.length
+    ? { placed: null, rule: parts[0], loc }
     : `no rule matches selector '${base}'`;
 }
 

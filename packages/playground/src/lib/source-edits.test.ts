@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   addRule,
   deleteRule,
@@ -1321,4 +1322,109 @@ test("ungroupRule refuses what it can't keep, with a reason", () => {
     "#x needs the group",
   );
   expect(bad(ungroupRule("#r { type: rect; }", "#r"))).toContain("group");
+});
+
+// --- symbol-provided values --------------------------------------------------
+
+const gallery = (name: string) =>
+  readFileSync(
+    new URL(`../../../../examples/popkorn/${name}.css`, import.meta.url),
+    "utf8",
+  );
+
+test("a move starts from the position the symbol provides", () => {
+  const watch = gallery("15-procedural--astronomical-watch");
+  const out = ok(moveElement(watch, "#track-inner", "circle", 10, -5));
+  expect(nodeById(out, "track-inner").shapeData).toMatchObject({
+    cx: 250,
+    cy: 235,
+    r: 58,
+  });
+  expect(nodeById(out, "track-mid").shapeData).toMatchObject({ cx: 240 });
+
+  const src = `@define base { type: rect; x: 40px; y: 20px; width: 10px; height: 10px; }
+@define mid { use: base; y: 30px; }
+@define turned { type: rect; transform: translate(5px, 6px) scale(2); }
+#a { use: mid; }
+#b { use: turned; transform: translate(7px, 0px); }`;
+  expect(
+    nodeById(ok(moveElement(src, "#a", "rect", 1, 1)), "a").shapeData,
+  ).toMatchObject({ x: 41, y: 31 });
+  expect(
+    nodeById(ok(moveElement(src, "#b", "rect", 1, 1)), "b").transform,
+  ).toMatchObject({ translateX: 8, translateY: 1, scaleX: 2, scaleY: 2 });
+});
+
+test("a move of a symbol's per-copy formula is refused", () => {
+  const watch = gallery("15-procedural--astronomical-watch");
+  expect(bad(moveElement(watch, "#stars", "circle", 10, 0))).toContain(
+    "varies by copy",
+  );
+  // The same through a rule that overrides one copy.
+  const src =
+    "#dot { type: circle; repeat: 3; r: 2px; cx: calc(sibling-index() * 10px); }\n#dot-2 { fill: red; }";
+  expect(bad(moveElement(src, "#dot-2", "circle", 10, 0))).toContain(
+    "varies by copy",
+  );
+});
+
+test("a symbol's motion path or animated transform refuses the move", () => {
+  const src = `@keyframes spin { to { transform: rotate(360deg); } }
+@define swim { type: rect; offset-path: path("M 0 0 L 9 9"); }
+@define spinner { type: rect; animation: spin 1s infinite; }
+#a { use: swim; }
+#b { use: spinner; }
+#c { use: spinner; animation: none; }`;
+  expect(bad(moveElement(src, "#a", "rect", 1, 1))).toContain("motion path");
+  expect(bad(moveElement(src, "#b", "rect", 1, 1))).toContain("animated");
+  // An own `animation` replaces the symbol's.
+  expect(ok(moveElement(src, "#c", "rect", 1, 1))).toContain("x: 1px");
+});
+
+test("a circle placed by x/y moves and resizes by x/y", () => {
+  const src = "#c { type: circle; x: 100px; y: 50px; r: 20px; }";
+  const out = ok(moveElement(src, "#c", "circle", 10, 5));
+  expect(out).toBe("#c { type: circle; x: 110px; y: 55px; r: 20px; }");
+  expect(nodeById(out, "c").shapeData).toMatchObject({ cx: 130, cy: 75 });
+  const frame = frameOf(nodeById(src, "c"), {
+    x: 100,
+    y: 50,
+    width: 40,
+    height: 40,
+  });
+  const big = ok(
+    resizeElement(src, "#c", "circle", frame, {
+      fx: 2,
+      fy: 2,
+      anchor: { x: 100, y: 50 },
+    }),
+  );
+  expect(big).toBe("#c { type: circle; x: 100px; y: 50px; r: 40px; }");
+  // Keyed, the centre is written from where the player draws it.
+  const live = (p: string) => (p === "cx" ? "120px" : "70px");
+  expect(ok(moveElement(src, "#c", "circle", 10, 5, live))).toContain(
+    "cx: 130px; cy: 75px;",
+  );
+});
+
+test("a part name two symbols share is refused, not edited in the first", () => {
+  const koi = gallery("04-symbols-and-motion-path");
+  expect(ruleSelectorFor(koi, "#elder.tail")).toBe("#elder.tail");
+  expect(ruleSelectorFor(koi, "#elder.dorsal")).toBe("#dorsal");
+  expect(bad(setDeclarations(koi, "#tail", { opacity: "0.5" }))).toContain(
+    "ambiguous",
+  );
+  const mv = describeMovability(koi, "#elder.tail", "group");
+  expect(mv?.move).toMatchObject({ how: "disabled" });
+  expect(bad(moveElement(koi, "#elder.tail", "group", 1, 1))).toContain(
+    "#tail",
+  );
+});
+
+test("a repeat copy never resolves to a symbol part that has its name", () => {
+  const src = `@define s { > #ray-2 { type: rect; } }
+#ray { type: rect; repeat: 3; }
+#i { use: s; }`;
+  expect(ruleSelectorFor(src, "#ray-2")).toBe("#ray");
+  expect(ruleSelectorFor(src, "#i.ray-2")).toBe("#ray-2");
 });
