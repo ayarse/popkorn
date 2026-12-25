@@ -194,17 +194,24 @@ export function isKeyframeNameToken(k: string): boolean {
   return !ANIMATION_KEYWORDS.has(k) && !k.startsWith("#") && !k.includes(".");
 }
 
+// Longest name that gets a hint; bounds the cost of a hostile sheet.
+const MAX_NAME = 40;
+const MAX_EDITS = 2;
+const ROW = MAX_NAME + MAX_EDITS + 1;
+const d = Array.from({ length: ROW }, () => new Uint8Array(ROW));
+for (let j = 0; j < ROW; j++) d[0][j] = j;
+
 // Optimal string alignment distance: Levenshtein + adjacent transposition (`rde`→`red` = 1).
+// Only cells within MAX_EDITS of the diagonal are computed; larger distances are just "too far".
 function editDistance(a: string, b: string): number {
   const al = a.length;
   const bl = b.length;
-  const d: number[][] = Array.from({ length: al + 1 }, () =>
-    new Array<number>(bl + 1).fill(0),
-  );
-  for (let i = 0; i <= al; i++) d[i][0] = i;
-  for (let j = 0; j <= bl; j++) d[0][j] = j;
   for (let i = 1; i <= al; i++) {
-    for (let j = 1; j <= bl; j++) {
+    const lo = Math.max(1, i - MAX_EDITS);
+    const hi = Math.min(bl, i + MAX_EDITS);
+    d[i][lo - 1] = lo === 1 ? i : MAX_EDITS + 1;
+    if (i > 1 && hi === i + MAX_EDITS) d[i - 1][hi] = MAX_EDITS + 1;
+    for (let j = lo; j <= hi; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
       d[i][j] = Math.min(
         d[i - 1][j] + 1,
@@ -223,10 +230,12 @@ export function suggest(
   word: string,
   candidates: Iterable<string>,
 ): string | undefined {
-  const max = word.length <= 4 ? 1 : 2;
+  if (word.length > MAX_NAME) return undefined;
+  const max = word.length <= 4 ? 1 : MAX_EDITS;
   let best: string | undefined;
   let bestDist = max + 1;
   for (const cand of candidates) {
+    if (Math.abs(cand.length - word.length) > max) continue;
     const dist = editDistance(word, cand);
     if (dist < bestDist) {
       bestDist = dist;

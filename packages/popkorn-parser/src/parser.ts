@@ -85,6 +85,7 @@ class Cursor {
   defineRefs: Ref[] = [];
   idRefs: Ref[] = [];
   varRefs: Ref[] = [];
+  private hintsLeft = 50;
   constructor(readonly src: string) {}
 
   report(
@@ -100,6 +101,11 @@ class Cursor {
         ? { code, severity, message, start, end }
         : { code, severity, message, hint, start, end },
     );
+  }
+
+  /** "Did you mean" lookup for the first few unknown names only: each one scans every candidate. */
+  suggest(word: string, candidates: Iterable<string>): string | undefined {
+    return this.hintsLeft-- > 0 ? suggest(word, candidates) : undefined;
   }
 
   /** Skip whitespace and `/* *\/` comments. */
@@ -254,7 +260,7 @@ function resolveRefs(c: Cursor): void {
   for (const [refs, declared, code, lead, sigil] of tables)
     for (const r of refs) {
       if (declared.has(r.name)) continue;
-      const hint = suggest(r.name, declared);
+      const hint = c.suggest(r.name, declared);
       c.report(
         code,
         "warning",
@@ -589,7 +595,7 @@ function lintDeclaration(
   if (property.startsWith("--")) {
     c.declaredVars.add(property);
   } else if (!KNOWN_PROPERTIES.has(property)) {
-    const hint = suggest(property, KNOWN_PROPERTIES);
+    const hint = c.suggest(property, KNOWN_PROPERTIES);
     c.report(
       "unknown-property",
       "warning",
@@ -608,7 +614,7 @@ function lintDeclaration(
       !COLOR_KEYWORDS.has(kw) &&
       !NAMED_COLORS.has(kw)
     ) {
-      const hint = suggest(kw, NAMED_COLORS);
+      const hint = c.suggest(kw, NAMED_COLORS);
       c.report(
         "unknown-color",
         "warning",

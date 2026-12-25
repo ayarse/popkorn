@@ -195,3 +195,27 @@ test("offsetToLineCol maps offsets to 1-based line/col", () => {
   expect(offsetToLineCol(src, 99)).toEqual({ line: 3, column: 2 }); // clamps past end
   expect(offsetToLineCol(src, -1)).toEqual({ line: 1, column: 1 });
 });
+
+test("did-you-mean stays cheap on a hostile sheet", () => {
+  const name = (i: number, end: string) => `n${i}_`.padEnd(30, "x") + end;
+  let src = "";
+  for (let i = 0; src.length < 100_000; i++)
+    src += `@keyframes ${name(i, "")}{}#a{animation-name:${name(i, "y")};wdth:1}`;
+  const start = performance.now();
+  const { diagnostics } = parse(src);
+  expect(performance.now() - start).toBeLessThan(500);
+  expect(diagnostics.filter((d) => d.hint).length).toBe(50);
+  expect(diagnostics.length).toBeGreaterThan(1000);
+});
+
+test("did-you-mean finds edits at either end of a name, and skips long names", () => {
+  const hint = (s: string) => must(`#b { ${s}: 1; }`, "unknown-property").hint;
+  expect(hint("idth")).toBe("Did you mean 'width'?");
+  expect(hint("opacityyy")).toBe("Did you mean 'opacity'?");
+  expect(hint("pacit")).toBe("Did you mean 'opacity'?");
+  expect(hint("animation-iteration-conut")).toBe(
+    "Did you mean 'animation-iteration-count'?",
+  );
+  expect(hint("opaxxxy")).toBeUndefined();
+  expect(hint("w".repeat(5000))).toBeUndefined();
+});
