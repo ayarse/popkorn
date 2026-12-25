@@ -96,3 +96,33 @@ test("reports need a real scene and count once per person", async () => {
   for (userId of ["bob", "cat"]) await reportScene({ data: id });
   expect(await getScene({ data: id })).toBeNull();
 });
+
+test("deleting scenes doesn't refund the hourly limit", async () => {
+  for (let i = 1; i <= 10; i++) {
+    const { id } = await submit(i);
+    await deleteScene({ data: id });
+    expect(await getScene({ data: id })).toBeNull();
+    await expect(
+      updateScene({ data: { id, css: scene(i), tags: "" } }),
+    ).rejects.toThrow("isn't yours");
+  }
+  await expect(submit(11)).rejects.toThrow("Too many submissions");
+  expect(sqlite.query("SELECT DISTINCT css, title FROM scenes").all()).toEqual([
+    { css: "", title: "" },
+  ]);
+
+  sqlite.exec("UPDATE scenes SET created_at = created_at - 3600001");
+  const { id } = await submit(1);
+  await deleteScene({ data: id });
+  expect(count("scenes")).toBe(1);
+});
+
+test("only the author can delete, and an old scene goes at once", async () => {
+  const { id } = await submit(1);
+  userId = "bob";
+  await expect(deleteScene({ data: id })).rejects.toThrow("isn't yours");
+  userId = "ann";
+  sqlite.exec("UPDATE scenes SET created_at = 0");
+  await deleteScene({ data: id });
+  expect(count("scenes")).toBe(0);
+});

@@ -9,6 +9,7 @@ import { normalize, sha256, similarity } from "@/lib/scene-dedupe";
 
 export const MAX_CSS_BYTES = 100_000;
 const MAX_PER_USER_PER_HOUR = 10;
+const RATE_WINDOW_MS = 3_600_000;
 const REPORTS_TO_HIDE = 3;
 /** Trigram-overlap ratio at or above which a submission counts as a rehash. */
 const NEAR_DUPLICATE = 0.95;
@@ -120,7 +121,7 @@ export const submitScene = createServerFn({ method: "POST" })
 
     checkScene(data.css);
 
-    const since = Date.now() - 3_600_000;
+    const since = Date.now() - RATE_WINDOW_MS;
     const { count } = (await db()
       .prepare(
         "SELECT COUNT(*) AS count FROM scenes WHERE user_id = ? AND created_at > ?",
@@ -215,7 +216,7 @@ export const updateScene = createServerFn({ method: "POST" })
     // gallery, and the near-duplicate check would flag every small revision.
     const { meta } = await db()
       .prepare(
-        "UPDATE scenes SET css = ?, content_hash = ?, tags = ?, aspect = ? WHERE id = ? AND user_id = ?",
+        "UPDATE scenes SET css = ?, content_hash = ?, tags = ?, aspect = ? WHERE id = ? AND user_id = ? AND content_hash != 'deleted:' || id",
       )
       .bind(
         data.css,
@@ -235,11 +236,20 @@ export const deleteScene = createServerFn({ method: "POST" })
   .handler(async ({ data: id }) => {
     const { userId } = await auth();
     if (!userId) throw new Error("Sign in to delete a scene.");
+    // An emptied row stays for the rate-limit window, so deleting doesn't refund a submission.
     const { meta } = await db()
-      .prepare("DELETE FROM scenes WHERE id = ? AND user_id = ?")
+      .prepare(
+        "UPDATE scenes SET hidden = 1, title = '', css = '', ip_hash = '', author = NULL, tags = '', content_hash = 'deleted:' || id WHERE id = ? AND user_id = ?",
+      )
       .bind(id, userId)
       .run();
     if (!meta.changes) throw new Error("That scene isn't yours to delete.");
+    await db()
+      .prepare(
+        "DELETE FROM scenes WHERE user_id = ? AND content_hash = 'deleted:' || id AND created_at <= ?",
+      )
+      .bind(userId, Date.now() - RATE_WINDOW_MS)
+      .run();
     return { ok: true };
   });
 

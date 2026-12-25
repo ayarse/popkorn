@@ -72,6 +72,8 @@ agent *can't* infer from the code.
   a scene; there is no admin UI on purpose. `aspect` (canvas w/h) is stored per
   row so the gallery listing never reads `css`; NULL rows backfill on read. The author can re-save or delete
   their own scene (`updateScene`/`deleteScene`, scoped `AND user_id = ?`);
+  delete empties and hides the row so it still counts toward the rate limit, and
+  the author's next delete purges emptied rows older than the window.
   `getScene` returns `mine` so the header can offer it. Updates skip the rate
   limit and the near-duplicate check — a revision isn't a new submission. Tags
   (`migrations/0004_tags.sql`) are up to 5 slugs in one space-separated column,
