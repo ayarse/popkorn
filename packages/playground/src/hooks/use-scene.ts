@@ -239,12 +239,8 @@ export function useScene() {
   }
 
   // A fresh scene replaces the format/size state that no longer applies.
-  function loadScene(
-    css: string,
-    example: string | null,
-    coalesceKey?: string,
-  ) {
-    commit(css, coalesceKey, false);
+  function loadScene(css: string, example: string | null) {
+    commit(css, undefined, false);
     setCurrentExample(example);
     setCommunity(null);
     setSizeDelta(null);
@@ -493,10 +489,10 @@ export function useScene() {
       : importLottie(text, `"${file.name}"`);
   }
 
-  // Scene written by the user's agent; one turn's edits share `coalesceKey`.
+  // The user's agent rewrites the open scene, which stays the same scene; one turn's edits share `coalesceKey`.
   function applyGenerated(css: string, coalesceKey?: string) {
-    loadScene(css, null, coalesceKey);
-    setImportResult(null);
+    commit(css, coalesceKey, false);
+    setSizeDelta(null);
     setError(null);
   }
 
