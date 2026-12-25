@@ -80,6 +80,8 @@ export function formatAnimatableValue(v: AnimatableValue): string {
   // GradientData (`type` ends in `-gradient`) or a Transform (no `type`).
   if ("type" in v && typeof v.type === "string" && v.type.endsWith("gradient"))
     return "gradient";
+  if ("width" in v)
+    return `xywh(${[v.x, v.y, v.width, v.height].map(formatNumber).join(" ")})`;
   return formatTransform(v as Transform);
 }
 

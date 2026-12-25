@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parse } from "@popkorn/parser";
 import type { Renderer } from "../renderer/interface.js";
 import { buildSceneGraph } from "../scene/builder.js";
 import { RenderLoop } from "./loop.js";
 import { sceneLastChange } from "./scene-analysis.js";
+import { timelineTracks } from "./timeline.js";
 
 // A manual clock and rAF queue: `run(ms)` delivers 16 ms frames only while one is requested.
 const g = globalThis as unknown as Record<string, unknown>;
@@ -420,4 +423,22 @@ test("a fade to or from transparent keeps the other colour's hue", () => {
   loop.seek(500);
   expect(root.children[0].fill).toBe("rgba(255, 0, 0, 0.500)");
   expect(root.children[1].fill).toMatch(/^oklab\(0\.[56].* \/ 0\.5\)$/);
+});
+
+test("every gallery scene has timeline labels", () => {
+  const dir = join(import.meta.dir, "../../../../examples/popkorn");
+  const labels: Record<string, string[]> = {};
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".css"))) {
+    const tracks = timelineTracks(
+      buildSceneGraph(parse(readFileSync(join(dir, f), "utf8"))),
+    );
+    labels[f] = tracks.flatMap((t) =>
+      t.animations.flatMap((a) =>
+        a.properties.flatMap((p) => p.keyframes.map((k) => k.value)),
+      ),
+    );
+  }
+  const all = Object.values(labels).flat();
+  expect(all.every((v) => typeof v === "string" && v !== "")).toBe(true);
+  expect(all.some((v) => /^xywh\([\d. ]+\)$/.test(v))).toBe(true);
 });
