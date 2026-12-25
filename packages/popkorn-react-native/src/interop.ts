@@ -1,7 +1,7 @@
 // RN-free glue between a RenderLoop and PopkornView, so it runs under bun test.
 
 import type { RenderLoop, VariableResolver, Viewport } from "@popkorn/player";
-import { deviceToScene } from "@popkorn/player";
+import { buildSceneGraph, deviceToScene, parse } from "@popkorn/player";
 
 /** Imperative handle exposed via `ref` — mirrors the web component's host API. */
 export interface PopkornViewRef {
@@ -23,7 +23,22 @@ export function touchToScene(
   return deviceToScene(vp, x * dpr, y * dpr);
 }
 
-/** Host API over a lazily-read loop; `wake` breaks dormancy. Routing matches `<popkorn-player>`. */
+/** Parse and build `source`; a bad scene goes to `onError` (or the console) and returns null, so React keeps the screen. */
+export function buildScene(
+  source: string,
+  onError: (error: unknown) => void = (error) =>
+    console.error("[popkorn] scene failed to build", error),
+) {
+  try {
+    const ast = parse(source);
+    return { ast, root: buildSceneGraph(ast) };
+  } catch (error) {
+    onError(error);
+    return null;
+  }
+}
+
+/** Host API over a lazily-read loop. Routing matches `<popkorn-player>`. */
 export function createHostApi(
   getLoop: () => RenderLoop | null,
 ): PopkornViewRef {

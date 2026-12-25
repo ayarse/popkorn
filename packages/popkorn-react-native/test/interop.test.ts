@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { parse, buildSceneGraph, RenderLoop, computeViewport } from '@popkorn/player';
-import { touchToScene, createHostApi, makeMachineEventCallback } from '../src/interop';
+import { buildScene, touchToScene, createHostApi, makeMachineEventCallback } from '../src/interop';
 
 // A RenderLoop needs a renderer, but none of the interop paths (variable
 // resolver, machine runner, event enqueue) paint — so a stub renderer is enough
@@ -91,6 +91,15 @@ test('createHostApi no-ops safely before the loop exists', () => {
   expect(() => api.setVariable('--x', 1)).not.toThrow();
   expect(api.getVariable('--x')).toBeUndefined();
   expect(() => api.fire('x')).not.toThrow();
+});
+
+test('buildScene reports a scene that cannot build instead of throwing', () => {
+  const errors: unknown[] = [];
+  const onError = (e: unknown) => errors.push(e);
+  expect(buildScene('#a { type: rect', onError)).toBeNull();
+  expect(buildScene('#a { type: rect; width: 5px; height: 5px; mask: #gone; }', onError)).toBeNull();
+  expect(errors.length).toBe(2);
+  expect(buildScene('#a { type: rect; width: 5px; height: 5px; }', onError)!.root.children.length).toBe(1);
 });
 
 // makeMachineEventCallback maps runner outputs to the host prop shapes, mirroring

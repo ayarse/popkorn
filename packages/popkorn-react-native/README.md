@@ -39,7 +39,8 @@ Props: `source` (scene string), `width`, `height`, `autoplay` (default `true`),
 `loop` (default `false`), `paused` (freeze the timeline without tearing down
 the loop), `onStateChange` (`(e: {machine, from, to}) => void`, fires per
 `@machine` transition), `onMachineEvent` (`(e: {machine, name}) => void`,
-fires on `emit: name`).
+fires on `emit: name`), `onError` (`(error: unknown) => void`, fires when
+`source` can't be parsed or built; without it the error is logged).
 
 ## Web usage
 

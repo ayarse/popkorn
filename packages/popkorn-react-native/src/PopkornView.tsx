@@ -1,16 +1,11 @@
 import type { Viewport } from "@popkorn/player";
-import {
-  buildSceneGraph,
-  computeViewport,
-  parse,
-  RenderLoop,
-  viewportMatrix,
-} from "@popkorn/player";
+import { computeViewport, RenderLoop, viewportMatrix } from "@popkorn/player";
 import type { ISkiaViewApi } from "@shopify/react-native-skia";
 import { Skia, SkiaPictureView } from "@shopify/react-native-skia";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { type GestureResponderEvent, View } from "react-native";
 import {
+  buildScene,
   createHostApi,
   makeMachineEventCallback,
   type PopkornViewRef,
@@ -40,6 +35,8 @@ export interface PopkornViewProps {
   onStateChange?: (e: { machine: string; from: string; to: string }) => void;
   /** A state emitted an event (`emit: name` on entry). */
   onMachineEvent?: (e: { machine: string; name: string }) => void;
+  /** The scene can't be parsed or built (default: logged). The last good frame stays. */
+  onError?: (error: unknown) => void;
 }
 
 /**
@@ -57,6 +54,7 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
       paused,
       onStateChange,
       onMachineEvent,
+      onError,
     },
     ref,
   ) {
@@ -70,20 +68,23 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
     const onMachineEventRef = useRef(onMachineEvent);
     onStateChangeRef.current = onStateChange;
     onMachineEventRef.current = onMachineEvent;
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
 
     // `paused` wins when given; otherwise `autoplay: false` starts paused.
     const wantPaused = paused ?? !autoplay;
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: wantPaused is init-only; runtime toggles use the pause effect below.
     useEffect(() => {
-      const ast = parse(source);
+      const built = buildScene(source, onErrorRef.current);
+      if (!built) return;
+      const { ast, root } = built;
       const sceneW = ast.canvas?.width ?? width;
       const sceneH = ast.canvas?.height ?? height;
-      const sceneRoot = buildSceneGraph(ast);
 
       const renderer = new SkiaRenderer(Skia, { width, height });
       const rl = new RenderLoop(renderer);
-      rl.setScene(sceneRoot);
+      rl.setScene(root);
       rl.setSceneSize(sceneW, sceneH);
       rl.setLoop(loop);
       const vp = computeViewport(sceneW, sceneH, width, height, 1, "contain");
