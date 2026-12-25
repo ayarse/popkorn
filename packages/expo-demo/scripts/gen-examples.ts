@@ -9,7 +9,12 @@ import { join } from 'node:path';
 const dir = join(import.meta.dir, '../../../examples/popkorn');
 const out = join(import.meta.dir, '../examples.gen.ts');
 
-const files = readdirSync(dir).filter((f) => f.endsWith('.css')).sort();
+// Phones work out every grain in JavaScript; 120,000 is far too many.
+const TOO_HEAVY = '18-particles--dissolve.css';
+
+const files = readdirSync(dir)
+  .filter((f) => f.endsWith('.css') && f !== TOO_HEAVY)
+  .sort();
 
 const label = (name: string) =>
   name
