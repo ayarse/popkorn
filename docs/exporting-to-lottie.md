@@ -60,6 +60,10 @@ Measured parity in `tools/harness/`:
   stacked animations, `offset-path` motion paths, `trim-start` / `trim-end` /
   `trim-offset` / `trim-mode`, `visible-from` / `visible-until`, and
   `time-offset` / `time-scale` / `time-remap`.
+- **Particles:** each grain becomes a dot with keyframes of its own, up to 1,000
+  per `type: particles` field. A denser field keeps 1,000 grains spread through
+  it, which looks sparse; export MP4 or GIF to keep them all. Expect roughly 1 to
+  5 KB of JSON per grain for a 4-second loop before compression.
 - **Compositing and effects:** `clip-path`, `mask` (alpha/luminance track
   mattes and multi-layer `mask-composite` folds), `mix-blend-mode`,
   `filter: blur()`, and `filter: drop-shadow()` (or `blur()` followed by
@@ -90,6 +94,8 @@ node id(s) under **Details**:
 | `emoji exported as one-color shapes` | An outline has no colors of its own. | Yes, as-is |
 | `filter/box-shadow not exported` | Lottie carries `blur()` then one `drop-shadow()` (a plain `box-shadow` counts as one), not `inset` or spread shadows, several shadows, or other CSS filters. | Yes, as-is |
 | `text or image used as a mask not exported` | The mask would be empty, so the element exports unmasked. | Yes, as-is |
+| `dense particles exported with only some grains` | Every grain is a shape with its own keyframes, so the file keeps 1,000 per field. | Yes, as-is |
+| `particles with emit-from need a browser to export` | Reading the source shape's pixels needs a browser canvas, so the exporter drops them when run in Node or Bun. | Yes, as-is |
 | `conic gradient not exported` | Lottie only defines linear and radial gradients. | Yes, as-is |
 | `animated z-index uses its first-frame order` | Lottie layer order is fixed at export time. | Yes, as-is |
 | `nested mix-blend-mode keeps the outermost` / `nested mask keeps only its outermost matte` | Lottie allows one blend mode and one track matte per layer. | Yes, as-is |

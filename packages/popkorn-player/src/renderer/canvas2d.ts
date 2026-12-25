@@ -1,5 +1,6 @@
 import type { DeviceRect } from "../scene/bounds.js";
 import type { Matrix3x3 } from "../scene/matrix.js";
+import type { ParticleEnv, ParticleField } from "../scene/particles.js";
 import {
   applyCommandsToPath,
   computePathBounds,
@@ -13,9 +14,11 @@ import type {
 } from "../scene/types.js";
 import type { PaintBox } from "./gradient-geometry.js";
 import { ellipseBox, resolveGradient } from "./gradient-geometry.js";
+import { grainImage } from "./grains.js";
 import type { ImageEntry } from "./images.js";
 import { newImageDest, PendingImages, resolveImageDest } from "./images.js";
-import type { Renderer } from "./interface.js";
+import type { RasterImage, Renderer } from "./interface.js";
+import { newCanvas } from "./new-canvas.js";
 import { maskModeParts, PaintStateRenderer } from "./paint-state.js";
 import { paintOrderSequence, resolveStrokeDash } from "./stroke.js";
 import type {
@@ -58,6 +61,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   // Device coords of `this.ctx`'s pixel (0,0): region origin for a composite buffer, folded in by setTransform.
   private originX = 0;
   private originY = 0;
+  private sampler: Canvas2DRenderer | null = null;
   private images = new Map<string, ImageEntry<CanvasImage>>();
   private pendingImages = new PendingImages();
   private imageDest = newImageDest();
@@ -250,6 +254,54 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     if (d.cropped)
       this.ctx.drawImage(img, d.sx, d.sy, d.sw, d.sh, x, y, d.dw, d.dh);
     else this.ctx.drawImage(img, x, y, d.dw, d.dh);
+  }
+
+  drawParticles(
+    field: ParticleField,
+    env: ParticleEnv,
+    additive: boolean,
+  ): void {
+    const { canvas } = this.ctx;
+    const img = grainImage(
+      field,
+      env,
+      this.ctx.getTransform(),
+      canvas.width,
+      canvas.height,
+      { gradient: this.fillGradient, color: this.fillColor },
+      additive,
+    );
+    if (!img) return;
+    // Identity blit: grains are already in device px; alpha, blend and clip still apply.
+    this.ctx.save();
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ctx.drawImage(img, 0, 0);
+    this.ctx.restore();
+  }
+
+  rasterize(
+    width: number,
+    height: number,
+    scale: number,
+    draw: (r: Renderer) => void,
+  ): RasterImage | null {
+    if (!this.sampler) {
+      const canvas = newCanvas(
+        Math.max(1, Math.round(width * scale)),
+        Math.max(1, Math.round(height * scale)),
+      );
+      if (!canvas) return null;
+      this.sampler = new Canvas2DRenderer(canvas);
+    }
+    const r = this.sampler;
+    r.beginFrame();
+    r.setTransform([scale, 0, 0, 0, scale, 0, 0, 0, 1]);
+    draw(r);
+    r.endFrame();
+    if (r.hasPendingImages()) return null;
+    this.sampler = null;
+    const { canvas } = r.ctx;
+    return r.ctx.getImageData(0, 0, canvas.width, canvas.height);
   }
 
   // Start a decode once per src: HTMLImageElement, or fetch -> createImageBitmap in a worker; null if neither exists.
@@ -817,17 +869,7 @@ function createOffscreen(
   h: number,
 ): CanvasRenderingContext2D | null {
   try {
-    if (typeof document !== "undefined") {
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      return canvas.getContext("2d");
-    }
-    if (typeof OffscreenCanvas !== "undefined") {
-      return new OffscreenCanvas(w, h).getContext(
-        "2d",
-      ) as unknown as CanvasRenderingContext2D;
-    }
+    return newCanvas(w, h)?.getContext("2d") ?? null;
   } catch {
     /* fall through */
   }

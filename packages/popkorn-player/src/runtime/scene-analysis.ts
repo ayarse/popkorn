@@ -28,6 +28,7 @@ export function sceneHasDynamicContent(root: SceneNode): boolean {
     root,
     (n) =>
       n.machines.length > 0 ||
+      n.particles !== null ||
       n.bindings.length > 0 ||
       !!(n.hoverStyles || n.activeStyles || n.interactive) ||
       n.stateStyles.length > 0 ||

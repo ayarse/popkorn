@@ -215,6 +215,31 @@ properties can call it. Its value is `result:`:
 - Not supported: conditional rules (`@media`, `if()`) in the body and `{…}`
   arguments that contain commas.
 
+### `type: particles` — thousands of dots from one node (experimental)
+
+```css
+#embers {
+  type: particles; count: 800; mix-blend-mode: plus-lighter;
+  --life: calc(mod(input(time) / 3000 + random(per-element, 0, 1), 1));
+  x: random(per-element, 200px, 600px);
+  y: calc(340px - var(--life) * 300px);
+  size: random(per-element, 1px, 4px);
+  grain-opacity: calc(1 - var(--life));
+  fill: linear-gradient(90deg, #ffe9a8, #ff7a1a, #5a1000);
+  fill-position: var(--life);
+}
+```
+
+- Per-grain formulas: `x`, `y` (center), `size` (diameter), `grain-opacity`,
+  `fill-position` (0–1 along a gradient `fill`; its angle is ignored). There
+  `sibling-index()`, `sibling-count()` and `random(per-element, …)` mean each
+  grain. Move grains with `input(time)` (ms); these properties can't be keyframed.
+- `emit-from: #id` breaks a node into grains and hides it: use `var(--source-x)`
+  and `var(--source-y)` in `x`/`y`, and leave out `fill` to keep its colors.
+- **Lottie keeps at most 1,000 grains per field**, each adding 1–5 KB, so for a
+  Lottie target stay at a few hundred. MP4, GIF and the player draw them all. Use
+  `repeat:` instead when the copies are not dots.
+
 ### `random()` — fixed random constants
 
 `random()` (CSS Values 5) draws a value once and **freezes it** — it is a random

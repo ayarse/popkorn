@@ -7,8 +7,11 @@ import type {
   MaskMode,
   Matrix3x3,
   PaintBox,
+  ParticleEnv,
+  ParticleField,
   PathCommand,
   PathSink,
+  RasterImage,
   Renderer,
   ResolvedClip,
   TextAnchor,
@@ -18,8 +21,10 @@ import {
   applyCommandsToPath,
   computePathBounds,
   ellipseBox,
+  gradientRamp,
   LUMA_COEFFICIENTS,
   maskModeParts,
+  matrixScale,
   newImageDest,
   PaintStateRenderer,
   PendingImages,
@@ -42,6 +47,8 @@ type SkPathEffect = import("@shopify/react-native-skia").SkPathEffect;
 type SkFont = import("@shopify/react-native-skia").SkFont;
 type SkFontMgr = import("@shopify/react-native-skia").SkFontMgr;
 type SkImage = import("@shopify/react-native-skia").SkImage;
+type SkRect = import("@shopify/react-native-skia").SkRect;
+type SkRSXform = import("@shopify/react-native-skia").SkRSXform;
 
 // Only gradient shaders read bounds, so non-gradient shapes share a zero box.
 const ZERO_BOUNDS: PaintBox = { x: 0, y: 0, width: 0, height: 0 };
@@ -56,9 +63,14 @@ const StrokeCap = { butt: 0, round: 1, square: 2 } as const; // SkStrokeCap
 const StrokeJoin = { miter: 0, round: 1, bevel: 2 } as const; // SkStrokeJoin
 const FillType = { nonzero: 0, evenodd: 1 } as const; // Winding, EvenOdd
 const TileMode_Clamp = 0; // TileMode.Clamp
+const FilterMode_Linear = 1; // FilterMode.Linear
+const MipmapMode_Linear = 2; // MipmapMode.Linear
+const ColorType_RGBA_8888 = 4; // ColorType.RGBA_8888
+const AlphaType_Unpremul = 3; // AlphaType.Unpremul
 const FontSlant_Upright = 0; // SkFontSlant.Upright
 const FontSlant_Italic = 1; // SkFontSlant.Italic
 const ClipOp_Intersect = 1; // ClipOp.Intersect
+const BlendMode_Modulate = 13; // SkBlendMode.Modulate: r = s * d
 const BlendMode_DstIn = 6; // SkBlendMode.DstIn:  r = d * sa
 const BlendMode_DstOut = 8; // SkBlendMode.DstOut: r = d * (1-sa)
 
@@ -93,6 +105,16 @@ const LUMA_TO_ALPHA_MATRIX = [
   0,
 ];
 
+// Side of the dot picture every grain is stamped from.
+const DOT = 64;
+
+// One stamp per grain, reused every frame.
+interface GrainStamps {
+  srcs: SkRect[];
+  xforms: SkRSXform[];
+  colors: SkColor[];
+}
+
 /** React Native Skia backend of the Renderer interface, drawing onto a per-frame SkCanvas. */
 export class SkiaRenderer extends PaintStateRenderer implements Renderer {
   private skia: SkiaApi;
@@ -124,6 +146,9 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
   private images = new Map<string, ImageEntry<SkImage>>();
   private pendingImages = new PendingImages();
   private imageDest = newImageDest();
+  private dot: SkImage | null = null;
+  private stamps = new WeakMap<ParticleField, GrainStamps>();
+  private sampler: SkiaRenderer | null = null;
 
   constructor(skia: SkiaApi, opts: { width: number; height: number }) {
     super();
@@ -292,6 +317,129 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
       this.skia.XYWHRect(x, y, d.dw, d.dh),
       paint,
     );
+  }
+
+  /** Every grain as a tinted stamp of one dot, in a single draw. */
+  // shortcut: positions are worked out in JS each frame; move them into a shader if scenes need far more grains.
+  drawParticles(
+    field: ParticleField,
+    env: ParticleEnv,
+    additive: boolean,
+  ): void {
+    const { canvas, fillGradient, fillColor } = this;
+    const own = fillGradient || fillColor ? null : field.source?.rgb;
+    const dot = this.dotImage();
+    if (!canvas || !dot || field.count === 0) return;
+    if (!fillGradient && !fillColor && !own) return;
+    field.update(env);
+    const ramp = fillGradient && gradientRamp(fillGradient);
+    const flat = fillColor && !ramp ? this.color(fillColor) : null;
+    const { srcs, xforms, colors } = this.grainStamps(field);
+    const { x, y, size } = field.out;
+    const alpha = field.out["grain-opacity"];
+    const at = field.out["fill-position"];
+    const scale = matrixScale(this.ctm);
+
+    for (let i = 0; i < field.count; i++) {
+      const c = colors[i];
+      let d = size[i];
+      let a = Math.min(1, alpha[i]) * this.opacity;
+      if (!(a > 0) || !(d > 0)) {
+        c[3] = 0;
+        // One stamp of no size makes Skia drop the whole draw.
+        xforms[i].set(1 / DOT, 0, 0, 0);
+        continue;
+      }
+      // Under a pixel wide, a grain keeps its size and loses light instead.
+      if (d * scale < 1) {
+        a *= (d * scale) ** 2;
+        d = 1 / scale;
+      }
+      if (ramp) {
+        const k = Math.round(Math.min(1, Math.max(0, at[i])) * 255) * 4;
+        for (let j = 0; j < 3; j++) c[j] = ramp[k + j];
+        a *= ramp[k + 3];
+      } else if (flat) {
+        for (let j = 0; j < 3; j++) c[j] = flat[j];
+        a *= flat[3];
+      } else if (own) for (let j = 0; j < 3; j++) c[j] = own[i * 3 + j] / 255;
+      c[3] = a;
+      xforms[i].set(d / DOT, 0, x[i] - d / 2, y[i] - d / 2);
+    }
+
+    const paint = this.resetPaint(this.fillPaint, PaintStyle.Fill);
+    if (additive) paint.setBlendMode(BLEND_MODE["plus-lighter"]);
+    canvas.drawAtlas(dot, srcs, xforms, paint, BlendMode_Modulate, colors, {
+      filter: FilterMode_Linear,
+      mipmap: MipmapMode_Linear,
+    });
+  }
+
+  private grainStamps(field: ParticleField): GrainStamps {
+    let s = this.stamps.get(field);
+    if (!s) {
+      const src = this.skia.XYWHRect(0, 0, DOT, DOT);
+      const each = <T>(make: () => T) =>
+        Array.from({ length: field.count }, make);
+      s = {
+        srcs: each(() => src),
+        xforms: each(() => this.skia.RSXform(1 / DOT, 0, 0, 0)),
+        colors: each(() => new Float32Array(4)),
+      };
+      this.stamps.set(field, s);
+    }
+    return s;
+  }
+
+  private dotImage(): SkImage | null {
+    if (!this.dot) {
+      const surface = this.skia.Surface.Make(DOT, DOT);
+      if (!surface) return null;
+      const paint = this.skia.Paint();
+      paint.setAntiAlias(true);
+      paint.setColor(this.color("#ffffff"));
+      surface.getCanvas().drawCircle(DOT / 2, DOT / 2, DOT / 2, paint);
+      surface.flush();
+      this.dot = surface.makeImageSnapshot();
+    }
+    return this.dot;
+  }
+
+  /** Paint `draw` on a surface of its own and read it back; null until its images decode. */
+  rasterize(
+    width: number,
+    height: number,
+    scale: number,
+    draw: (r: Renderer) => void,
+  ): RasterImage | null {
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+    const surface = this.skia.Surface.Make(w, h);
+    if (!surface) return null;
+    // Kept until it succeeds, so its image decodes carry over.
+    this.sampler ??= new SkiaRenderer(this.skia, { width: w, height: h });
+    const r = this.sampler;
+    r.setCanvas(surface.getCanvas());
+    r.beginFrame();
+    r.setTransform([scale, 0, 0, 0, scale, 0, 0, 0, 1]);
+    draw(r);
+    r.endFrame();
+    r.setCanvas(null);
+    if (r.hasPendingImages()) return null;
+    this.sampler = null;
+    surface.flush();
+    const data = surface.makeImageSnapshot().readPixels(0, 0, {
+      width: w,
+      height: h,
+      colorType: ColorType_RGBA_8888,
+      alphaType: AlphaType_Unpremul,
+    });
+    if (!data) return null;
+    return {
+      data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
+      width: w,
+      height: h,
+    };
   }
 
   // (family, weight, style, size) -> cached SkFont; matchFamilyStyle is synchronous, unknown families use the default face.

@@ -143,6 +143,17 @@ includes outer `box-shadow`s without spread, which go through the same path.
 If a shadow has to show up on Skia, use a spread shadow on a basic shape, or a
 blurred copy of the shape.
 
+## Particles follow formulas
+
+`type: particles` draws large numbers of dots from per-grain formulas of time.
+There is no simulation, so grains don't collide, flock or bounce, and each one is
+a dot rather than a shape of your own. The property names are still experimental.
+See [Particles](reference.md#particles-experimental).
+
+The SVG backend draws the grains as pixels in a canvas inside the SVG. On React
+Native every grain is worked out in JavaScript, so counts that are fine in a
+browser are too many there. A Lottie export keeps at most 1,000 grains per field.
+
 ## No scripting, by design
 
 There are no JS expressions in the format, and that's intentional. Reactivity

@@ -43,6 +43,9 @@ function localPaintBox(node: SceneNode, state: WalkState): Box | null {
     b = computePathBounds(commands);
   } else if (node.shapeData.type === "group") {
     return null;
+  } else if (node.shapeData.type === "particles") {
+    state.unbounded = true;
+    return null;
   } else if (node.shapeData.type === "image") {
     const im = node.shapeData;
     // 0 dest size = crop or natural size; natural is unknown before decode, so unbounded, not culled.

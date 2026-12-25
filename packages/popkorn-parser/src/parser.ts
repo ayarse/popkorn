@@ -291,6 +291,8 @@ function resolveRefs(c: Cursor): void {
       );
     }
   for (const r of c.varRefs) {
+    // Set by `emit-from` on a particle field.
+    if (r.name === "--source-x" || r.name === "--source-y") continue;
     if (!c.declaredVars.has(r.name)) {
       c.report(
         "undefined-var",
@@ -846,7 +848,7 @@ function lintDeclaration(
   if (property === "use" && value.type === "keyword") {
     c.defineRefs.push({ name: value.value, ...valueSpan });
   }
-  if (property === "mask" || property === "clip-path") {
+  if (["mask", "clip-path", "emit-from"].includes(property)) {
     for (const id of keywordTokens(value)) {
       if (id.startsWith("#"))
         c.idRefs.push({ name: id.slice(1), ...valueSpan });

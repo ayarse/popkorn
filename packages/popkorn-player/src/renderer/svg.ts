@@ -4,6 +4,7 @@ import {
   invertMatrix,
   multiplyMatrices,
 } from "../scene/matrix.js";
+import type { ParticleEnv, ParticleField } from "../scene/particles.js";
 import { computePathBounds, roundedRectPath } from "../scene/path-parser.js";
 import { anchorX, cssFontFamily } from "../scene/shape-bounds.js";
 import type {
@@ -12,11 +13,14 @@ import type {
   MaskMode,
   TextAnchor,
 } from "../scene/types.js";
+import { Canvas2DRenderer } from "./canvas2d.js";
 import { parseColor } from "./color.js";
 import type { PaintBox } from "./gradient-geometry.js";
 import { ellipseBox, resolveGradient } from "./gradient-geometry.js";
+import { grainImage } from "./grains.js";
 import { newImageDest, PendingImages, resolveImageDest } from "./images.js";
-import type { Renderer } from "./interface.js";
+import type { RasterImage, Renderer } from "./interface.js";
+import { newCanvas } from "./new-canvas.js";
 import { maskModeParts, PaintStateRenderer } from "./paint-state.js";
 import { resolveStrokeDash } from "./stroke.js";
 import type {
@@ -314,6 +318,7 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
   private imageHrefs = new WeakMap<Element, string>();
   private pendingImages = new PendingImages();
   private imageDest = newImageDest();
+  private sampler: Canvas2DRenderer | null = null;
 
   private width = 0;
   private height = 0;
@@ -530,6 +535,55 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     this.setAttr(el, "height", h > 0 ? String(h) : null);
     this.setHref(el, src);
     this.setOpacityAttr(el);
+  }
+
+  /** Grains as pixels in a canvas inside the SVG: one element, however many grains. */
+  drawParticles(
+    field: ParticleField,
+    env: ParticleEnv,
+    additive: boolean,
+  ): void {
+    const el = this.allocShape("foreignObject");
+    const { width: w, height: h, ctm } = this;
+    const [a, c, e, b, d, f] = ctm;
+    const img = grainImage(
+      field,
+      env,
+      { a, b, c, d, e, f },
+      w,
+      h,
+      { gradient: this.fillGradient, color: this.fillColor },
+      additive,
+    );
+    let canvas = el.firstElementChild as HTMLCanvasElement | null;
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      canvas.style.display = "block";
+      el.appendChild(canvas);
+    }
+    // Setting the size also clears it.
+    canvas.width = w;
+    canvas.height = h;
+    if (img) canvas.getContext("2d")?.drawImage(img, 0, 0);
+    this.setAttr(el, "width", String(w));
+    this.setAttr(el, "height", String(h));
+    // The grains are already in device px, so undo the group's transform.
+    this.setAttr(el, "transform", matrixToSVG(invertMatrix(ctm)));
+    this.setOpacityAttr(el);
+  }
+
+  rasterize(
+    width: number,
+    height: number,
+    scale: number,
+    draw: (r: Renderer) => void,
+  ): RasterImage | null {
+    if (!this.sampler) {
+      const canvas = newCanvas(1, 1);
+      if (!canvas) return null;
+      this.sampler = new Canvas2DRenderer(canvas);
+    }
+    return this.sampler.rasterize(width, height, scale, draw);
   }
 
   /** Diff-set an <image> href (both forms) and track its load. */

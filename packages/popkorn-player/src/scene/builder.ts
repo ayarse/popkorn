@@ -29,6 +29,12 @@ import { isGradientData } from "../renderer/types.js";
 import { clamp01 } from "./matrix.js";
 import { matchNodePaths } from "./morph.js";
 import { createSceneNode, snapshotNode } from "./node.js";
+import {
+  MAX_PARTICLES,
+  PARTICLE_PROPS,
+  ParticleField,
+  tagRandom,
+} from "./particles.js";
 import { buildMotionPath, parsePath } from "./path-parser.js";
 import type { PendingMask } from "./post-build.js";
 import {
@@ -269,6 +275,7 @@ class SceneBuilder {
   private nodeVars = new Set<string>();
   // Authored `mask:` refs, resolved once the whole tree exists.
   private pendingMasks: PendingMask[] = [];
+  private pendingSources: [SceneNode, string][] = [];
   private maskComposites = new Map<SceneNode, MaskComposite[]>();
   // Document seed for random(): `random-seed`, else hashed lazily from the canonical serialization.
   private sheet: StyleSheet | null = null;
@@ -321,6 +328,17 @@ class SceneBuilder {
     if (this.usedRepeat) assertUniqueIds(root);
 
     resolveMasks(root, this.pendingMasks, this.maskComposites);
+    for (const [node, name] of this.pendingSources) {
+      const source = findNode(root, name);
+      if (!source)
+        throw new Error(
+          `emit-from on '${node.id}' references unknown node '#${name}'`,
+        );
+      // Painted only as grains.
+      source.isMaskSource = true;
+      node.particles!.sourceNode = source;
+    }
+    this.pendingSources = [];
     this.pendingMasks = [];
     this.maskComposites = new Map();
     unTrapMaskedContent(root);
@@ -370,17 +388,27 @@ class SceneBuilder {
     this.nodeCount++;
     // Fold sibling fns, inline scoped vars, then freeze random() over static-resolved operands (as buildKeyframes).
     // NOTE: `&:hover > #c` blocks freeze/fold/inline against the parent, not #c.
-    rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
-      foldSiblingFns(d.value, sib),
+    const isParticles = rule.declarations.some(
+      (d) => d.property === "type" && getStringValue(d.value) === "particles",
     );
-    const freeze = (d: Declaration): Value =>
-      valueHasRandom(d.value)
-        ? freezeRandom(this.resolveRandomOperands(d.value), {
-            documentSeed: this.documentSeed(),
-            nodeId: id,
-            property: d.property,
-          })
-        : d.value;
+    // On particles, sibling-index() and random(per-element) mean each grain, so they stay in the formula.
+    if (!isParticles)
+      rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
+        foldSiblingFns(d.value, sib),
+      );
+    const roll = (value: Value, property: string): Value =>
+      freezeRandom(value, {
+        documentSeed: this.documentSeed(),
+        nodeId: id,
+        property,
+      });
+    const freeze = (d: Declaration): Value => {
+      if (!valueHasRandom(d.value)) return d.value;
+      const value = this.resolveRandomOperands(d.value);
+      return isParticles
+        ? tagRandom(value, d.property, roll)
+        : roll(value, d.property);
+    };
     const scope = extendScope(inherited, rule.declarations, freeze, (name) =>
       this.warn(
         `${name} on '#${id}' refers to itself, so it has no value; an inherited value can't be reused under the same name.`,
@@ -393,6 +421,8 @@ class SceneBuilder {
         (d) => inlineScoped(d.value, scope),
       );
     rule = mapRuleDecls(rule, valueHasRandom, freeze);
+    const field = isParticles ? this.buildParticles(rule, id) : null;
+    if (field) rule = field.rest;
     for (const d of rule.declarations)
       if (!isCustomProperty(d)) this.warnOutOfScope(d.value, id);
 
@@ -403,6 +433,8 @@ class SceneBuilder {
     const node = createSceneNode(id, shapeType);
     // Materialize shapeData first so declaration order doesn't matter.
     node.shapeData = defaultShapeData(shapeType);
+    node.particles = field?.particles ?? null;
+    if (field?.from) this.pendingSources.push([node, field.from]);
 
     if (rule.selector.type === "class") {
       node.className = id;
@@ -519,6 +551,47 @@ class SceneBuilder {
     return mapValue(value, (v) =>
       v.type === "random" ? resolveStaticVars(v, this.variablesMap) : undefined,
     );
+  }
+
+  /** Take the per-grain formulas off the rule; everything else applies to the field as a whole. */
+  private buildParticles(
+    rule: Rule,
+    id: string,
+  ): { particles: ParticleField; from: string | null; rest: Rule } {
+    const last = (p: string) =>
+      rule.declarations.reduce<Value | undefined>(
+        (v, d) => (d.property === p ? d.value : v),
+        undefined,
+      );
+    const read = (p: string): Value | undefined => {
+      const v = last(p);
+      return v && resolveStaticVars(v, this.variablesMap);
+    };
+    const count = Math.round(
+      getNumericValue(read("count") ?? { type: "number", value: 0 }),
+    );
+    if (count > MAX_PARTICLES)
+      this.warn(`#${id}: count is capped at ${MAX_PARTICLES}`);
+    const formulas = Object.fromEntries(
+      PARTICLE_PROPS.map((p) => [p, read(p)]),
+    );
+    const from = last("emit-from");
+    const own = new Set<string>([...PARTICLE_PROPS, "count", "emit-from"]);
+    return {
+      particles: new ParticleField(
+        Math.max(0, Math.min(MAX_PARTICLES, count)),
+        (this.documentSeed() ^ hashString(id)) >>> 0,
+        formulas,
+      ),
+      from:
+        from && (from.type === "color" || from.type === "keyword")
+          ? from.value.replace(/^#/, "")
+          : null,
+      rest: {
+        ...rule,
+        declarations: rule.declarations.filter((d) => !own.has(d.property)),
+      },
+    };
   }
 
   private documentSeed(): number {
@@ -1201,7 +1274,6 @@ function resolveCircleEllipseBoxPosition(node: SceneNode): void {
   delete d.__cySet;
 }
 
-// Fresh default geometry for a shape type; unknown types are groups.
 // Unquoted names may be several words, digits included (`Source Sans 3`).
 const familyName = (v: Value): string =>
   isListValue(v)
@@ -1210,6 +1282,16 @@ const familyName = (v: Value): string =>
       ? String(v.value)
       : getStringValue(v);
 
+function findNode(n: SceneNode, id: string): SceneNode | null {
+  if (n.id === id) return n;
+  for (const c of n.children) {
+    const hit = findNode(c, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// Fresh default geometry for a shape type; unknown types are groups.
 function defaultShapeData(type: ShapeType): ShapeData {
   switch (type) {
     case "rect":
@@ -1250,6 +1332,8 @@ function defaultShapeData(type: ShapeType): ShapeData {
       };
     case "image":
       return { type, x: 0, y: 0, width: 0, height: 0, src: "", viewBox: null };
+    case "particles":
+      return { type, time: 0 };
     default:
       return { type: "group" };
   }

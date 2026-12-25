@@ -6,17 +6,21 @@ import {
   applyCommandsToPath,
   applyTextTransform,
   buildSceneGraph,
+  Canvas2DRenderer,
   computeLocalMatrix,
   computePathBounds,
   computeSceneDuration,
   computeWorldMatrix,
   effectiveFilterOps,
   type GradientData,
+  gradientRamp,
   isGeometricShadow,
   isIdentityOp,
   type MaskMode,
   type Matrix3x3,
   matrixScale,
+  newCanvas,
+  type ParticleField,
   type PathCommand,
   type PathSink,
   parseColor,
@@ -63,6 +67,7 @@ interface Snap {
   shape: ShapeData;
   box?: ReturnType<typeof paintBox>; // gradient box, when it isn't the shape's own
   fx: Fx | null; // null when the filter has no AE effect equivalent
+  grains?: Float32Array | null; // x, y, size, opacity, fill position of each; null when the field is not drawn
 }
 
 /** Scene-space filter: Gaussian std-dev, then an optional shadow [r, g, b, a, dx, dy, blur]. */
@@ -378,6 +383,13 @@ function dropShadow(rec: Rec, ix: number): Item {
 }
 
 const MAX_FRAMES = 3600;
+/** Every exported grain is a shape with keyframes of its own, so a file can only hold so many. */
+const MAX_GRAINS = 1000;
+// Grains are small and many: looser fits, which a dot hides.
+const EPS_GRAIN: Tol = { eps: 0.25, bounds: [] };
+const EPS_GRAIN_SIZE: Tol = { eps: 0.1, bounds: [0] };
+const EPS_GRAIN_OPACITY: Tol = { eps: 1, bounds: [0] };
+const EPS_GRAIN_COLOR = 0.01;
 // Keyframe-reduction tolerances: px/deg/% channels, opacity (0-100), colors (0-1).
 const EPS = 0.05;
 const EPS_COLOR = 0.002;
@@ -397,17 +409,19 @@ const r3 = (x: number) => {
 };
 
 /** Headless renderer: the walk only needs to resolve state, not paint. */
-function nullRenderer(w: number, h: number): Renderer {
+function nullRenderer(w: number, h: number, own: Partial<Renderer>): Renderer {
   const noop = () => {};
-  return new Proxy({} as Renderer, {
-    get: (_, k) =>
-      k === "getWidth"
-        ? () => w
-        : k === "getHeight"
-          ? () => h
-          : k === "supportsFilter"
-            ? () => true
-            : noop,
+  return new Proxy(own as Renderer, {
+    get: (own, k) =>
+      k in own
+        ? own[k as keyof Renderer]
+        : k === "getWidth"
+          ? () => w
+          : k === "getHeight"
+            ? () => h
+            : k === "supportsFilter"
+              ? () => true
+              : noop,
   });
 }
 
@@ -599,6 +613,25 @@ const holds = (a: SceneNode, node: SceneNode): boolean => {
 /** Whether a state block declares anything. */
 const styled = (s: SceneNode["hoverStyles"]) =>
   !!s && Object.keys(s).length > 0;
+
+const GRAIN = 5;
+
+function packGrains(field: ParticleField): Float32Array {
+  const { x, y, size } = field.out;
+  const cols = [
+    x,
+    y,
+    size,
+    field.out["grain-opacity"],
+    field.out["fill-position"],
+  ];
+  const out = new Float32Array(field.count * GRAIN);
+  cols.forEach((col, k) => {
+    for (let i = 0; i < field.count; i++)
+      out[i * GRAIN + k] = Number.isFinite(col[i]) ? col[i] : 0;
+  });
+  return out;
+}
 
 /** Whether a text or image node ever puts anything on screen. */
 function draws(n: SceneNode): boolean {
@@ -1283,10 +1316,13 @@ export class Converter {
   private assets: Item[] = [];
   private timeSampled = false;
   private size = [0, 0];
+  private drawn = new Map<ParticleField, Float32Array>();
   /** False keys every sampled frame linearly (fidelity tests). */
   reduce = true;
   /** Report warnings as if a `durationMs` was given. */
   timed = false;
+  /** False only lists what a particle field would lose. */
+  grains = true;
 
   /** Whether a value reads an input() the per-frame sampling can't capture. */
   private isLive(value: Value): boolean {
@@ -1315,7 +1351,29 @@ export class Converter {
     this.size = [w, h];
     this.variables = ast.variables;
     this.timeSampled = this.timed || durationMs !== undefined;
-    const loop = new RenderLoop(nullRenderer(w, h), new AnimationScheduler());
+    const headless = nullRenderer(w, h, {
+      drawParticles: (field, env) => {
+        if (!this.grains) return;
+        field.update(env);
+        this.drawn.set(field, packGrains(field));
+      },
+      rasterize: (...args) => {
+        const canvas = newCanvas(1, 1);
+        return canvas && new Canvas2DRenderer(canvas).rasterize(...args);
+      },
+      // Grains are read as they are drawn, so walk into every composite.
+      cacheComposite: undefined,
+      compositeMask: (_mode, content, mask) => {
+        content();
+        mask();
+      },
+      compositeFilter: (_filter, content) => content(),
+      compositeGroup: (_opacity, _blend, content) => {
+        content();
+        return true;
+      },
+    });
+    const loop = new RenderLoop(headless, new AnimationScheduler());
     loop.setScene(root);
     loop.setSceneSize(w, h);
     loop.getVariableResolver().setVariables(ast.variables);
@@ -1342,6 +1400,7 @@ export class Converter {
         if (draws(node)) this.skip(`${node.type} not exported`, node);
         return;
       }
+      node.particles?.thin(MAX_GRAINS);
       recs.set(node, {
         node,
         snaps: [],
@@ -1357,6 +1416,7 @@ export class Converter {
     const seek = (fi: number) => {
       // A hair late, so a step landing on the frame has already switched.
       const t = Math.min((fi * 1000) / fr + 1e-3, duration);
+      this.drawn.clear();
       loop.seek(duration > 0 && t >= duration ? duration - 1e-3 : t);
     };
     for (let f = 0; f <= op; f++) {
@@ -1369,6 +1429,7 @@ export class Converter {
       if (f === 0) for (const rec of recs.values()) rec.mids.push(rec.snaps[0]);
     }
     for (const rec of recs.values()) {
+      this.checkGrains(rec);
       const fx = rec.snaps.map((s) => s.fx);
       if (fx.some((x) => !x)) {
         this.skip("filter/box-shadow not exported", rec.node);
@@ -1744,6 +1805,7 @@ export class Converter {
       shape: { ...n.shapeData } as ShapeData,
       // Matches renderFilter: lengths scale with the node's world scale.
       fx: effectsOf(n, matrixScale(world)),
+      grains: n.particles && this.drawn.get(n.particles),
     };
   }
 
@@ -1886,6 +1948,7 @@ export class Converter {
     const snaps = rec.snaps;
     const type = snaps[0].shape.type;
     if (type === "group" || type === "text" || type === "image") return [];
+    if (type === "particles") return this.grainItems(rec);
     const n = rec.node;
 
     const trimmed = snaps.some(
@@ -1983,6 +2046,80 @@ export class Converter {
       it: [...geom, ...fillItems, trItem()],
     };
     return strokeFirst ? [strokeGr, fillGr] : [fillGr, strokeGr];
+  }
+
+  private checkGrains({ node }: Rec) {
+    const field = node.particles;
+    if (!field) return;
+    if (field.count < field.total)
+      this.skip("dense particles exported with only some grains", node);
+    // Listing the losses never reads the source, so only a real export can tell.
+    if (this.grains && field.sourceNode && !field.source)
+      this.skip("particles with emit-from need a browser to export", node);
+    if ([...field.inputs].some((p) => p !== "time" || !this.timeSampled))
+      this.skip("input() bindings frozen at their initial value", node);
+  }
+
+  /** Each grain as an ordinary dot with its own keyframes. */
+  private grainItems(rec: Rec): Item[] {
+    const field = rec.node.particles;
+    if (!field) return [];
+    const out: Item[] = [];
+    const colorAt = (s: Snap, g: number): Vec => {
+      if (s.fillG) {
+        const v = clamp01(s.grains?.[g * GRAIN + 4] ?? 0);
+        const k = Math.round(v * 255) * 4;
+        return [...gradientRamp(s.fillG).subarray(k, k + 4)];
+      }
+      if (s.fill) {
+        const c = rgb(s.fill);
+        return [...c.v.slice(0, 3), c.a];
+      }
+      const own = field.source?.rgb;
+      const k = field.grainAt(g) * 3;
+      return own
+        ? [own[k] / 255, own[k + 1] / 255, own[k + 2] / 255, 1]
+        : [0, 0, 0, 0];
+    };
+    // Lottie lists topmost first.
+    for (let g = field.count - 1; g >= 0; g--) {
+      const at = (s: Snap, i: number) => s.grains?.[g * GRAIN + i] ?? 0;
+      const opacity = chan(rec, (s) => [
+        at(s, 2) > 0 ? clamp01(at(s, 3)) * colorAt(s, g)[3] * 100 : 0,
+      ]);
+      if (opacity.every((c) => c.every((v) => v[0] <= 0))) continue;
+      out.push({
+        ty: "gr",
+        it: [
+          {
+            ty: "el",
+            d: 1,
+            p: prop(
+              chan(rec, (s) => [at(s, 0), at(s, 1)]),
+              EPS_GRAIN,
+            ),
+            s: prop(
+              chan(rec, (s) => {
+                const d = Math.max(0, at(s, 2));
+                return [d, d];
+              }),
+              EPS_GRAIN_SIZE,
+            ),
+          },
+          {
+            ty: "fl",
+            c: prop(
+              chan(rec, (s) => [...colorAt(s, g).slice(0, 3), 1]),
+              EPS_GRAIN_COLOR,
+            ),
+            o: prop(opacity, EPS_GRAIN_OPACITY, true),
+            r: 1,
+          },
+          trItem(),
+        ],
+      });
+    }
+    return out;
   }
 
   private geometry(rec: Rec, trimmed: boolean): Item[] {
@@ -2232,6 +2369,7 @@ export function popkornExportWarnings(
   const c = new Converter();
   c.reduce = false;
   c.timed = timed;
+  c.grains = false;
   c.convert(source);
   return c.warnings;
 }

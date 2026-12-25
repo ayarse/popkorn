@@ -6,6 +6,7 @@ import type {
   PathCommand,
 } from "../renderer/types.js";
 import type { Matrix3x3 } from "./matrix.js";
+import type { ParticleField } from "./particles.js";
 import type { MotionPath } from "./path-parser.js";
 
 // `auto` follows the tangent; `angle` is an offset (auto) or fixed orientation.
@@ -29,7 +30,8 @@ export type ShapeType =
   | "text"
   | "star"
   | "polygon"
-  | "image";
+  | "image"
+  | "particles";
 
 // Track-mask modes (Lottie tt); *-invert flips the source's alpha/luminance.
 export const MASK_MODES = [
@@ -322,6 +324,7 @@ export interface SceneNode {
   hidden: boolean;
 
   shapeData: ShapeData;
+  particles: ParticleField | null;
 
   animations: AnimationInstance[];
 
@@ -386,7 +389,14 @@ export type ShapeData =
   | PathData
   | TextData
   | PolystarData
-  | ImageData;
+  | ImageData
+  | ParticlesData;
+
+// The grains live on `node.particles`; `time` is here so a cached composite sees each frame as new.
+export interface ParticlesData {
+  type: "particles";
+  time: number;
+}
 
 // Source-bitmap sub-rect in image pixels (object-view-box `xywh()`).
 export interface ImageViewBox {

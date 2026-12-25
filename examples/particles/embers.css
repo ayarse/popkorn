@@ -1,0 +1,22 @@
+/* An emitter: each spark is born, rises, cools and dies, then starts over. */
+:root { width: 800px; height: 336px; duration: 12s; random-seed: 5; }
+#bg { type: rect; width: 800px; height: 336px; fill: radial-gradient(circle at 50% 110%, #3a1208, #0a0506 65%); }
+
+#sparks {
+  type: particles;
+  count: 12000;
+  mix-blend-mode: plus-lighter;
+
+  /* 0 at birth, 1 at death; whole lives per 12s, so the loop is seamless */
+  --life: calc(mod(input(time) / 12000 * random(per-element, 3, 8, by 1) + random(per-element, 0, 1), 1));
+  --rise: calc(var(--life) * random(per-element, 190px, 420px));
+  --home: calc((random(per-element, -1, 1) + random(per-element, -1, 1) + random(per-element, -1, 1)) * 95px);
+  --sway: calc(sin(var(--rise) / 38px + var(--home) / 60px + random(per-element, 0, 1.2)) * 26 + sin(var(--rise) / 15px + random(per-element, 0, 6.28)) * 7);
+
+  x: calc(400px + var(--home) * (1 - var(--life) * 0.45) + var(--sway) * var(--life) * 1px);
+  y: calc(340px - var(--rise));
+  size: calc(random(per-element, 1.2px, 3.2px) * (1 - var(--life) * 0.7));
+  grain-opacity: calc(min(1, var(--life) * 6) * (1 - var(--life)) * 1.3);
+  fill: linear-gradient(90deg, #fff1b8, #ffae34 22%, #f2551b 55%, #6d1210);
+  fill-position: var(--life);
+}

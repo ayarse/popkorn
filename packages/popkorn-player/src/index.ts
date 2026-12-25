@@ -38,13 +38,15 @@ export {
 } from "./renderer/filter-css.js";
 export type { PaintBox } from "./renderer/gradient-geometry.js";
 export { ellipseBox, resolveGradient } from "./renderer/gradient-geometry.js";
+export { gradientRamp } from "./renderer/grains.js";
 export type { ImageEntry } from "./renderer/images.js";
 export {
   newImageDest,
   PendingImages,
   resolveImageDest,
 } from "./renderer/images.js";
-export type { Renderer } from "./renderer/interface.js";
+export type { RasterImage, Renderer } from "./renderer/interface.js";
+export { newCanvas } from "./renderer/new-canvas.js";
 export { maskModeParts, PaintStateRenderer } from "./renderer/paint-state.js";
 export type { StrokeDashDecision } from "./renderer/stroke.js";
 export { paintOrderSequence, resolveStrokeDash } from "./renderer/stroke.js";
@@ -86,6 +88,7 @@ export {
   transformPoint,
 } from "./scene/matrix.js";
 export { resetNodeToBase } from "./scene/node.js";
+export type { ParticleEnv, ParticleField } from "./scene/particles.js";
 export type { PathSink } from "./scene/path-parser.js";
 export {
   applyCommandsToPath,

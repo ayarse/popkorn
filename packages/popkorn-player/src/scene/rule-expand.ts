@@ -140,10 +140,10 @@ export function stripRepeatDecl(rule: Rule): Rule {
   };
 }
 
-// `mask: #id` and the like; a hex-shaped id lexes as a color, so only `mask` reads those as ids.
+// `mask: #id` and the like; a hex-shaped id lexes as a color, so only properties that take no color read those as ids.
 const refName = (property: string, v: Value): string | null =>
   (v.type === "keyword" && v.value.startsWith("#")) ||
-  (v.type === "color" && property === "mask")
+  (v.type === "color" && (property === "mask" || property === "emit-from"))
     ? v.value.slice(1)
     : null;
 

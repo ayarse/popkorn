@@ -1515,3 +1515,44 @@ test("a group's fade reaches its masked content once", () => {
   );
   expect(folded.masksProperties.map((m: any) => m.o.k)).toEqual([80, 80]);
 });
+
+test("particles export as keyframed dots, in masks too", () => {
+  const field = (count: number, mask = "") =>
+    `:root { width: 100px; height: 100px; duration: 1s; random-seed: 1; }
+     #m { type: rect; width: 50px; height: 50px; fill: #fff; }
+     #p { type: particles; count: ${count}; x: calc(sibling-index() * 10px + input(time) * 0.02px); y: 30px;
+          size: 4px; fill: linear-gradient(90deg, #f00, #00f); fill-position: calc((sibling-index() - 1) / 2); ${mask} }`;
+  const dots = (json: any): any[] => {
+    const found: any[] = [];
+    JSON.stringify(json, (_, v) => {
+      if (v?.ty === "gr" && v.it[0]?.ty === "el") found.push(v.it);
+      return v;
+    });
+    return found;
+  };
+  for (const mask of ["", "mask: #m alpha;"]) {
+    const { lottie, warnings } = convertPopkorn(field(3, mask), {
+      durationMs: 1000,
+    });
+    expect(warnings).toEqual([]);
+    const all = dots(lottie);
+    expect(all).toHaveLength(3);
+    // Topmost first, so the last is grain 1.
+    const [el, fl] = all[2];
+    expect(el.p.k.map((k: any) => [k.t, k.s])).toEqual([
+      [0, [10, 30]],
+      [30, [30, 30]],
+    ]);
+    expect(el.s.k).toEqual([4, 4]);
+    expect(fl.c.k).toEqual([1, 0, 0, 1]);
+    expect(all[0][1].c.k).toEqual([0, 0, 1, 1]);
+  }
+  const dense = convertPopkorn(field(5000), { durationMs: 100 });
+  expect(dots(dense.lottie)).toHaveLength(1000);
+  expect(dense.warnings).toEqual([
+    "dense particles exported with only some grains: #p",
+  ]);
+  expect(popkornExportWarnings(field(5000), { timed: true })).toEqual(
+    dense.warnings,
+  );
+});

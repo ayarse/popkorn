@@ -38,6 +38,8 @@ import {
   refreshSortedChildren,
   resetNodeToBase,
 } from "../scene/node.js";
+import type { ParticleField } from "../scene/particles.js";
+import { sampleSource } from "../scene/particles.js";
 import { dropCollapsed } from "../scene/path-parser.js";
 import { polystarCommands } from "../scene/polystar.js";
 import { nodeKey } from "../scene/quad.js";
@@ -85,6 +87,9 @@ import {
 } from "./state-machine.js";
 import { nodeLabel } from "./timeline.js";
 import { VariableResolver } from "./variables.js";
+
+// Pixels per scene px when a drawing is turned into grains.
+const SOURCE_SCALE = 2;
 
 /** Flags for the TOP node of a mask composite pass only; never propagated, so nested mattes resolve independently. */
 interface RenderOpts {
@@ -597,6 +602,8 @@ export class RenderLoop {
     this.interactionManager.applyOverrides(node, now);
     clampToRange(node);
 
+    if (node.shapeData.type === "particles") node.shapeData.time = local;
+
     for (const child of node.children) {
       this.resolveNode(child, local, now, machineTime);
     }
@@ -1064,6 +1071,9 @@ export class RenderLoop {
         }
         break;
       }
+      case "particles":
+        this.drawParticles(node, node.shapeData.time);
+        break;
       case "group":
         break;
     }
@@ -1078,6 +1088,47 @@ export class RenderLoop {
 
     this.renderer.restore();
     this.renderer.endNode?.();
+  }
+
+  private drawParticles(node: SceneNode, time: number): void {
+    const field = node.particles!;
+    const { renderer } = this;
+    if (!renderer.drawParticles) return;
+    // Keeps the loop awake: grains move with the clock.
+    this.variableResolver.resolveInput("time");
+    if (field.sourceNode && !field.source && !this.sampleGrains(field)) return;
+    renderer.drawParticles(
+      field,
+      {
+        time,
+        input: (path) => this.variableResolver.resolveInput(path),
+        variable: this.resolveNumeric,
+      },
+      node.mixBlendMode === "plus-lighter",
+    );
+  }
+
+  /** Read the source's pixels once, in its parent's space; false until they are ready. */
+  private sampleGrains(field: ParticleField): boolean {
+    const { renderer } = this;
+    if (typeof document !== "undefined" && document.fonts?.status === "loading")
+      return false;
+    const img = renderer.rasterize?.(
+      this.sceneWidth,
+      this.sceneHeight,
+      SOURCE_SCALE,
+      (r) => {
+        this.renderer = r;
+        try {
+          this.renderNode(field.sourceNode!, { paintSource: true });
+        } finally {
+          this.renderer = renderer;
+        }
+      },
+    );
+    if (!img) return false;
+    field.source = sampleSource(img, SOURCE_SCALE, field.total, 1);
+    return true;
   }
 
   /** Scene → device px for `node` (setTransform bypasses the root viewport, so it's folded in). */

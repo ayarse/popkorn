@@ -745,6 +745,79 @@ draws nothing; an out-of-bounds crop draws only the overlapping region. Only the
 `xywh()` form is supported (its offsets map straight onto frames); `inset()` is
 not.
 
+## Particles (experimental)
+
+`type: particles` draws thousands of dots ("grains") from one node. You write one
+formula per property and every grain works it out for itself. The property names
+may still change.
+
+```css
+#embers {
+  type: particles;
+  count: 12000;
+  mix-blend-mode: plus-lighter;                  /* overlapping grains add up to a glow */
+
+  --offset: random(per-element, 0, 1);           /* one roll per grain */
+  --life: calc(mod(input(time) / 3000 + var(--offset), 1));  /* 0 → 1, on repeat */
+
+  x: calc(400px + random(per-element, -200px, 200px));
+  y: calc(340px - var(--life) * 300px);
+  size: random(per-element, 1px, 4px);
+  grain-opacity: calc(1 - var(--life));
+  fill: linear-gradient(90deg, #ffe9a8, #ff7a1a, #5a1000);
+  fill-position: var(--life);                    /* where on the gradient this grain is */
+}
+```
+
+| Property | Per grain | Default |
+| --- | --- | --- |
+| `count` | no: how many grains | 0 |
+| `x`, `y` | center of the grain | 0 |
+| `size` | diameter | 1 |
+| `grain-opacity` | 0 to 1 | 1 |
+| `fill-position` | 0 to 1 along a gradient `fill` | 0 |
+| `emit-from` | no: `#id` of a node to break into grains | none |
+
+- Inside these formulas `sibling-index()` is the grain's number (from 1),
+  `sibling-count()` is `count`, and `random(per-element, …)` rolls once per grain
+  and keeps that value. A `random()` without `per-element` is one roll for the
+  whole field.
+- `input(time)` is the node's own clock in milliseconds. A grain's place depends
+  only on the time, so seeking and looping are exact, and there is no simulation:
+  grains can't collide or remember where they were. Without `input(time)` (or
+  another input) in a formula, the grains stand still.
+- `fill` is a color, or a gradient that `fill-position` reads from start to end;
+  the gradient's angle and shape don't matter. `opacity`, `transform`, `mask`,
+  `filter`, `clip-path` and `@keyframes` on the node apply to the field as a
+  whole. The grain properties themselves can't go in `@keyframes`.
+- `emit-from: #id` spreads the grains over that node's opaque pixels and stops
+  drawing the node itself. Each grain gets its spot as `var(--source-x)` and
+  `var(--source-y)`. Leave out `fill` and each grain keeps the color of the pixel
+  it came from.
+- `:root` variables in a formula are read when the scene loads, so `setVariable`
+  doesn't change them. `input(pointer.x)` and other inputs are live.
+
+```css
+#word { type: text; content: "POPKORN"; x: 400px; y: 210px; text-anchor: middle; font-size: 120px; fill: #ffc14d; }
+#dust {
+  type: particles;
+  count: 40000;
+  emit-from: #word;
+  --t: calc(clamp(0, input(time) / 2000 - var(--source-x) / 800px, 1));
+  x: calc(var(--source-x) + var(--t) * random(per-element, 20px, 160px));
+  y: calc(var(--source-y) - var(--t) * random(per-element, 0px, 120px));
+  size: 1.5px;
+  grain-opacity: calc(1 - var(--t));
+}
+```
+
+**How many grains?** That is your call; nothing lowers `count` for you (2,000,000
+is the ceiling). In a browser the graphics card does the work where it can, and
+the CPU takes over where it can't. React Native works out every grain in
+JavaScript, so use far fewer there. MP4 and GIF exports contain every grain. A
+Lottie file gets each grain as its own shape, at most 1,000 per field, so a dense
+field comes out thin; see [Exporting to Lottie](exporting-to-lottie.md).
+
 ## Trim Paths
 
 Trim paths reveal only part of a node's **stroke** (the fill is always drawn in
