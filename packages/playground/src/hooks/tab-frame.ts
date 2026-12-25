@@ -45,7 +45,13 @@ export async function handleTabFrame(
   if (typeof msg?.id !== "number" || typeof msg?.name !== "string") return null;
 
   const args = (msg.args ?? {}) as Record<string, unknown>;
-  const out = await deps.execute(msg.name, args);
+  let out: string | ToolOutput;
+  try {
+    out = await deps.execute(msg.name, args);
+  } catch (e) {
+    // The agent waits for a reply, so a failed tool must still answer.
+    out = `Error: ${e instanceof Error ? e.message : String(e)}`;
+  }
   const { text, images } = typeof out === "string" ? { text: out } : out;
   return {
     kind: "reply",

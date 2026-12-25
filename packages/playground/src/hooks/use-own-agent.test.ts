@@ -129,3 +129,23 @@ describe("handleTabFrame", () => {
     });
   });
 });
+
+test("a tool that throws or rejects still answers the agent", async () => {
+  for (const execute of [
+    () => {
+      throw new Error("boom");
+    },
+    () => Promise.reject(new Error("boom")),
+  ])
+    expect(
+      await handleTabFrame(JSON.stringify({ id: 3, name: "render_frames" }), {
+        execute,
+        isError: (r) => r.startsWith("Error"),
+      }),
+    ).toMatchObject({
+      kind: "reply",
+      id: 3,
+      result: "Error: boom",
+      isError: true,
+    });
+});

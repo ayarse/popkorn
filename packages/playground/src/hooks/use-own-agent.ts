@@ -80,7 +80,8 @@ export async function liveToolContext(
     },
     getExportTarget: () => targetRef?.current ?? "lottie",
     getSelection: () => selectionRef?.current ?? null,
-    examples: await loadAgentExamples(),
+    // Only read_example needs these, so a failed load leaves the other tools working.
+    examples: await loadAgentExamples().catch(() => undefined),
     renderFrames: async (src, args) =>
       (await loadChunk(import("@/lib/frame-sheet"))).renderFrameSheet(
         src,
@@ -161,14 +162,13 @@ export function useOwnAgent(
 
     ws.onmessage = async (e) => {
       if (typeof e.data !== "string") return;
-      const ctx = await liveToolContext(
-        sourceRef,
-        applyRef,
-        targetRef,
-        selectionRef,
-      );
       const frame = await handleTabFrame(e.data, {
-        execute: (name, args) => executeToolAsync(name, args, ctx),
+        execute: async (name, args) =>
+          executeToolAsync(
+            name,
+            args,
+            await liveToolContext(sourceRef, applyRef, targetRef, selectionRef),
+          ),
         isError: isToolError,
       });
       if (frame === null) return;
