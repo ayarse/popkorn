@@ -36,6 +36,10 @@ export { validate } from "./shared.js";
 let decimals = 2;
 const num = (x: number, dec = decimals) => fixed(x, dec);
 
+/** Round down to `dec` decimals, forgiving float noise just under a step. */
+const floorTo = (x: number, dec: number) =>
+  Math.floor(x * 10 ** dec + 1e-6) / 10 ** dec;
+
 function asArr(s: unknown): number[] {
   return Array.isArray(s) ? (s as number[]) : [s as number];
 }
@@ -888,7 +892,7 @@ export class Converter {
 
   /** Frame -> seconds floored to the ms, so a rounded boundary never lands past its frame. */
   frameSec(frame: number): string {
-    return num(Math.floor((frame * 1000) / this.fr) / 1000, 3);
+    return num(floorTo(frame / this.fr, 3), 3);
   }
 
   warnOnce(msg: string) {
@@ -911,6 +915,8 @@ export class Converter {
   }
 
   convert(lottie: any, { symbols = false }: LottieOptions = {}): string {
+    if (!Array.isArray(lottie?.layers))
+      throw new Error("not a Lottie animation (no layers list)");
     normalizeDoc(lottie);
     this.fr = lottie.fr || 60;
     this.ip = lottie.ip || 0;
@@ -947,8 +953,7 @@ export class Converter {
     if (exprCount)
       this.warnOnce(`expressions dropped (${exprCount} properties)`);
 
-    const layers: any[] = Array.isArray(lottie.layers) ? lottie.layers : [];
-    const topRules = this.buildLayerList(layers, "", this.ip, op);
+    const topRules = this.buildLayerList(lottie.layers, "", this.ip, op);
 
     shortenIds(topRules);
 
@@ -977,7 +982,7 @@ export class Converter {
     topRules.forEach(collectKf);
     const bodyParts: string[] = [];
     if (keyframeBlocks.length) bodyParts.push(keyframeBlocks.join("\n\n"));
-    if (symbols) bodyParts.push(...extractSymbols(topRules));
+    if (symbols) for (const s of extractSymbols(topRules)) bodyParts.push(s);
     for (const r of topRules) bodyParts.push(serializeRule(r, 0, true));
     const { body: pathBody, vars: pathVars } = dedupePaths(
       compactPathData(bodyParts.join("\n\n")),
@@ -997,9 +1002,7 @@ export class Converter {
     out.push(`  height: ${num(h)}px;`);
     // Comp length, so a static tail or window-only comp loops at op like Lottie.
     if (op > this.ip) out.push(`  duration: ${this.frameSec(op - this.ip)}s;`);
-    out.push(...rootVars);
-    out.push(...pathVars);
-    out.push(...easingVars);
+    for (const v of [...rootVars, ...pathVars, ...easingVars]) out.push(v);
     out.push(`}`);
     out.push("");
     out.push(body);
@@ -1542,7 +1545,7 @@ export class Converter {
       const assetRules = this.buildLayerList(asset.layers, id, aip, aop);
       this.compStack.delete(l.refId);
       this.origin = parentOrigin;
-      timed.children.push(...assetRules);
+      for (const r of assetRules) timed.children.push(r);
       if (timed !== content) content.children.push(timed);
       let inner = content;
       if (content !== group) {
@@ -1553,10 +1556,9 @@ export class Converter {
           this.attachMaskStack(group, inner, stack, id);
           this.finalizeAnim(inner);
         }
-        group.children.push(inner, ...childRules);
-      } else {
-        group.children.push(...childRules);
+        group.children.push(inner);
       }
+      for (const r of childRules) group.children.push(r);
       this.finalizeAnim(group);
       // A matte consumer must see the layer masks; this layer's own matte stays inside them.
       return record(group, stack && !hasMatte(l) ? inner : content);
@@ -1726,9 +1728,9 @@ export class Converter {
         this.attachMaskStack(group, masked, stack, id);
         this.finalizeAnim(masked);
         group.children.push(masked);
-      } else group.children.push(...shapeChildren);
+      } else for (const r of shapeChildren) group.children.push(r);
     }
-    group.children.push(...childRules);
+    for (const r of childRules) group.children.push(r);
     this.finalizeAnim(group);
     return record(group);
   }
@@ -2061,7 +2063,8 @@ export class Converter {
       const kf = kfs[i];
       const out = first(kf.s);
       if (out === undefined || isNaN(out)) continue;
-      let stop = `${num((kf.t - this.origin) / this.fr, 3)}s ${num(out, 3)}s`;
+      // Rounded down, so a jump never lands past its frame.
+      let stop = `${this.frameSec(kf.t - this.origin)}s ${num(out, 3)}s`;
       // Departing-keyframe easing governs the segment to the next stop.
       if (i < kfs.length - 1) {
         const e = tmEasing(kf);
@@ -3612,7 +3615,7 @@ export class Converter {
       for (let i = 0; i < times.length; i++) {
         const t = times[i];
         const block: AnimSpec["blocks"][number] = {
-          offset: (i > 0 && span > 0 ? (t - t0) / span : 0) * 100,
+          offset: +num((i > 0 && span > 0 ? (t - t0) / span : 0) * 100, 2),
           decls: declsFromSample(ch.sample(t)),
         };
         if (i < times.length - 1) {
@@ -3621,14 +3624,26 @@ export class Converter {
         }
         blocks.push(block);
       }
+      const secAt = (t: number) => (t - this.origin) / this.fr;
       let durationSec = span / this.fr,
-        delaySec = (t0 - this.origin) / this.fr;
-      if (t0 < lo) {
+        delaySec = secAt(t0);
+      const jumps = blocks.map(
+        (b, i) =>
+          blocks[i - 1]?.easing === "step-end" && !sameDecls(blocks[i - 1], b),
+      );
+      if (t0 < lo || jumps.includes(true)) {
         // Emitted times are ms-rounded; anchor the end so a negative delay keeps it exact.
         const ms = (v: number) => Math.round(v * 1000) / 1000;
-        const endSec = ms((tN - this.origin) / this.fr);
+        const last = blocks.length - 1;
+        const endSec = jumps[last] ? floorTo(secAt(tN), 3) : ms(secAt(tN));
         delaySec = ms(delaySec);
         durationSec = endSec - delaySec;
+        // A jump rounds down, so it never lands past its frame; stops before it stay before it.
+        for (let i = last - 1; i > 0 && durationSec > 0; i--) {
+          const at = ((secAt(times[i]) - delaySec) / durationSec) * 100;
+          if (jumps[i]) blocks[i].offset = Math.max(0, floorTo(at, 3));
+          blocks[i].offset = Math.min(blocks[i].offset, blocks[i + 1].offset);
+        }
       }
       const kept = dropHeldStops(blocks);
       anims.push({
@@ -4001,8 +4016,8 @@ function drawableAnimated(it: any): boolean {
 function wrapTurns(o: Prop): Track {
   const kfs = o.kfs!,
     v = kfs.map((k) => (first(k.s) || 0) / 360);
-  const base = Math.floor(Math.min(...v) + 1e-6);
-  if (Math.max(...v) - base <= 1 + 1e-6)
+  const base = Math.floor(v.reduce((a, b) => Math.min(a, b)) + 1e-6);
+  if (v.reduce((a, b) => Math.max(a, b)) - base <= 1 + 1e-6)
     return {
       kfs,
       sample: (t) => ({ trimOffset: (o.at(t)[0] || 0) / 360 - base }),
@@ -4054,7 +4069,9 @@ function maxScale(sp: any): number {
   const p = prop(sp);
   if (!p) return 1;
   const vals = p.kfs ? p.kfs.map((k) => asArr(k.s)) : [p.at(0)];
-  const k = Math.max(...vals.flatMap((v) => v.slice(0, 2)).map(Math.abs)) / 100;
+  let k = 0;
+  for (const v of vals)
+    for (const x of v.slice(0, 2)) k = Math.max(k, Math.abs(x) / 100);
   return Number.isFinite(k) && k > 0 ? k : 1;
 }
 
@@ -4491,10 +4508,9 @@ function compactPathData(body: string): string {
   return body.replace(
     /(path\(|\bd:\s*)(["'])((?:(?!\2).)*)\2/g,
     (_, head, quote, d) => {
-      const decimals = Math.max(
-        0,
-        ...(d.match(/\.\d+/g) ?? []).map((f: string) => f.length - 1),
-      );
+      let decimals = 0;
+      for (const f of d.match(/\.\d+/g) ?? [])
+        decimals = Math.max(decimals, f.length - 1);
       return head + quote + compactPath(d, decimals) + quote;
     },
   );
@@ -4517,7 +4533,7 @@ function keyframesBody(anim: AnimSpec): string {
     ) {
       inner.push(`animation-timing-function: ${b.easing ?? "linear"};`);
     }
-    lines.push(`  ${num(b.offset)}% { ${inner.join(" ")} }`);
+    lines.push(`  ${num(b.offset, 3)}% { ${inner.join(" ")} }`);
   }
   lines.push(`}`);
   return lines.join("\n");

@@ -12,7 +12,7 @@ import {
   type SceneNode,
 } from "@popkorn/player";
 import { childrenInPaintOrder } from "../../popkorn-player/src/scene/node.js";
-import { Converter, validate } from "./lottie2popkorn.js";
+import { Converter, convertLottie, validate } from "./lottie2popkorn.js";
 
 /** `css` with every path string spelled out as absolute, spaced commands. */
 const absPaths = (css: string): string =>
@@ -3907,4 +3907,63 @@ test("symbols: a part holding its own mask source stays written out", () => {
 
 test("symbols: small repeats are left alone", () => {
   expect(reusedComp([pLayer([pRect, pFill])])).not.toContain("@define");
+});
+
+test("a jump shows its new value on its own frame", () => {
+  for (const [fr, op] of [
+    [30, 97],
+    [24, 211],
+    [29.97, 601],
+    [60, 1003],
+  ]) {
+    const at = [7, 20, 53, 71, op - 2];
+    const css = convertLottie({
+      v: "5.7.0",
+      fr,
+      ip: 0,
+      op,
+      w: 100,
+      h: 100,
+      layers: [
+        {
+          ty: 1,
+          ind: 1,
+          ip: 0,
+          op,
+          st: 0,
+          sw: 10,
+          sh: 10,
+          sc: "#ff0000",
+          ks: {
+            p: {
+              a: 1,
+              k: [0, ...at].map((t, i) => ({ t, s: [i * 10, 0], h: 1 })),
+            },
+          },
+        },
+      ],
+    }).css;
+    const root = buildSceneGraph(parse(css));
+    const renderer = new Proxy({} as Renderer, { get: () => () => {} });
+    const loop = new RenderLoop(renderer, new AnimationScheduler());
+    loop.setScene(root);
+    at.forEach((f, i) => {
+      for (const [frame, want] of [
+        [f - 1, i * 10],
+        [f, (i + 1) * 10],
+      ]) {
+        loop.seek((frame * 1000) / fr);
+        expect([fr, frame, computeLocalMatrix(root.children[0])[2]]).toEqual([
+          fr,
+          frame,
+          want,
+        ]);
+      }
+    });
+  }
+});
+
+test("JSON without a layers list is refused", () => {
+  for (const doc of [{}, null, [], { layers: {} }])
+    expect(() => convertLottie(doc)).toThrow("not a Lottie animation");
 });

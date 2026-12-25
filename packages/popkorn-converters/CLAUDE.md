@@ -23,7 +23,7 @@ contours sharing a group fill are ONE nonzero compound path (holes), not
 separate fills; layer `ip`/`op` → `visible-from`/`until`; comp length →
 `:root { duration }`, and each scope keeps a time origin (root `ip`; `/sr`
 inside an `st`/`sr` precomp; 0 under a remap) so delays, visibility and remap
-stops share one clock; precomp time remap (layer `tm`) → `time-remap`, which
+stops share one clock (jump times round DOWN, or they land a frame late); precomp time remap (layer `tm`) → `time-remap`, which
 runs a subtree's inherited time through a keyframe curve (AE tm semantics); a
 precomp layer's own transform/mask keyframes and parented children stay on the
 PARENT clock, so time scoping goes on an inner `<id>-time` wrapper holding only
