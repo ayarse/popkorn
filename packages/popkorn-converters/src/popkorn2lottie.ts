@@ -1923,13 +1923,13 @@ export class Converter {
   private geometry(rec: Rec, trimmed: boolean): Item[] {
     const snaps = rec.snaps;
     const sd0 = snaps[0].shape;
-    // Lottie rects have one corner radius, so oval corners need the exact path.
-    const oval = snaps.some((s) => {
+    // Lottie rects have one corner radius, so oval or per-corner radii on any frame need the exact path.
+    const exact = snaps.some((s) => {
       if (s.shape.type !== "rect") return false;
       const [rx, ry] = cornerRadius(s.shape);
-      return rx !== ry;
+      return rx !== ry || !!s.shape.cornerRadii;
     });
-    if (!trimmed && !oval && sd0.type === "rect" && !sd0.cornerRadii) {
+    if (!trimmed && !exact && sd0.type === "rect") {
       const rs = (fn: (r: RectShape) => Vec) =>
         chan(rec, (s) => fn(s.shape as RectShape));
       return [

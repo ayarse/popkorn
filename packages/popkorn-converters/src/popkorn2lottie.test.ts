@@ -267,6 +267,17 @@ describe("popkorn2lottie", () => {
     expect(shape[0]).toMatchObject({ ty: "rc", r: { k: 8 } });
   });
 
+  test("corner radii that only start to change later are exported", () => {
+    const { shape, warnings } = node(
+      `#r { type: rect; width: 40px; height: 20px; fill: #f00; animation: k 1s; }
+      @keyframes k { 50% { border-top-left-radius: 0px; } 100% { border-top-left-radius: 8px; } }`,
+    );
+    expect(warnings).toEqual([]);
+    expect(shape[0].ty).toBe("sh");
+    const last = shape[0].ks.k.at(-1).s[0];
+    expect(last.v.some(([x]: number[]) => Math.abs(x - 8) < 0.1)).toBe(true);
+  });
+
   test("oval rect corners export as the exact path", () => {
     const { shape, warnings } = node(
       `#r { type: rect; width: 40px; height: 20px; rx: 12px; ry: 4px; fill: #f00; }`,
