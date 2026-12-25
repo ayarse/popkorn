@@ -64,7 +64,7 @@ export function ExportMenu({
               >
                 <Film className="size-3.5" />
                 {exporting !== null ? (
-                  `Exporting ${exporting.format}… ${Math.round(exporting.progress * 100)}%`
+                  `Exporting ${exporting.format}…${exporting.progress > 0 ? ` ${Math.round(exporting.progress * 100)}%` : ""}`
                 ) : (
                   <span className="hidden @3xl:inline">Export</span>
                 )}

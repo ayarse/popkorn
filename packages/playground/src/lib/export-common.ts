@@ -9,7 +9,7 @@ import {
 import { scaledFrame } from "@/lib/export-scale";
 import { STALE_MESSAGE } from "@/lib/stale";
 
-export type ExportFormat = "gif" | "mp4";
+export type ExportFormat = "gif" | "mp4" | "lottie" | "lottie-check";
 
 export interface ExportOptions {
   onProgress?: (fraction: number) => void;

@@ -1,5 +1,6 @@
 import type { ExportFormat } from "@/lib/export-common";
 import { exportGif } from "@/lib/gif";
+import { checkLottie, exportLottie } from "@/lib/lottie-export";
 import { exportMp4 } from "@/lib/mp4";
 
 // Cast the worker global to the minimal surface we use, so the file typechecks
@@ -9,7 +10,12 @@ const ctx = self as unknown as {
   postMessage: (message: unknown, transfer?: Transferable[]) => void;
 };
 
-const exporters = { gif: exportGif, mp4: exportMp4 };
+const exporters = {
+  gif: exportGif,
+  mp4: exportMp4,
+  lottie: exportLottie,
+  "lottie-check": checkLottie,
+};
 
 // NOTE: raster image nodes render blank and custom web fonts aren't
 // registered in the worker — acceptable for now.

@@ -29,7 +29,7 @@ export interface ExportPrompt {
   resolve: (choice: ExportChoice | null) => void;
 }
 
-type RasterExport = (
+type RunExport = (
   source: string,
   opts: ExportChoice & {
     onProgress: (p: number) => void;
@@ -37,10 +37,10 @@ type RasterExport = (
   },
 ) => Promise<Uint8Array>;
 
-// Raster encoders load on demand so the worker plumbing stays out of the main chunk.
-const RASTER: Record<
-  "GIF" | "MP4",
-  { load: () => Promise<RasterExport>; filename: string; mime: string }
+// Encoders load on demand so the worker plumbing stays out of the main chunk.
+const EXPORTERS: Record<
+  ExportFormat,
+  { load: () => Promise<RunExport>; filename: string; mime: string }
 > = {
   GIF: {
     load: () => import("@/lib/gif").then((m) => m.exportGifInWorker),
@@ -51,6 +51,12 @@ const RASTER: Record<
     load: () => import("@/lib/mp4").then((m) => m.exportMp4InWorker),
     filename: "scene.mp4",
     mime: "video/mp4",
+  },
+  Lottie: {
+    load: () =>
+      import("@/lib/lottie-export").then((m) => m.exportLottieInWorker),
+    filename: "scene.json",
+    mime: "application/json",
   },
 };
 
@@ -66,17 +72,31 @@ export function useExport(source: string, compat: LottieCompat) {
   const abortRef = useRef<AbortController | null>(null);
 
   /** What a Lottie export would lose; the live check's answer unless it is behind the source or the picked length changes it. */
-  async function findLosses(timed: boolean): Promise<LottieLoss[]> {
+  async function findLosses(
+    durationMs: number | undefined,
+    signal: AbortSignal,
+  ): Promise<LottieLoss[]> {
     const fresh = compat.checked === source;
+    const timed = durationMs !== undefined;
     if (fresh && !(timed && compat.warnings.some((w) => w.includes("input()"))))
       return lottieLosses(compat.warnings);
-    const { popkornExportWarnings } = await import("@popkorn/converters");
-    return lottieLosses(popkornExportWarnings(source, { timed }));
+    const { lottieWarningsInWorker } = await loadChunk(
+      import("@/lib/lottie-export"),
+    );
+    // Slow on heavy scenes, so it shows as an export that can be cancelled.
+    setExporting({ format: "Lottie", progress: 0 });
+    const warnings = await lottieWarningsInWorker(source, {
+      durationMs,
+      signal,
+    });
+    setExporting(null);
+    return lottieLosses(warnings);
   }
 
   /** Asks for settings: raster formats always (scale), any format needing a length, Lottie when it would lose something. */
   async function askSettings(
     format: ExportFormat,
+    signal: AbortSignal,
   ): Promise<ExportChoice | null> {
     const [{ parse }, { buildSceneGraph, sceneExportLength }, { maxMp4Scale }] =
       await loadChunk(
@@ -100,7 +120,7 @@ export function useExport(source: string, compat: LottieCompat) {
       Lottie: undefined,
     }[format];
     const losses =
-      format === "Lottie" ? await findLosses(lengthMs !== undefined) : [];
+      format === "Lottie" ? await findLosses(lengthMs, signal) : [];
     if (!scale && lengthMs === undefined && !losses.length) return {};
     return new Promise((resolve) =>
       setPrompt({ format, stage, scale, lengthMs, losses, resolve }),
@@ -114,27 +134,14 @@ export function useExport(source: string, compat: LottieCompat) {
 
   async function runExport(format: ExportFormat) {
     if (exporting !== null) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
     try {
-      const choice = await askSettings(format);
+      const choice = await askSettings(format, ac.signal);
       if (!choice) return;
-      if (format === "Lottie") {
-        const { convertPopkorn } = await import("@popkorn/converters");
-        const { lottie } = convertPopkorn(source, {
-          durationMs: choice.durationMs,
-        });
-        downloadBytes(
-          new TextEncoder().encode(JSON.stringify(lottie)),
-          "scene.json",
-          "application/json",
-        );
-        track("export", { format, ok: 1 });
-        return;
-      }
       setExporting({ format, progress: 0 });
-      const ac = new AbortController();
-      abortRef.current = ac;
-      const { load, filename, mime } = RASTER[format];
-      const run = await load();
+      const { load, filename, mime } = EXPORTERS[format];
+      const run = await loadChunk(load());
       const bytes = await run(source, {
         ...choice,
         onProgress: (progress) => setExporting({ format, progress }),
