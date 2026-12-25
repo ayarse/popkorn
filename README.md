@@ -4,7 +4,7 @@
 
 **A free, open-source workspace for making and editing Lottie animations with AI.**
 
-https://github.com/user-attachments/assets/7df900b1-42f8-4db8-8aec-5dd987ab1a42
+https://github.com/user-attachments/assets/2f6652d6-f752-49ea-b76c-65e2eda7294a
 
 [**Open workspace**](https://usepopkorn.dev) &nbsp;·&nbsp; [Docs](docs/README.md) &nbsp;·&nbsp; [Edit a Lottie with AI](docs/importing.md) &nbsp;·&nbsp; [Exporting to Lottie](docs/exporting-to-lottie.md) &nbsp;·&nbsp; MIT License
 
