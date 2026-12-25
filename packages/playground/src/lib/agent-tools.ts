@@ -100,12 +100,12 @@ function declProp(buf: string): string {
 }
 
 // Scan the top level of `text`: emit declarations and balanced `{}` blocks in
-// document order. Line numbers are 1-indexed and offset by `baseLine`.
-function scanTop(text: string, baseLine = 1): TopItem[] {
+// document order. Line numbers are 1-indexed.
+function scanTop(text: string): TopItem[] {
   const items: TopItem[] = [];
   const n = text.length;
   let i = 0;
-  let line = baseLine;
+  let line = 1;
 
   const eatComment = () => {
     i = skipComment(text, i, () => line++);

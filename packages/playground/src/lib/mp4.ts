@@ -1,7 +1,6 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import {
   createExportLoop,
-  downloadBytes,
   type ExportOptions,
   makeCanvas,
   prewarmImages,
@@ -110,8 +109,4 @@ export function exportMp4InWorker(
   options: ExportOptions = {},
 ): Promise<Uint8Array> {
   return runExportWorker("mp4", source, options, exportMp4);
-}
-
-export function downloadMp4(bytes: Uint8Array, filename = "scene.mp4"): void {
-  downloadBytes(bytes, filename, "video/mp4");
 }

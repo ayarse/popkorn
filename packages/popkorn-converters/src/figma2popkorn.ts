@@ -24,7 +24,10 @@
  * easing; springs sample into a `linear()` curve.
  */
 import {
+  type AnimStop,
+  decompose,
   emitColor,
+  emitKeyframes,
   type Rule,
   sanitizeIdent,
   serializeRule,
@@ -170,8 +173,6 @@ export interface FigmaCaptureBundle {
 //   (x, y) -> (a*x + c*y + e, b*x + d*y + f). Stored here as [a,b,c,d,e,f].
 // ---------------------------------------------------------------------------
 
-const DEG = Math.PI / 180;
-
 const invert = ([[a, c, e], [b, d, f]]: number[][]): number[][] | null => {
   const det = a * d - b * c;
   if (Math.abs(det) < 1e-12) return null;
@@ -282,40 +283,6 @@ function fitStage(nodes: FigmaCaptureNode[]) {
   };
 }
 
-/** Decompose a shear-free affine matrix into translate/rotate(deg)/scale. */
-function decompose(
-  a: number,
-  b: number,
-  c: number,
-  d: number,
-  e: number,
-  f: number,
-) {
-  let sx = Math.hypot(a, b);
-  const tx = e,
-    ty = f;
-  if (sx === 0)
-    return { tx, ty, rot: 0, sx: 0, sy: Math.hypot(c, d), shear: 0 };
-  let na = a / sx,
-    nb = b / sx;
-  let shear = na * c + nb * d;
-  let nc = c - na * shear;
-  let nd = d - nb * shear;
-  const sy = Math.hypot(nc, nd);
-  if (sy === 0)
-    return { tx, ty, rot: Math.atan2(nb, na) / DEG, sx, sy: 0, shear: 0 };
-  nc /= sy;
-  nd /= sy;
-  shear /= sy;
-  if (na * nd - nb * nc < 0) {
-    na = -na;
-    nb = -nb;
-    sx = -sx;
-    shear = -shear;
-  }
-  return { tx, ty, rot: Math.atan2(nb, na) / DEG, sx, sy, shear };
-}
-
 // ---------------------------------------------------------------------------
 // Colors
 // ---------------------------------------------------------------------------
@@ -421,26 +388,6 @@ function easingCss(
 // ---------------------------------------------------------------------------
 // @keyframes emission
 // ---------------------------------------------------------------------------
-
-interface KfStop {
-  offset: number; // percent 0..100
-  decls: string[];
-  easing?: string;
-}
-
-function emitKeyframes(name: string, stops: KfStop[]): string {
-  const lines = [`@keyframes ${name} {`];
-  for (const s of stops) {
-    const parts = [...s.decls];
-    if (s.easing && s.easing !== "linear")
-      parts.push(`animation-timing-function: ${s.easing}`);
-    lines.push(
-      `  ${num(s.offset, 3)}% { ${parts.map((p) => `${p};`).join(" ")} }`,
-    );
-  }
-  lines.push(`}`);
-  return lines.join("\n");
-}
 
 // ---------------------------------------------------------------------------
 // Blend modes — Figma BlendMode -> CSS mix-blend-mode.
@@ -753,14 +700,14 @@ export class Converter {
       sy = 1;
     const rt = node.relativeTransform;
     if (rt && rt.length === 2 && rt[0].length === 3) {
-      const d = decompose(
+      const d = decompose([
         rt[0][0],
         rt[1][0],
         rt[0][1],
         rt[1][1],
         rt[0][2],
         rt[1][2],
-      );
+      ]);
       if (Math.abs(d.shear) > 1e-4) {
         this.warnOnce(
           `node '${node.name}' has skew (dropped — not representable)`,
@@ -1204,13 +1151,13 @@ export class Converter {
       return null;
     }
 
-    const stops: KfStop[] = [];
+    const stops: AnimStop[] = [];
     // Prepend the base value at 0% when the first keyframe starts later, so the
     // pre-animation pose is faithful (Popkorn fill-mode both then holds it).
     const first = track.keyframes[0];
     if (first.t > 1e-6 && track.baseValue) {
       const d = declFor(track.baseValue);
-      if (d) stops.push({ offset: 0, decls: d });
+      if (d) stops.push({ offsets: [0], decls: d });
     }
     // Figma easing on keyframe K animates FROM the previous keyframe TO K, so it
     // belongs on the PRECEDING Popkorn keyframe (which eases toward the next).
@@ -1220,19 +1167,19 @@ export class Converter {
       const k = track.keyframes[i];
       const d = declFor(k.value);
       if (!d) continue;
-      const nextEasing = track.keyframes[i + 1]?.easing;
+      const next = track.keyframes[i + 1]?.easing;
+      const easing = next && easingCss(next, (m) => this.warnOnce(m));
       stops.push({
-        offset: Math.max(0, Math.min(100, (k.t / dur) * 100)),
+        offsets: [Math.max(0, Math.min(100, (k.t / dur) * 100))],
         decls: d,
-        easing: nextEasing
-          ? easingCss(nextEasing, (m) => this.warnOnce(m))
-          : undefined,
+        // The shorthand below already says linear.
+        easing: easing === "linear" ? undefined : easing,
       });
     }
     if (stops.length === 0) return null;
 
     const name = this.uniqueId(`${id}-${track.property.toLowerCase()}`, "kf");
-    this.keyframeBlocks.push(emitKeyframes(name, stops));
+    this.keyframeBlocks.push(emitKeyframes({ name, stops }));
     return `${name} ${num(dur, 3)}s linear 1`;
   }
 

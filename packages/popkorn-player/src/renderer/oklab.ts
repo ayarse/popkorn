@@ -1,6 +1,7 @@
 // Oklab / Oklch (CSS Color 4): perceptual mixes avoid sRGB's muddy midpoints.
 // oklab()/oklch() spellings survive to interpolation as the "don't mix in sRGB" marker.
 
+import { clamp01 } from "../scene/matrix.js";
 import type { RGBAColor } from "./types.js";
 
 export interface OklabColor {
@@ -18,8 +19,6 @@ const srgbToLinear = (c: number): number =>
 
 const linearToSrgb = (c: number): number =>
   c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
-
-const clamp01 = (n: number): number => (n < 0 ? 0 : n > 1 ? 1 : n);
 
 /** sRGB (0-255 channels) -> Oklab. */
 export function rgbaToOklab(c: RGBAColor): OklabColor {

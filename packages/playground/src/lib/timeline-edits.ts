@@ -24,6 +24,7 @@ import {
   parseCurrent,
   parseSelectorArg,
   resolveDeclarations,
+  round2,
   ruleDeclarations,
   ruleSelectorFor,
   ruleSelText,
@@ -42,10 +43,6 @@ export type TimelineEditResult = SourceEditResult;
 /** Whole (CSS-ident-aware) word match — `-` counts as part of an identifier. */
 function includesName(text: string, name: string): boolean {
   return new RegExp(`(^|[^\\w-])${escapeRe(name)}([^\\w-]|$)`).test(text);
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }
 
 /** A time value (ms) as `123ms` or `1.5s`, in the requested unit. */

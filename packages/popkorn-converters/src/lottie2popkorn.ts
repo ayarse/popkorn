@@ -3373,13 +3373,7 @@ export class Converter {
         channels: [],
         children: [],
       };
-      const p = spatialProp(prop(it.p)),
-        pt = prop(it.pt),
-        or = prop(it.or),
-        ir = prop(it.ir),
-        rot = prop(it.r),
-        os = prop(it.os),
-        is = prop(it.is);
+      const { p, pt, or, ir, rot, os, is } = polystarProps(it);
       const pv = p ? p.at(0) : [0, 0];
       rule.decls.push(`sides: ${num(pt ? pt.at(0)[0] : 5)}`);
       rule.decls.push(`outer-radius: ${num(or ? or.at(0)[0] : 0)}px`);
@@ -3902,15 +3896,21 @@ function commandsToD(cmds: any[]): string {
     .join(" ");
 }
 
+function polystarProps(it: any) {
+  return {
+    p: spatialProp(prop(it.p)),
+    pt: prop(it.pt),
+    or: prop(it.or),
+    ir: prop(it.ir),
+    rot: prop(it.r),
+    os: prop(it.os),
+    is: prop(it.is),
+  };
+}
+
 /** Reuse the player's polystar math, then serialize, to `d` for a sr at frame t. */
 function polystarToD(it: any, t: number): string {
-  const p = spatialProp(prop(it.p)),
-    pt = prop(it.pt),
-    or = prop(it.or),
-    ir = prop(it.ir),
-    rot = prop(it.r),
-    os = prop(it.os),
-    is = prop(it.is);
+  const { p, pt, or, ir, rot, os, is } = polystarProps(it);
   const pv = p ? p.at(t) : [0, 0];
   const sd: any = {
     type: it.sy !== 2 ? "star" : "polygon",

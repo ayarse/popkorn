@@ -1,7 +1,7 @@
 // Path point editing: SVG `d` ↔ anchors with bezier handles, and the reshaping operations on them.
 
 import { parsePath } from "@popkorn/player";
-import type { Pt } from "@/lib/source-edits";
+import { type Pt, round2 } from "@/lib/source-edits";
 
 /** An anchor; `in`/`out` are absolute handle positions, absent when the handle sits on the anchor. */
 export interface Anchor extends Pt {
@@ -120,11 +120,7 @@ export function parseD(d: string): PathModel | "arc" | null {
   return kept.length ? kept : null;
 }
 
-const r2 = (n: number) => {
-  const r = Math.round(n * 100) / 100;
-  return r === 0 ? 0 : r;
-};
-const fmt = (p: Pt) => `${r2(p.x)} ${r2(p.y)}`;
+const fmt = (p: Pt) => `${round2(p.x)} ${round2(p.y)}`;
 
 const seg = (a: Anchor, b: Anchor) =>
   a.out || b.in

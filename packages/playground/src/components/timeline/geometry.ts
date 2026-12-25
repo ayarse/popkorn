@@ -40,16 +40,18 @@ export function snapShift(
   return best;
 }
 
-/** Hit extents (px) left/right of key `i` among ascending `xs`: up to `half`, split at the midpoint with a neighbour. */
+/** Hit extents (px) left/right of key `i` among ascending `xs`: up to `KEY_HIT_HALF`, split at the midpoint with a neighbour. */
 export function keyHitSpan(
   xs: number[],
   i: number,
-  half = KEY_HIT_HALF,
 ): { left: number; right: number } {
   const x = xs[i];
   return {
-    left: i > 0 ? Math.min(half, (x - xs[i - 1]) / 2) : half,
-    right: i < xs.length - 1 ? Math.min(half, (xs[i + 1] - x) / 2) : half,
+    left: i > 0 ? Math.min(KEY_HIT_HALF, (x - xs[i - 1]) / 2) : KEY_HIT_HALF,
+    right:
+      i < xs.length - 1
+        ? Math.min(KEY_HIT_HALF, (xs[i + 1] - x) / 2)
+        : KEY_HIT_HALF,
   };
 }
 

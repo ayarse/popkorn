@@ -14,7 +14,7 @@ const SEVERITY_RANK: Record<Severity, number> = {
 };
 
 /** Debounced parser validation. Empty until the first idle-window fires. */
-export function useDiagnostics(source: string, delay = 300): Diagnostic[] {
+export function useDiagnostics(source: string): Diagnostic[] {
   const [diags, setDiags] = useState<Diagnostic[]>([]);
   useEffect(() => {
     const id = setTimeout(() => {
@@ -23,9 +23,9 @@ export function useDiagnostics(source: string, delay = 300): Diagnostic[] {
       } catch {
         setDiags([]);
       }
-    }, delay);
+    }, 300);
     return () => clearTimeout(id);
-  }, [source, delay]);
+  }, [source]);
   return diags;
 }
 

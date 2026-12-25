@@ -962,7 +962,7 @@ function plainNumber(v: string): { n: number; unit: string } | null {
   return m ? { n: Number(m[1]), unit: m[2] } : null;
 }
 
-const round2 = (n: number): number => {
+export const round2 = (n: number): number => {
   const r = Math.round(n * 100) / 100;
   return r === 0 ? 0 : r;
 };

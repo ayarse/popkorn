@@ -22,15 +22,6 @@ export function keepUnit(next: string, prev: string | undefined): string {
   return unit && p && !p.unit ? `${next.trim()}${unit}` : next;
 }
 
-/** `#rrggbb` for a colour `<input type=color>` round-trips exactly, else null. */
-export function pickerColor(v: string): string | null {
-  const s = v.trim().toLowerCase();
-  if (/^#[0-9a-f]{6}$/.test(s)) return s;
-  if (/^#[0-9a-f]{3}$/.test(s))
-    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
-  return null;
-}
-
 /** `--x` when the whole value is `var(--x)` or `var(--x, fallback)`. */
 export function varName(v: string): string | null {
   return /^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/.exec(v.trim())?.[1] ?? null;

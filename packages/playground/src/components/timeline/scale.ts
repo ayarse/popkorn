@@ -20,11 +20,11 @@ const STEPS = [
 ];
 
 /**
- * Smallest tick step (ms) whose on-screen width is at least `minPx`, so labels
- * stay ~80px apart and never crowd. `ppm` is pixels-per-ms.
+ * Smallest tick step (ms) whose on-screen width is at least 80px, so labels
+ * stay apart and never crowd. `ppm` is pixels-per-ms.
  */
-export function tickStep(ppm: number, minPx = 80): number {
-  for (const s of STEPS) if (s * ppm >= minPx) return s;
+export function tickStep(ppm: number): number {
+  for (const s of STEPS) if (s * ppm >= 80) return s;
   return STEPS[STEPS.length - 1];
 }
 

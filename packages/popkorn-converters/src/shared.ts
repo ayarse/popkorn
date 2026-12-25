@@ -132,3 +132,70 @@ export function imageUrl(href: string): string {
     : href.replace(/[\r\n]+/g, " ");
   return `url('${one.replace(/'/g, "%27")}')`;
 }
+
+export const DEG = Math.PI / 180;
+
+/** Affine `[a, b, c, d, e, f]`: (x, y) -> (ax + cy + e, bx + dy + f). */
+export type Mat = [number, number, number, number, number, number];
+
+/** Decompose an affine matrix into translate/rotate(deg)/scale plus its shear. */
+export function decompose(m: Mat): {
+  tx: number;
+  ty: number;
+  rot: number;
+  sx: number;
+  sy: number;
+  shear: number;
+} {
+  let [a, b, c, d] = m;
+  const tx = m[4],
+    ty = m[5];
+  let sx = Math.hypot(a, b);
+  if (sx === 0)
+    return { tx, ty, rot: 0, sx: 0, sy: Math.hypot(c, d), shear: 0 };
+  a /= sx;
+  b /= sx;
+  let shear = a * c + b * d;
+  c -= a * shear;
+  d -= b * shear;
+  const sy = Math.hypot(c, d);
+  if (sy === 0)
+    return { tx, ty, rot: Math.atan2(b, a) / DEG, sx, sy: 0, shear: 0 };
+  c /= sy;
+  d /= sy;
+  shear /= sy;
+  // Restore a mirror (negative determinant) as a negative x scale.
+  if (a * d - b * c < 0) {
+    a = -a;
+    b = -b;
+    sx = -sx;
+    shear = -shear;
+  }
+  return { tx, ty, rot: Math.atan2(b, a) / DEG, sx, sy, shear };
+}
+
+/** One normalized keyframe stop: offsets 0..100, Popkorn decl strings, easing. */
+export interface AnimStop {
+  offsets: number[];
+  /** Already-Popkorn declaration strings, e.g. `opacity: 0.5`, `transform: rotate(90deg)`. */
+  decls: string[];
+  /** Popkorn timing-function string (per-keyframe easing), if any. */
+  easing?: string;
+}
+export interface AnimTrack {
+  name: string;
+  stops: AnimStop[];
+}
+
+/** Serialize a normalized track to a Popkorn `@keyframes` block. */
+export function emitKeyframes(track: AnimTrack): string {
+  const lines = [`@keyframes ${track.name} {`];
+  for (const s of track.stops) {
+    const sel = s.offsets.map((o) => `${num(o, 3)}%`).join(", ");
+    const parts = [...s.decls];
+    if (s.easing) parts.push(`animation-timing-function: ${s.easing}`);
+    lines.push(`  ${sel} { ${parts.map((p) => `${p};`).join(" ")} }`);
+  }
+  lines.push(`}`);
+  return lines.join("\n");
+}

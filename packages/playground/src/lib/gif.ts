@@ -1,7 +1,6 @@
 import { GIFEncoder, type Palette, quantize } from "gifenc";
 import {
   createExportLoop,
-  downloadBytes,
   type ExportOptions,
   prewarmImages,
   runExportWorker,
@@ -254,8 +253,4 @@ export function exportGifInWorker(
   options: ExportOptions = {},
 ): Promise<Uint8Array> {
   return runExportWorker("gif", source, options, exportGif);
-}
-
-export function downloadGif(bytes: Uint8Array, filename = "scene.gif"): void {
-  downloadBytes(bytes, filename, "image/gif");
 }

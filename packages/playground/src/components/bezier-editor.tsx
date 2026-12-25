@@ -18,6 +18,7 @@ import {
   matchPreset,
   toTimingFunction,
 } from "@/lib/easing";
+import { round2 } from "@/lib/source-edits";
 import { cn } from "@/lib/utils";
 
 export type EasingChangePhase = "live" | "commit";
@@ -35,7 +36,6 @@ const sx = (x: number) => ((x - X_MIN) / (X_MAX - X_MIN)) * 100;
 const sy = (y: number) => ((Y_MAX - y) / (Y_MAX - Y_MIN)) * 100;
 const clamp = (v: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, v));
-const round2 = (v: number) => Math.round(v * 100) / 100;
 
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],

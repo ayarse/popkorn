@@ -1,6 +1,7 @@
 // Colour picker maths and the scene palette; parsing is the player's own `tryParseColor`.
 
 import { tryParseColor } from "@popkorn/player";
+import { round2 } from "@/lib/source-edits";
 
 export type Rgba = { r: number; g: number; b: number; a: number };
 /** h 0..360, s/v 0..1, a 0..1. */
@@ -31,7 +32,6 @@ export function hsvToRgb({ h, s, v, a }: Hsva): Rgba {
 }
 
 const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, "0");
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** `#rrggbb`, or `#rrggbbaa` when translucent. */
 export function toHex({ r, g, b, a }: Rgba): string {
@@ -59,11 +59,12 @@ export const isGradient = (v: string) => /gradient\(/i.test(v);
 const VALUE_RE = /:([^;{}]*)(?=[;}])/g;
 const LITERAL_RE = /#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\([^()]*\)/gi;
 
+const MAX_LITERALS = 16;
+
 /** Colour custom properties defined on root, and the distinct literal colours the source uses. */
 export function sceneColors(
   source: string,
   rootDecls: { property: string; value: string }[],
-  limit = 16,
 ): { vars: { name: string; value: string }[]; literals: string[] } {
   const vars = rootDecls
     .filter((d) => d.property.startsWith("--") && parseColor(d.value))
@@ -77,7 +78,7 @@ export function sceneColors(
       if (!key || seen.has(key)) continue;
       seen.add(key);
       literals.push(lit);
-      if (literals.length >= limit) return { vars, literals };
+      if (literals.length >= MAX_LITERALS) return { vars, literals };
     }
   return { vars, literals };
 }
