@@ -8,7 +8,12 @@ import type {
   Value,
 } from "@popkorn/parser";
 import { getStringValue, isNumberValue } from "@popkorn/parser";
-import { hasVariableReference, resolveStaticVars } from "./static-vars.js";
+import type { VarScope } from "./static-vars.js";
+import {
+  hasVariableReference,
+  inlineScoped,
+  resolveStaticVars,
+} from "./static-vars.js";
 
 // `repeat:` copy cap — a typo'd count must not OOM. Above this is a diagnostic.
 const REPEAT_CAP = 10000;
@@ -21,11 +26,15 @@ export const idMatches = (nodeId: string, name: string): boolean =>
 export function repeatCount(
   rule: Rule,
   variables: Map<string, Value>,
+  scope: VarScope,
 ): number | null {
   const decl = rule.declarations.find((d) => d.property === "repeat");
   if (!decl) return null;
   const id = rule.selector.name;
-  const resolved = resolveStaticVars(decl.value, variables);
+  const resolved = resolveStaticVars(
+    inlineScoped(decl.value, scope),
+    variables,
+  );
   if (hasVariableReference(resolved)) {
     throw new Error(
       `repeat on '#${id}' must be a static count, not a reactive input()/var() (node count is fixed over the timeline)`,

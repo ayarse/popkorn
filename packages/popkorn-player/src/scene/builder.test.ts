@@ -1836,3 +1836,114 @@ test("a transparent gradient stop fades its neighbour's hue", () => {
     { color: "rgba(255, 0, 0, 0)", offset: 1 },
   ]);
 });
+
+// --- node-scoped custom properties ---------------------------------------------
+
+const warningsOf = (src: string): string[] => {
+  const out: string[] = [];
+  buildSceneGraph(parse(src), (m) => out.push(m));
+  return out;
+};
+const radius = (n: { shapeData: unknown }) => (n.shapeData as CircleData).r;
+
+test("scoped var: a node's own and inherited values resolve, and the nearest wins over :root", () => {
+  const [g, own] = build(`:root { --x: 5px; }
+    #g { --x: 20px; > #a { type: circle; r: var(--x); }
+      > #b { --x: 7px; > #c { type: circle; r: calc(var(--x) * 2); } } }
+    #own { type: circle; r: var(--x); --x: 9px; }`).children;
+  expect(radius(g.children[0])).toBe(20);
+  expect(radius(g.children[1].children[0])).toBe(14);
+  expect(radius(own)).toBe(9);
+  // A live binding would look the name up on :root every frame.
+  expect(g.children[0].bindings).toEqual([]);
+});
+
+test("scoped var: sibling-index() is computed where it is declared, through nested repeats", () => {
+  const rows =
+    build(`#row { repeat: 2; --i: sibling-index(); --n: calc(var(--i) + 1);
+    > #dot { repeat: var(--n); type: circle; r: calc(var(--i) * 10 + sibling-index()); } }`).children;
+  expect(rows.map((r) => r.children.map(radius))).toEqual([
+    [11, 12],
+    [21, 22, 23],
+  ]);
+});
+
+test("scoped var: declaration order doesn't matter and one random() roll is shared by its uses", () => {
+  const nodes =
+    build(`#p { repeat: 3; type: circle; r: calc(var(--b) - var(--a)); cx: var(--a);
+    --b: calc(var(--a) + 4); --a: random(per-element, 1, 1000); }`).children;
+  expect(nodes.map(radius).map((r) => Math.round(r))).toEqual([4, 4, 4]);
+  expect(new Set(nodes.map((n) => (n.shapeData as CircleData).cx)).size).toBe(
+    3,
+  );
+});
+
+test("scoped var: a use-site value overrides the symbol's default", () => {
+  const [a, b] =
+    build(`@define dot { --size: 3px; > #in { type: circle; r: var(--size); } }
+    #a { use: dot; } #b { use: dot; --size: 8px; }`).children;
+  expect([a, b].map((n) => radius(n.children[0]))).toEqual([3, 8]);
+});
+
+test("scoped var: reaches keyframes, timings, easing, states and spliced lists", () => {
+  const [a] =
+    build(`@keyframes k { from { animation-timing-function: var(--e); cx: 0; } to { cx: var(--to); } }
+    #a { type: circle; --to: 40px; --e: step-end; --d: 2s; --rgb: 1, 2, 3;
+      fill: rgb(var(--rgb)); animation: k var(--d); &:hover { r: var(--to); } }`).children;
+  const track = a.animations[0].tracks[0];
+  expect(track.stops.at(-1)?.value).toBe(40);
+  expect(track.stops[0].easing).toBe("step-end");
+  expect(a.animations[0].duration).toBe(2000);
+  expect(a.fill).toBe("#010203");
+  expect(a.hoverStyles?.overrides?.r).toBe(40);
+});
+
+test("scoped var: one built from a live :root input stays live", () => {
+  const ast = parse(`:root { --mx: input(cursor.x); }
+    #g { --half: calc(var(--mx) / 2); > #c { type: circle; cx: calc(var(--half) + 1); } }`);
+  const c = buildSceneGraph(ast).children[0].children[0];
+  const vars = new VariableResolver();
+  vars.setVariables(ast.variables);
+  vars.updateInputState({
+    cursor: { x: 50, y: 0, isDown: false, pressed: false },
+    scroll: { x: 0, y: 0, progress: 0 },
+    time: 0,
+  });
+  expect(c.bindings.map((b) => vars.resolveNumeric(b.value))).toEqual([26]);
+});
+
+test("scoped var: a :root or host name keeps its fallback and its binding", () => {
+  const [g] = build(
+    "#g { --x: 1px; > #c { type: circle; r: var(--host, var(--x)); } }",
+  ).children;
+  expect(radius(g.children[0])).toBe(1);
+  expect(g.children[0].bindings.map((b) => b.property)).toEqual(["r"]);
+});
+
+test("scoped var: warns on out-of-scope, cyclic, animated and :root per-node values", () => {
+  expect(
+    warningsOf("#a { --x: 1px; } #b { type: circle; r: var(--x); }")[0],
+  ).toContain("out of scope");
+  expect(
+    warningsOf("#a { --x: var(--y); --y: var(--x); type: circle; }")[0],
+  ).toContain("refers to itself");
+  expect(
+    warningsOf(
+      "@keyframes k { to { --x: 1px; } } #a { type: circle; animation: k 1s; }",
+    )[0],
+  ).toContain("can't be animated");
+  expect(warningsOf(":root { --x: sibling-index(); }")[0]).toContain(":root");
+  expect(
+    warningsOf("#a { --x: 1px; type: circle; r: var(--x); cx: var(--host); }"),
+  ).toEqual([]);
+});
+
+test("scoped var: doubling chains through a live value are refused, not hung", () => {
+  const chain = Array.from(
+    { length: 40 },
+    (_, i) => `--v${i + 1}: calc(var(--v${i}) + var(--v${i}));`,
+  ).join(" ");
+  expect(() =>
+    build(`:root { --t: input(time); } #a { --v0: var(--t); ${chain} }`),
+  ).toThrow(/expand to more than/);
+});

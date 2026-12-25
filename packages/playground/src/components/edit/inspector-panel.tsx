@@ -89,6 +89,7 @@ import {
   describeRule,
   type EditView,
   getDeclarations,
+  nodeCustomProps,
   overriddenProps,
   parseTransformList,
   resetOverrides,
@@ -483,6 +484,7 @@ function RuleInspector({
     () => getDeclarations(source, "root") ?? [],
     [source],
   );
+  const shadowing = useMemo(() => nodeCustomProps(source), [source]);
   const palette: Palette = useMemo(
     () => sceneColors(source, rootDecls),
     [source, rootDecls],
@@ -543,12 +545,13 @@ function RuleInspector({
     );
   };
 
-  // A field bound to `var(--x)` defined on root edits that custom property instead.
+  // A field bound to `var(--x)` defined only on root edits that custom property instead.
   const model = (property: string, writeAs = property): Model => {
     const raw = lastValue(decls, property);
     const v = raw && varName(raw);
     const rootValue = v ? lastValue(rootDecls, v) : undefined;
-    const bound = v && rootValue !== undefined && !isStage ? v : null;
+    const bound =
+      v && rootValue !== undefined && !shadowing.has(v) && !isStage ? v : null;
     const sh = SHORTHAND_OF[property];
     const shValue = raw === undefined && sh ? lastValue(decls, sh) : undefined;
     const commitRule: Commit = (value, k) =>

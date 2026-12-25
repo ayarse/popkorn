@@ -686,6 +686,18 @@ function* walkRules(rules: Rule[]): Generator<Rule> {
   }
 }
 
+/** Custom properties declared on any element or symbol, which can shadow a `:root` one of the same name. */
+export function nodeCustomProps(source: string): Set<string> {
+  const names = new Set<string>();
+  const loc = locate(source);
+  if (typeof loc === "string") return names;
+  for (const r of walkRules([...loc.rules, ...loc.defs]))
+    if (r.selector.type !== "root")
+      for (const d of r.declarations)
+        if (d.property.startsWith("--")) names.add(d.property);
+  return names;
+}
+
 /** What reaches `rule` from elsewhere, weakest first: its `use:` chain, and for a `#x-2` override of a `repeat:` copy the repeated rule. */
 function inheritedDecls(
   source: string,

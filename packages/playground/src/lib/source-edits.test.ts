@@ -9,6 +9,7 @@ import {
   groupRule,
   groupRules,
   isPerCopy,
+  nodeCustomProps,
   overriddenProps,
   renameRule,
   reorderRule,
@@ -1427,4 +1428,9 @@ test("a repeat copy never resolves to a symbol part that has its name", () => {
 #i { use: s; }`;
   expect(ruleSelectorFor(src, "#ray-2")).toBe("#ray");
   expect(ruleSelectorFor(src, "#i.ray-2")).toBe("#ray-2");
+});
+
+test("nodeCustomProps lists element and symbol properties, not :root ones", () => {
+  const src = `:root { --a: 1; } @define s { --b: 2; } #g { --c: 3; > #k { --d: 4; type: rect; } }`;
+  expect([...nodeCustomProps(src)].sort()).toEqual(["--b", "--c", "--d"]);
 });

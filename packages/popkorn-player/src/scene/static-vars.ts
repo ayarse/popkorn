@@ -1,7 +1,8 @@
-// Build-time folding of static :root var()s and calc().
+// Build-time folding of static :root var()s and calc(), and of node-scoped custom properties.
 
 import type {
   CalcValue,
+  Declaration,
   Value,
   VariableDefinition,
   VariableRefValue,
@@ -64,19 +65,31 @@ export function resolveStaticVars(
   value: Value,
   variables: Map<string, Value>,
 ): Value {
-  return mapValue(value, (v) => {
+  return substitute(value, (v) => {
     if (v.type === "variable") return resolveVar(v, variables);
-    if (v.type === "function" && v.name === "input") return v; // reactive; args left alone
     if (v.type === "calc") return foldCalc(v, variables);
+    return undefined;
+  });
+}
+
+// `leaf` replaces a value; lists and function args splice what a var() brings in.
+function substitute(
+  value: Value,
+  leaf: (v: Value) => Value | undefined,
+): Value {
+  return mapValue(value, (v) => {
+    const hit = leaf(v);
+    if (hit) return hit;
+    if (v.type === "function" && v.name === "input") return v; // reactive; args left alone
     if (v.type === "function") {
-      const args = resolveItems(v.args, variables, () => true);
+      const args = resolveItems(v.args, leaf, () => true);
       return args === v.args ? v : { ...v, args };
     }
     if (v.type === "list") {
       const { separator } = v;
       const values = resolveItems(
         v.values,
-        variables,
+        leaf,
         (list) => list.separator === separator,
       );
       return values === v.values ? v : { ...v, values };
@@ -88,11 +101,11 @@ export function resolveStaticVars(
 // A var() holding a list splices in where `splices` allows: `rgb(var(--rgb))`, `1s var(--rest)`.
 function resolveItems(
   items: Value[],
-  variables: Map<string, Value>,
+  leaf: (v: Value) => Value | undefined,
   splices: (list: ListValue) => boolean,
 ): Value[] {
   const out = items.flatMap((item) => {
-    const r = resolveStaticVars(item, variables);
+    const r = substitute(item, leaf);
     if (item.type !== "variable" || r.type !== "list" || !splices(r)) return r;
     // Function args are flat, so a comma list's groups flatten too.
     return r.values.flatMap((x) =>
@@ -120,4 +133,61 @@ function foldCalc(v: CalcValue, variables: Map<string, Value>): Value {
   if (resolved.type !== "calc" || hasVariableReference(resolved))
     return resolved;
   return evalCalcStatic(resolved) ?? resolved;
+}
+
+/** Custom properties a node sees from itself and its ancestors; `:root` ones stay out so they stay live. */
+export type VarScope = ReadonlyMap<string, Value>;
+
+export const isCustomProperty = (d: Declaration): boolean =>
+  d.property.startsWith("--");
+
+/** Replace the var()s that name a scoped property; every other var() is untouched. */
+export function inlineScoped(value: Value, scope: VarScope): Value {
+  if (scope.size === 0) return value;
+  return substitute(value, (v) =>
+    v.type === "variable" ? scope.get(v.name) : undefined,
+  );
+}
+
+/** `parent` plus a node's own custom properties, each computed once here; a cyclic one stays undefined. */
+export function extendScope(
+  parent: VarScope,
+  declarations: Declaration[],
+  freeze: (d: Declaration) => Value,
+  onCycle: (name: string) => void,
+): VarScope {
+  const own = new Map<string, Declaration>();
+  for (const d of declarations) if (isCustomProperty(d)) own.set(d.property, d);
+  if (own.size === 0) return parent;
+
+  const scope = new Map(parent);
+  for (const name of own.keys()) scope.delete(name);
+  const visited = new Set<string>();
+  const open = new Set<string>();
+  const visit = (name: string, d: Declaration): void => {
+    visited.add(name);
+    open.add(name);
+    let cyclic = false;
+    someValue(d.value, (x) => {
+      const ref = x.type === "variable" ? own.get(x.name) : undefined;
+      if (ref && open.has(ref.property)) cyclic = true;
+      else if (ref && !visited.has(ref.property)) visit(ref.property, ref);
+      return false;
+    });
+    open.delete(name);
+    if (cyclic) {
+      onCycle(name);
+      return;
+    }
+    const value = freeze({ ...d, value: inlineScoped(d.value, scope) });
+    let size = 0;
+    if (someValue(value, () => ++size > EXPANSION_CAP))
+      throw new Error(
+        `custom properties expand to more than ${EXPANSION_CAP} values at '${name}'`,
+      );
+    const readsVar = someValue(value, (x) => x.type === "variable");
+    scope.set(name, readsVar ? value : resolveStaticVars(value, new Map()));
+  };
+  for (const [name, d] of own) if (!visited.has(name)) visit(name, d);
+  return scope;
 }

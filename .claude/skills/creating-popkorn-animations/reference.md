@@ -159,6 +159,37 @@ wherever it's used, not just on numeric props:
   instead of staying a live binding — those props need real geometry to
   build the scene graph, not a per-frame swap.
 
+### Scoped custom properties
+
+A `--name` declared on an element instead of `:root` is **scoped**: that element
+and its descendants see it, and the nearest declaration wins. This is how a child
+reads its parent's index, and how a symbol takes parameters:
+
+```css
+#craft {
+  repeat: 8;
+  --i: sibling-index();                     /* this copy's index, for every child */
+  --size: calc(0.14 + 0.015 * var(--i));
+  > #hull { type: rect; width: calc(var(--size) * 100px); height: 4px; fill: #1a0c16; }
+}
+
+@define petal { --len: 40px; > #leaf { type: rect; width: var(--len); height: 8px; fill: #e94560; } }
+#a { use: petal; }
+#b { use: petal; --len: 90px; }             /* overrides the default */
+```
+
+- **Computed once, on the element that declares it.** Children get the resulting
+  value, so `var(--i)` above is the craft's index, not the hull's, and one
+  `random()` roll is shared by every use. (Plain CSS would re-evaluate
+  `sibling-index()` in each child unless the property is registered with
+  `@property`.)
+- Works in any property, `calc()`, `@keyframes` run by the element or its
+  descendants, timings, state blocks, and a child's `repeat:` count (not the count
+  of the element that declares it).
+- Fixed at build time: `setVariable()` changes only `:root` properties. A scoped
+  value that reads a live `:root` one (`--half: calc(var(--mx) / 2)`) stays live.
+- Can't be animated in `@keyframes` or set in a state block.
+
 ### `random()` — fixed random constants
 
 `random()` (CSS Values 5) draws a value once and **freezes it** — it is a random
@@ -574,6 +605,9 @@ siblings, before the scene graph is built.
 /* jitter */   translate: random(per-element, -8px, 8px) random(per-element, -8px, 8px);
 /* re-stack */ z-index: calc(0 - sibling-index());
 ```
+
+To read a copy's index from its children, store it on the copy: `--i: sibling-index()`,
+then `var(--i)` below it (§3 Scoped custom properties).
 
 ---
 

@@ -20,6 +20,7 @@ import {
   isStringValue,
   mapValue,
   serialize,
+  someValue,
 } from "@popkorn/parser";
 import { buildKeyframeTracks } from "../animation/keyframes.js";
 import type { PropValue } from "../animation/registry.js";
@@ -50,9 +51,13 @@ import {
 } from "./rule-expand.js";
 import type { SiblingContext } from "./sibling.js";
 import { foldSiblingFns, valueHasSiblingFn } from "./sibling.js";
+import type { VarScope } from "./static-vars.js";
 import {
+  extendScope,
   foldVariables,
   hasVariableReference,
+  inlineScoped,
+  isCustomProperty,
   resolveStaticVars,
 } from "./static-vars.js";
 import {
@@ -259,6 +264,8 @@ class SceneBuilder {
   private definitionsMap: Map<string, DefinitionRule> = new Map();
   // :root custom properties, folded, for build-time var() substitution.
   private variablesMap: Map<string, Value> = new Map();
+  // Names declared on nodes, to tell an out-of-scope var() from a host-provided one.
+  private nodeVars = new Set<string>();
   // Authored `mask:` refs, resolved once the whole tree exists.
   private pendingMasks: PendingMask[] = [];
   private maskComposites = new Map<SceneNode, MaskComposite[]>();
@@ -295,13 +302,20 @@ class SceneBuilder {
       this.definitionsMap.set(def.name, def);
     }
     this.variablesMap = foldVariables(stylesheet.variables);
+    for (const { name, value } of stylesheet.variables)
+      if (valueHasSiblingFn(value) || valueHasRandom(value))
+        this.warn(
+          `${name} on :root uses sibling-index(), sibling-count() or random(), which need a node; declare it on the element instead.`,
+        );
+    for (const r of [...stylesheet.rules, ...stylesheet.definitions])
+      this.collectNodeVars(r);
     for (const def of stylesheet.definitions) {
       assertNoRepeatInDefinition(def);
     }
 
     const root = createSceneNode("root", "group");
 
-    this.buildSiblings(stylesheet.rules, root);
+    this.buildSiblings(stylesheet.rules, root, new Map());
 
     if (this.usedRepeat) assertUniqueIds(root);
 
@@ -320,24 +334,66 @@ class SceneBuilder {
     return root;
   }
 
-  private buildNode(rule: Rule, sib: SiblingContext): SceneNode {
+  private collectNodeVars(rule: Rule | DefinitionRule): void {
+    for (const d of rule.declarations)
+      if (isCustomProperty(d)) this.nodeVars.add(d.property);
+    for (const c of rule.children) this.collectNodeVars(c);
+  }
+
+  // A var() left over after inlining, whose name only some other node declares.
+  private warnOutOfScope(value: Value, nodeId: string): void {
+    if (this.nodeVars.size === 0) return;
+    someValue(value, (v) => {
+      if (
+        v.type === "variable" &&
+        !v.fallback &&
+        this.nodeVars.has(v.name) &&
+        !this.variablesMap.has(v.name)
+      )
+        this.warn(
+          `var(${v.name}) on '#${nodeId}' is out of scope: a custom property reaches only the element that declares it and its descendants.`,
+        );
+      return false;
+    });
+  }
+
+  private buildNode(
+    rule: Rule,
+    sib: SiblingContext,
+    inherited: VarScope,
+  ): SceneNode {
     rule = expandUse(rule, this.definitionsMap);
 
     const id = rule.selector.name;
     this.assertRoom(1, id);
     this.nodeCount++;
-    // Fold sibling fns, then freeze random() over static-resolved operands (as buildKeyframes).
-    // NOTE: `&:hover > #c` blocks freeze/fold against the parent, not #c.
+    // Fold sibling fns, inline scoped vars, then freeze random() over static-resolved operands (as buildKeyframes).
+    // NOTE: `&:hover > #c` blocks freeze/fold/inline against the parent, not #c.
     rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
       foldSiblingFns(d.value, sib),
     );
-    rule = mapRuleDecls(rule, valueHasRandom, (d) =>
-      freezeRandom(this.resolveRandomOperands(d.value), {
-        documentSeed: this.documentSeed(),
-        nodeId: id,
-        property: d.property,
-      }),
+    const freeze = (d: Declaration): Value =>
+      valueHasRandom(d.value)
+        ? freezeRandom(this.resolveRandomOperands(d.value), {
+            documentSeed: this.documentSeed(),
+            nodeId: id,
+            property: d.property,
+          })
+        : d.value;
+    const scope = extendScope(inherited, rule.declarations, freeze, (name) =>
+      this.warn(
+        `${name} on '#${id}' refers to itself, so it has no value; an inherited value can't be reused under the same name.`,
+      ),
     );
+    if (scope.size > 0)
+      rule = mapRuleDecls(
+        rule,
+        (v) => someValue(v, (x) => x.type === "variable" && scope.has(x.name)),
+        (d) => inlineScoped(d.value, scope),
+      );
+    rule = mapRuleDecls(rule, valueHasRandom, freeze);
+    for (const d of rule.declarations)
+      if (!isCustomProperty(d)) this.warnOutOfScope(d.value, id);
 
     const typeDecl = rule.declarations.find((d) => d.property === "type");
     const shapeType = (
@@ -365,7 +421,7 @@ class SceneBuilder {
         sib,
         this.keyframesMap,
         this.variablesMap,
-        (r, id, s) => this.buildKeyframes(r, id, s),
+        (r, id, s) => this.buildKeyframes(r, id, s, scope),
       ),
     );
 
@@ -393,7 +449,7 @@ class SceneBuilder {
               sib,
               this.keyframesMap,
               this.variablesMap,
-              (r, id, s) => this.buildKeyframes(r, id, s),
+              (r, id, s) => this.buildKeyframes(r, id, s, scope),
             ),
           });
           for (const childRule of stateRule.children) {
@@ -415,7 +471,7 @@ class SceneBuilder {
       }
     }
 
-    this.buildSiblings(rule.children, node);
+    this.buildSiblings(rule.children, node, scope);
 
     // The parent's state flip drives each target child (interaction.ts).
     for (const { rule: childRule, state } of stateChildRules) {
@@ -446,7 +502,7 @@ class SceneBuilder {
           sib,
           this.keyframesMap,
           this.variablesMap,
-          (r, id, s) => this.buildKeyframes(r, id, s),
+          (r, id, s) => this.buildKeyframes(r, id, s, scope),
         ),
       });
     }
@@ -470,10 +526,14 @@ class SceneBuilder {
   }
 
   // Expand `repeat:`, then build siblings indexed against the expanded list.
-  private buildSiblings(rules: Rule[], parent: SceneNode): void {
+  private buildSiblings(
+    rules: Rule[],
+    parent: SceneNode,
+    scope: VarScope,
+  ): void {
     const expanded: Rule[] = [];
     const derived = new Set<string>();
-    for (const rule of rules) this.expandRepeat(rule, expanded, derived);
+    for (const rule of rules) this.expandRepeat(rule, expanded, derived, scope);
 
     // A pure-property rule naming a copy (`#field-3 {…}`) folds onto it.
     const slot = new Map<string, Rule>();
@@ -497,15 +557,20 @@ class SceneBuilder {
 
     const count = finalRules.length;
     finalRules.forEach((rule, i) => {
-      const node = this.buildNode(rule, { index: i + 1, count });
+      const node = this.buildNode(rule, { index: i + 1, count }, scope);
       node.parent = parent;
       parent.children.push(node);
     });
   }
 
   // `repeat: <n>` → N copies with `-1`…`-N` suffixed ids (descendants too).
-  private expandRepeat(rule: Rule, out: Rule[], derived: Set<string>): void {
-    const n = repeatCount(rule, this.variablesMap);
+  private expandRepeat(
+    rule: Rule,
+    out: Rule[],
+    derived: Set<string>,
+    scope: VarScope,
+  ): void {
+    const n = repeatCount(rule, this.variablesMap, scope);
     if (n === null) {
       out.push(rule);
       return;
@@ -938,11 +1003,17 @@ class SceneBuilder {
     rule: KeyframeRule,
     nodeId: string,
     sib: SiblingContext,
+    scope: VarScope,
   ): KeyframeTrack[] {
     const frames = rule.blocks.flatMap((block) => {
-      const properties = this.buildKeyframeProperties(block, nodeId, sib);
+      const properties = this.buildKeyframeProperties(
+        block,
+        nodeId,
+        sib,
+        scope,
+      );
       const easing = block.easing
-        ? timingFromValue(block.easing, this.variablesMap)
+        ? timingFromValue(inlineScoped(block.easing, scope), this.variablesMap)
         : undefined;
       // `0%, 100% { … }` expands to one keyframe per offset.
       return block.selectors.map((selector) => {
@@ -964,16 +1035,23 @@ class SceneBuilder {
     block: KeyframeBlock,
     nodeId: string,
     sib: SiblingContext,
+    scope: VarScope,
   ): Record<string, AnimatableValue> {
     const props: Record<string, AnimatableValue> = {};
 
     for (const decl of block.declarations) {
       const { property } = decl;
-      // Fold sibling fns, then static var()s, then freeze random() per node.
+      if (isCustomProperty(decl)) {
+        this.warn(`${property} can't be animated in @keyframes; ignored.`);
+        continue;
+      }
+      // Fold sibling fns, then scoped and static var()s, then freeze random() per node.
       const withSibling = valueHasSiblingFn(decl.value)
         ? foldSiblingFns(decl.value, sib)
         : decl.value;
-      const resolved = resolveStaticVars(withSibling, this.variablesMap);
+      const scoped = inlineScoped(withSibling, scope);
+      this.warnOutOfScope(scoped, nodeId);
+      const resolved = resolveStaticVars(scoped, this.variablesMap);
       const value = valueHasRandom(resolved)
         ? freezeRandom(resolved, {
             documentSeed: this.documentSeed(),
