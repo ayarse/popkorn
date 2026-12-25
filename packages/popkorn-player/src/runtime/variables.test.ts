@@ -282,3 +282,18 @@ test("trig math re-evaluates over an input-driven value per frame", () => {
   setTime(Math.PI * 1000); // sin(π) = 0 → 0
   expect(r.resolveNumeric(v)).toBeCloseTo(0, 6);
 });
+
+test("variables that reference each other resolve to 0 or the fallback", () => {
+  const r = new VariableResolver();
+  r.setVariables(
+    parse(
+      ":root { --a: var(--b); --b: var(--a); --c: calc(var(--d) + 1); --d: calc(var(--c) * 2); --e: var(--e, 7); }",
+    ).variables,
+  );
+  expect(r.resolveNumeric(cxValue("var(--a)"))).toBe(0);
+  expect(r.resolveNumeric(cxValue("var(--c)"))).toBe(1);
+  expect(r.resolveNumeric(cxValue("var(--e)"))).toBe(7);
+  // The host can still break the cycle.
+  r.setVariable("b", 5);
+  expect(r.resolveNumeric(cxValue("var(--a)"))).toBe(5);
+});

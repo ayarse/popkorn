@@ -176,6 +176,8 @@ export class VariableResolver {
     }
     const hit = this.varMemo.get(name);
     if (hit !== undefined) return hit;
+    // Undefined while it resolves, so a variable that reads itself ends here.
+    this.varMemo.set(name, VAR_UNDEFINED);
     const v = this.computeDefinedVar(name);
     this.varMemo.set(name, v);
     return v;
