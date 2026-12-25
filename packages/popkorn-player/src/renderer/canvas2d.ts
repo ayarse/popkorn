@@ -286,14 +286,15 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     draw: (r: Renderer) => void,
   ): RasterImage | null {
     if (!this.sampler) {
-      const canvas = newCanvas(
-        Math.max(1, Math.round(width * scale)),
-        Math.max(1, Math.round(height * scale)),
-      );
+      const canvas = newCanvas(1, 1);
       if (!canvas) return null;
       this.sampler = new Canvas2DRenderer(canvas);
     }
     const r = this.sampler;
+    r.resize(
+      Math.max(1, Math.round(width * scale)),
+      Math.max(1, Math.round(height * scale)),
+    );
     r.beginFrame();
     r.setTransform([scale, 0, 0, 0, scale, 0, 0, 0, 1]);
     draw(r);

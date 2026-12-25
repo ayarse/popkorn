@@ -419,6 +419,7 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     // Kept until it succeeds, so its image decodes carry over.
     this.sampler ??= new SkiaRenderer(this.skia, { width: w, height: h });
     const r = this.sampler;
+    r.resize(w, h);
     r.setCanvas(surface.getCanvas());
     r.beginFrame();
     r.setTransform([scale, 0, 0, 0, scale, 0, 0, 0, 1]);

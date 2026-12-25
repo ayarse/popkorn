@@ -3,9 +3,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "@popkorn/parser";
 import { gradientRamp } from "../renderer/grains.js";
+import type { Renderer } from "../renderer/interface.js";
 import type { GradientData } from "../renderer/types.js";
+import { RenderLoop } from "../runtime/loop.js";
 import { buildSceneGraph } from "./builder.js";
-import { ParticleField, sampleSource } from "./particles.js";
+import type { Matrix3x3 } from "./matrix.js";
+import { IDENTITY_MATRIX, multiplyMatrices, transformPoint } from "./matrix.js";
+import { MAX_PARTICLES, ParticleField, sampleSource } from "./particles.js";
 import type { SceneNode } from "./types.js";
 
 const env = (time: number) => ({ time, input: () => 0, variable: () => 0 });
@@ -125,7 +129,7 @@ test("the generated loop and the CSP-safe one agree on every demo", () => {
 test("emit-from lands grains on the opaque pixels, with their color", () => {
   const data = new Uint8ClampedArray(10 * 10 * 4);
   for (const p of [22, 77]) data.set([200, p, 0, 255], p * 4);
-  const s = sampleSource({ data, width: 10, height: 10 }, 2, 400, 1);
+  const s = sampleSource({ data, width: 10, height: 10 }, 2, 400, 1)!;
   const cells = new Map<string, number>();
   for (let i = 0; i < 400; i++) {
     const k = `${Math.floor(s.x[i] * 2)},${Math.floor(s.y[i] * 2)},${s.rgb[i * 3 + 1]}`;
@@ -137,4 +141,138 @@ test("emit-from lands grains on the opaque pixels, with their color", () => {
       ["7,7,77", 200],
     ]),
   );
+});
+
+/** Fills rects into a real pixel buffer; composites draw straight through. */
+function pixelRenderer(size: number): Renderer {
+  const make = (w: number, h: number, data?: Uint8ClampedArray): Renderer => {
+    let m = IDENTITY_MATRIX;
+    const saved: Matrix3x3[] = [];
+    const own: Partial<Renderer> = {
+      getWidth: () => w,
+      getHeight: () => h,
+      supportsFilter: () => true,
+      cacheComposite: undefined,
+      save: () => void saved.push(m),
+      restore: () => {
+        m = saved.pop()!;
+      },
+      setTransform: (next) => {
+        m = next;
+      },
+      transform: (next) => {
+        m = multiplyMatrices(m, next);
+      },
+      compositeFilter: (_css, content) => content(),
+      compositeGroup: (_alpha, _blend, content) => {
+        content();
+        return true;
+      },
+      drawRect: (x, y, rw, rh) => {
+        const a = transformPoint(m, x, y);
+        const b = transformPoint(m, x + rw, y + rh);
+        for (let py = Math.max(0, a.y); data && py < Math.min(h, b.y); py++)
+          for (let px = Math.max(0, a.x); px < Math.min(w, b.x); px++)
+            data.set([255, 0, 0, 255], (py * w + px) * 4);
+      },
+      drawParticles: () => {},
+      rasterize: (sw, sh, scale, draw) => {
+        const [width, height] = [sw * scale, sh * scale];
+        const pixels = new Uint8ClampedArray(width * height * 4);
+        draw(make(width, height, pixels));
+        return { data: pixels, width, height };
+      },
+    };
+    return new Proxy(own as Renderer, {
+      get: (t, k) => (k in t ? t[k as keyof Renderer] : () => {}),
+    });
+  };
+  return make(size, size);
+}
+
+/** Where the grains start, `[left, top, right, bottom]`, after drawing at `times`. */
+function sampledBox(body: string, times = [0], zoom = 1): number[] | null {
+  const root = buildSceneGraph(
+    parse(`:root { width: 100px; height: 100px; random-seed: 1; } ${body}`),
+  );
+  const loop = new RenderLoop(pixelRenderer(100 * zoom));
+  loop.setScene(root);
+  loop.setSceneSize(100, 100);
+  loop.setViewport([zoom, 0, 0, 0, zoom, 0, 0, 0, 1]);
+  for (const t of times) loop.seek(t);
+  const s = find(root)!.source;
+  if (!s) return null;
+  return [
+    Math.min(...s.x),
+    Math.min(...s.y),
+    Math.max(...s.x),
+    Math.max(...s.y),
+  ].map(Math.round);
+}
+
+const dust =
+  "#dust { type: particles; count: 4000; emit-from: #s; x: var(--source-x); y: var(--source-y); }";
+const shape = "type: rect; x: 60px; y: 60px; width: 20px; height: 20px;";
+
+test("emit-from reads its source in place under filters and opacity, at any zoom", () => {
+  for (const zoom of [0.5, 1, 3])
+    for (const style of [
+      "fill: red;",
+      "fill: red; filter: blur(1px);",
+      "fill: red; stroke: red; stroke-width: 0px; opacity: 0.5;",
+    ])
+      expect(sampledBox(`#s { ${shape} ${style} } ${dust}`, [0], zoom)).toEqual(
+        [60, 60, 80, 80],
+      );
+});
+
+test("emit-from keeps the parts of a source at negative coordinates", () => {
+  for (const style of ["", "filter: blur(1px);"])
+    expect(
+      sampledBox(
+        `#g { type: group; transform: translate(50px, 50px) rotate(30deg); > #s { type: rect; x: -20px; y: -10px; width: 40px; height: 20px; fill: red; ${style} } > ${dust} }`,
+      ),
+    ).toEqual([-20, -10, 20, 10]);
+});
+
+test("emit-from reads its source at rest, whenever the field is first drawn", () => {
+  const moving = `@keyframes m { from { x: 0px; opacity: 0; } to { x: 40px; } } #s { ${shape} fill: red; opacity: 0; visible-from: 1s; animation: m 1s; } ${dust}`;
+  for (const times of [[0], [500], [2000, 0]])
+    expect(sampledBox(moving, times)).toEqual([60, 60, 80, 80]);
+});
+
+test("a source with nothing to read gives no grains", () => {
+  expect(sampledBox(`#s { type: group; } ${dust}`)).toBeNull();
+});
+
+test("random() and sibling-index() outside the grain formulas resolve per node", () => {
+  const all = (type: string) =>
+    buildSceneGraph(
+      parse(
+        `:root { random-seed: 1; } #p { type: ${type}; repeat: 3; --i: sibling-index(); opacity: calc(var(--i) * 0.2); z-index: sibling-index(); transform: rotate(random(per-element, 10deg, 90deg)); count: calc(sibling-index() * 10); x: calc(var(--i) * 1px); }`,
+      ),
+    ).children;
+  const fields = all("particles");
+  const values = (nodes: SceneNode[]) =>
+    nodes.map((n) => [n.opacity, n.zIndex, n.transform.rotate]);
+  expect(values(fields)).toEqual(values(all("rect")));
+  expect(new Set(fields.map((n) => n.transform.rotate)).size).toBe(3);
+  expect(fields.map((n) => n.particles!.total)).toEqual([10, 20, 30]);
+  // In a grain formula the same property still means each grain.
+  const p = fields[1].particles!;
+  p.update(env(0));
+  expect([...p.out.x.subarray(0, 3)]).toEqual([1, 2, 3]);
+});
+
+test("the particle ceiling covers the whole scene, repeat copies included", () => {
+  const build = (repeat: number, count: number, before = "") =>
+    buildSceneGraph(
+      parse(
+        `${before} #p { type: particles; repeat: ${repeat}; count: ${count}; }`,
+      ),
+    );
+  expect(() => build(2, MAX_PARTICLES / 2)).not.toThrow();
+  expect(() => build(3, MAX_PARTICLES / 2)).toThrow("particles in all");
+  const nan = "#n { type: particles; count: calc(sqrt(-1)); }";
+  expect(() => build(3, MAX_PARTICLES / 2, nan)).toThrow("particles in all");
 });

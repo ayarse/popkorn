@@ -30,6 +30,7 @@ export const MAX_PARTICLES = 2_000_000;
 
 const BLOCK = 512;
 const RAD = Math.PI / 180;
+const NO_BUF = new Float64Array(0);
 
 // What a term varies with: nothing, the frame, the grain, or both.
 const CONST = 0;
@@ -42,7 +43,7 @@ interface Term {
   op: string;
   args: Term[];
   unit: string;
-  /** Block scratch; a uniform fills it once per frame. */
+  /** Block scratch, made on first use; a uniform fills it once per frame. */
   buf: Float64Array;
   /** One value per grain, for FIXED terms. */
   col: Float64Array | null;
@@ -91,6 +92,8 @@ export class ParticleField {
   static useFused = true;
   /** Grains worked out; fewer than `total` once thinned. */
   count: number;
+  /** The authored per-grain values. */
+  readonly formulas: Value[];
   /** Paths the formulas read through input(). */
   readonly inputs = new Set<string>();
 
@@ -100,6 +103,7 @@ export class ParticleField {
     formulas: Partial<Record<ParticleProp, Value>>,
   ) {
     this.count = total;
+    this.formulas = Object.values(formulas).filter((v) => v !== undefined);
     for (const p of PARTICLE_PROPS) {
       const v = formulas[p];
       this.roots.push(v ? this.value(v) : this.constant(DEFAULTS[p], ""));
@@ -116,6 +120,11 @@ export class ParticleField {
     if (this.count === this.total) return i;
     const roll = rand01((this.seed + Math.imul(i + 1, 0x85ebca6b)) >>> 0);
     return Math.floor(((i + roll) * this.total) / this.count);
+  }
+
+  /** Whether any grain can differ from one frame to the next. */
+  get moves(): boolean {
+    return this.terms.some((t) => (t.kind & UNIFORM) !== 0);
   }
 
   /** Term counts by kind, for the demo page. */
@@ -141,7 +150,7 @@ export class ParticleField {
       op,
       args,
       unit,
-      buf: new Float64Array(BLOCK),
+      buf: NO_BUF,
       col: null,
       ...extra,
     };
@@ -324,6 +333,10 @@ export class ParticleField {
   /** The per-frame values every grain shares; all a GPU needs once its buffers are up. */
   updateUniforms(env: ParticleEnv): void {
     const from = this.ready ? UNIFORM : CONST;
+    if (!this.ready) {
+      const size = Math.max(1, Math.min(BLOCK, this.count));
+      for (const t of this.terms) t.buf = new Float64Array(size);
+    }
     this.ready = true;
     for (const t of this.terms) {
       if (t.kind < from || t.kind > UNIFORM) continue;
@@ -598,13 +611,15 @@ export function tagRandom(
   });
 }
 
-/** Spread the grains evenly over a picture's opaque pixels. */
+/** Spread the grains evenly over a picture's opaque pixels; `left`, `top` is where its corner lies. Null when it has none. */
 export function sampleSource(
   img: { data: Uint8ClampedArray; width: number; height: number },
   scale: number,
   count: number,
   seed: number,
-): ParticleSource {
+  left = 0,
+  top = 0,
+): ParticleSource | null {
   const { data, width } = img;
   const src: ParticleSource = {
     x: new Float64Array(count),
@@ -613,15 +628,16 @@ export function sampleSource(
   };
   let total = 0;
   for (let p = 3; p < data.length; p += 4) total += data[p];
+  if (total === 0) return null;
   let p = 0;
   let seen = data[3];
-  for (let i = 0; i < count && total > 0; i++) {
+  for (let i = 0; i < count; i++) {
     const r = (k: number) =>
       rand01((seed + Math.imul(i * 3 + k, 0x9e3779b1)) >>> 0);
     const want = ((i + r(0)) / count) * total;
     while (seen < want && p * 4 + 7 < data.length) seen += data[++p * 4 + 3];
-    src.x[i] = ((p % width) + r(1)) / scale;
-    src.y[i] = (Math.floor(p / width) + r(2)) / scale;
+    src.x[i] = left + ((p % width) + r(1)) / scale;
+    src.y[i] = top + (Math.floor(p / width) + r(2)) / scale;
     for (let c = 0; c < 3; c++) src.rgb[i * 3 + c] = data[p * 4 + c];
   }
   return src;

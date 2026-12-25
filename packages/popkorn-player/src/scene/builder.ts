@@ -263,6 +263,9 @@ function warnIncompatibleGradients(
 // Total nodes a scene may expand to; nested `repeat:` and `use:` multiply past any per-rule cap.
 const NODE_CAP = 100_000;
 
+const isGrainProp = (p: string): boolean =>
+  (PARTICLE_PROPS as readonly string[]).includes(p);
+
 const countRules = (rule: Rule): number =>
   rule.children.reduce((n, c) => n + countRules(c), 1);
 
@@ -283,6 +286,7 @@ class SceneBuilder {
   // Gates the post-build id-uniqueness check to scenes that instanced.
   private usedRepeat = false;
   private nodeCount = 0;
+  private grainCount = 0;
   private warned = new Set<string>();
 
   constructor(private readonly onWarning: (message: string) => void) {}
@@ -391,11 +395,12 @@ class SceneBuilder {
     const isParticles = rule.declarations.some(
       (d) => d.property === "type" && getStringValue(d.value) === "particles",
     );
-    // On particles, sibling-index() and random(per-element) mean each grain, so they stay in the formula.
-    if (!isParticles)
-      rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
-        foldSiblingFns(d.value, sib),
-      );
+    // In these, sibling-index() and random(per-element) mean each grain, so they stay in the formula.
+    const perGrain = (d: Declaration): boolean =>
+      isParticles && (isCustomProperty(d) || isGrainProp(d.property));
+    rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
+      perGrain(d) ? d.value : foldSiblingFns(d.value, sib),
+    );
     const roll = (value: Value, property: string): Value =>
       freezeRandom(value, {
         documentSeed: this.documentSeed(),
@@ -405,20 +410,33 @@ class SceneBuilder {
     const freeze = (d: Declaration): Value => {
       if (!valueHasRandom(d.value)) return d.value;
       const value = this.resolveRandomOperands(d.value);
-      return isParticles
+      return perGrain(d)
         ? tagRandom(value, d.property, roll)
         : roll(value, d.property);
     };
-    const scope = extendScope(inherited, rule.declarations, freeze, (name) =>
-      this.warn(
-        `${name} on '#${id}' refers to itself, so it has no value; an inherited value can't be reused under the same name.`,
-      ),
+    const grainScope = extendScope(
+      inherited,
+      rule.declarations,
+      freeze,
+      (name) =>
+        this.warn(
+          `${name} on '#${id}' refers to itself, so it has no value; an inherited value can't be reused under the same name.`,
+        ),
     );
+    // The same properties read by anything but a grain formula: one value for the node.
+    const scope: VarScope = isParticles
+      ? new Map(
+          [...grainScope].map(([name, v]) => [
+            name,
+            roll(foldSiblingFns(v, sib), name),
+          ]),
+        )
+      : grainScope;
     if (scope.size > 0)
       rule = mapRuleDecls(
         rule,
         (v) => someValue(v, (x) => x.type === "variable" && scope.has(x.name)),
-        (d) => inlineScoped(d.value, scope),
+        (d) => inlineScoped(d.value, perGrain(d) ? grainScope : scope),
       );
     rule = mapRuleDecls(rule, valueHasRandom, freeze);
     const field = isParticles ? this.buildParticles(rule, id) : null;
@@ -572,6 +590,13 @@ class SceneBuilder {
     );
     if (count > MAX_PARTICLES)
       this.warn(`#${id}: count is capped at ${MAX_PARTICLES}`);
+    // `|| 0`: a NaN count would switch the scene-wide check off.
+    const total = Math.max(0, Math.min(MAX_PARTICLES, count || 0));
+    this.grainCount += total;
+    if (this.grainCount > MAX_PARTICLES)
+      throw new Error(
+        `scene has more than ${MAX_PARTICLES} particles in all at '#${id}'; lower count: or repeat:`,
+      );
     const formulas = Object.fromEntries(
       PARTICLE_PROPS.map((p) => [p, read(p)]),
     );
@@ -579,7 +604,7 @@ class SceneBuilder {
     const own = new Set<string>([...PARTICLE_PROPS, "count", "emit-from"]);
     return {
       particles: new ParticleField(
-        Math.max(0, Math.min(MAX_PARTICLES, count)),
+        total,
         (this.documentSeed() ^ hashString(id)) >>> 0,
         formulas,
       ),

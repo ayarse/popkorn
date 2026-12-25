@@ -119,8 +119,12 @@ function subtreeReadsTime(
   root: SceneNode,
   variables: readonly VariableDefinition[],
 ): boolean {
-  return someNode(root, (n) =>
-    n.bindings.some((b) => readsInput(b.value, variables, (p) => p === "time")),
+  const timed = (v: Value) => readsInput(v, variables, (p) => p === "time");
+  return someNode(
+    root,
+    (n) =>
+      n.bindings.some((b) => timed(b.value)) ||
+      !!n.particles?.formulas.some(timed),
   );
 }
 

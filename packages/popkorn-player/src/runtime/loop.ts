@@ -11,12 +11,14 @@ import {
   filterToCSS,
   isGeometricShadow,
 } from "../renderer/filter-css.js";
-import type { Renderer } from "../renderer/interface.js";
+import type { RasterImage, Renderer } from "../renderer/interface.js";
 import { computeTrim, drawContourTrims } from "../renderer/stroke.js";
 import type { DeviceRect } from "../scene/bounds.js";
 import {
   maskDeviceBounds,
   subtreeDeviceBounds,
+  subtreeLocalBounds,
+  transformBox,
   unionDeviceRects,
 } from "../scene/bounds.js";
 import {
@@ -30,6 +32,7 @@ import type { Matrix3x3 } from "../scene/matrix.js";
 import {
   clamp01,
   IDENTITY_MATRIX,
+  invertMatrix,
   matrixScale,
   multiplyMatrices,
 } from "../scene/matrix.js";
@@ -60,6 +63,7 @@ import type {
   NodeStateStyle,
   SceneNode,
 } from "../scene/types.js";
+import { forEachNode } from "../scene/walk.js";
 import { subtreeToken } from "./content-hash.js";
 import { hitTestClick, hitTestShape, type Point } from "./hit-test.js";
 import { type InputState, InputTracker, inputPathOf } from "./inputs.js";
@@ -90,6 +94,8 @@ import { VariableResolver } from "./variables.js";
 
 // Pixels per scene px when a drawing is turned into grains.
 const SOURCE_SCALE = 2;
+/** Longest side of that drawing (px). */
+const SOURCE_MAX_SIDE = 4096;
 
 /** Flags for the TOP node of a mask composite pass only; never propagated, so nested mattes resolve independently. */
 interface RenderOpts {
@@ -198,6 +204,8 @@ export class RenderLoop {
   // Nodes whose mask is being drawn, outermost first, and this frame's nested mask count.
   private openMasks: SceneNode[] = [];
   private nestedMasks = 0;
+  // Fields whose `emit-from` source hasn't been read yet.
+  private unsampled: ParticleField[] = [];
 
   constructor(renderer: Renderer, scheduler = new AnimationScheduler()) {
     this.renderer = renderer;
@@ -273,6 +281,10 @@ export class RenderLoop {
       sceneIsUnbounded(root) ||
       (!authored && !this.sceneTimeScoped && sceneIsPerpetual(root));
     this.sceneEnd = sceneLastChange(root);
+    this.unsampled = [];
+    forEachNode(root, ({ particles: p }) => {
+      if (p?.sourceNode && !p.source) this.unsampled.push(p);
+    });
     this.wake();
   }
 
@@ -519,6 +531,8 @@ export class RenderLoop {
   }
 
   private drawFrame(now: number, live: boolean = false): void {
+    if (this.sceneRoot && this.unsampled.length > 0)
+      this.sampleSources(this.sceneRoot);
     // Invalidate the per-frame var() memo before machines or nodes resolve.
     this.variableResolver.beginFrame();
     this.interactionManager.tweening = false;
@@ -1096,7 +1110,7 @@ export class RenderLoop {
     if (!renderer.drawParticles) return;
     // Keeps the loop awake: grains move with the clock.
     this.variableResolver.resolveInput("time");
-    if (field.sourceNode && !field.source && !this.sampleGrains(field)) return;
+    if (field.sourceNode && !field.source) return;
     renderer.drawParticles(
       field,
       {
@@ -1108,26 +1122,84 @@ export class RenderLoop {
     );
   }
 
-  /** Read the source's pixels once, in its parent's space; false until they are ready. */
-  private sampleGrains(field: ParticleField): boolean {
-    const { renderer } = this;
+  /** Read each `emit-from` source once, at rest, so the grains don't depend on when the field is first drawn. */
+  private sampleSources(root: SceneNode): void {
+    if (!this.renderer.drawParticles || !this.renderer.rasterize) return;
     if (typeof document !== "undefined" && document.fonts?.status === "loading")
-      return false;
-    const img = renderer.rasterize?.(
-      this.sceneWidth,
-      this.sceneHeight,
-      SOURCE_SCALE,
-      (r) => {
-        this.renderer = r;
-        try {
-          this.renderNode(field.sourceNode!, { paintSource: true });
-        } finally {
-          this.renderer = renderer;
-        }
-      },
+      return;
+    this.restInput.time = 0;
+    this.variableResolver.updateInputState(this.restInput);
+    this.poseAtRest(root);
+    this.unsampled = this.unsampled.filter(
+      (field) => !this.sampleGrains(field),
     );
+  }
+
+  /** Base values and bindings only: no animation, state, hover or visibility window. */
+  private poseAtRest(node: SceneNode): void {
+    node.hidden = false;
+    resetNodeToBase(node);
+    this.applyBindings(node);
+    clampToRange(node);
+    for (const child of node.children) this.poseAtRest(child);
+    refreshSortedChildren(node);
+  }
+
+  /** Read the source's pixels in its parent's space; false until they are ready to try. */
+  private sampleGrains(field: ParticleField): boolean {
+    const { renderer, viewport } = this;
+    const source = field.sourceNode!;
+    // A fade must not leave the grains nothing to read.
+    source.opacity = 1;
+    const toParent = invertMatrix(computeWorldMatrixFromRoot(source.parent));
+    let box = subtreeLocalBounds(source);
+    if (box === "unbounded")
+      box = transformBox(
+        { minX: 0, minY: 0, maxX: this.sceneWidth, maxY: this.sceneHeight },
+        toParent,
+      );
+    // Room for antialiasing, as in the composites.
+    const x = Math.floor(box?.minX ?? 0) - 1;
+    const y = Math.floor(box?.minY ?? 0) - 1;
+    const width = Math.ceil(box?.maxX ?? 0) + 1 - x;
+    const height = Math.ceil(box?.maxY ?? 0) + 1 - y;
+    const scale = Math.min(
+      SOURCE_SCALE,
+      SOURCE_MAX_SIDE / Math.max(width, height),
+    );
+    const toBuffer: Matrix3x3 = [
+      scale,
+      0,
+      -x * scale,
+      0,
+      scale,
+      -y * scale,
+      0,
+      0,
+      1,
+    ];
+    let img: RasterImage | null;
+    try {
+      img = renderer.rasterize!(width, height, scale, (r) => {
+        this.renderer = r;
+        // Composites place themselves by world matrix, so the viewport has to undo the parent's.
+        this.viewport = multiplyMatrices(toBuffer, toParent);
+        this.filterPlans.clear();
+        this.contentTokens.clear();
+        this.nestedMasks = 0;
+        r.setTransform(toBuffer);
+        this.renderNode(source, { paintSource: true });
+      });
+    } catch (error) {
+      // Such as another site's picture, whose pixels the browser won't hand over.
+      console.warn(`[popkorn] emit-from: can't read '#${source.id}'`, error);
+      return true;
+    } finally {
+      this.renderer = renderer;
+      this.viewport = viewport;
+    }
     if (!img) return false;
-    field.source = sampleSource(img, SOURCE_SCALE, field.total, 1);
+    field.source = sampleSource(img, scale, field.total, 1, x, y);
     return true;
   }
 

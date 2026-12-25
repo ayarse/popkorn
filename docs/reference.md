@@ -791,8 +791,9 @@ may still change.
   `filter`, `clip-path` and `@keyframes` on the node apply to the field as a
   whole. The grain properties themselves can't go in `@keyframes`.
 - `emit-from: #id` spreads the grains over that node's opaque pixels and stops
-  drawing the node itself. Each grain gets its spot as `var(--source-x)` and
-  `var(--source-y)`. Leave out `fill` and each grain keeps the color of the pixel
+  drawing the node itself. The node is read once, at rest: its own animation,
+  visibility window and `opacity` don't change the grains. Each grain gets its
+  spot as `var(--source-x)` and `var(--source-y)`. Leave out `fill` and each grain keeps the color of the pixel
   it came from.
 - `:root` variables in a formula are read when the scene loads, so `setVariable`
   doesn't change them. `input(pointer.x)` and other inputs are live.
@@ -811,9 +812,9 @@ may still change.
 }
 ```
 
-**How many grains?** That is your call; nothing lowers `count` for you (2,000,000
-is the ceiling). In a browser the graphics card does the work where it can, and
-the CPU takes over where it can't. React Native works out every grain in
+**How many grains?** That is your call; nothing lowers `count` for you. The
+ceiling is 2,000,000 for the whole scene, `repeat:` copies included. In a browser the graphics card does
+the work where it can, and the CPU takes over where it can't. React Native works out every grain in
 JavaScript, so use far fewer there. MP4 and GIF exports contain every grain. A
 Lottie file gets each grain as its own shape, at most 1,000 per field, so a dense
 field comes out thin; see [Exporting to Lottie](exporting-to-lottie.md).
