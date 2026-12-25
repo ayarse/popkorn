@@ -63,7 +63,7 @@ examples/svg` over the fixtures in `examples/svg/` before/after converter change
 
 - `popkorn2lottie.ts` (export; the playground's export menu): samples the live
   runtime at every frame and half frame rather than re-mapping CSS, so it
-  inherits player behavior. Holds → `h: 1`; eased runs are fitted to bezier
+  inherits player behavior; a turn inside a frame gets a key at `f + 0.5`. Holds → `h: 1`; eased runs are fitted to bezier
   keys with ONE shared scalar handle pair (thorvg reads only element 0 of
   per-dimension handle arrays). Blend → its own layer with `bm`; drop-shadow
   → effect 25; multi-layer masks → `masksProperties` when expressible, else

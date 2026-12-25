@@ -1450,3 +1450,68 @@ test("a blended group split by a child's clip blends once, as a precomp", () => 
   expect(assets[0].layers.every((l: any) => l.bm === 0)).toBe(true);
   expect(scene("").assets).toEqual([]);
 });
+
+test("a bounce turns at its floor between frames, never past it", () => {
+  for (const dur of [0.3, 0.5, 0.7, 1.3]) {
+    const src = `
+      :root { width: 400px; height: 400px; duration: 3s; }
+      @keyframes b { 0% { transform: translate(0px, 0px); animation-timing-function: ease-in; }
+        50% { transform: translate(0px, 200px); animation-timing-function: ease-out; }
+        100% { transform: translate(0px, 0px); } }
+      #a { type: rect; width: 20px; height: 20px; fill: #f00; animation: b ${dur}s infinite; }`;
+    const { lottie } = convertPopkorn(src) as { lottie: any };
+    const p = lottie.layers[0].shapes[0].it[0].it.at(-1).p.k;
+    const frames = Array.from({ length: 89 * 16 }, (_, i) => i / 16);
+    const want = drawsAt(
+      src,
+      frames.map((f) => (f * 1000) / 30),
+    );
+    let worst = 0;
+    frames.forEach((f, i) => {
+      const y = evalLottie(p, f)[1];
+      worst = Math.max(worst, Math.abs(y - (want[i][0].y - 10)));
+    });
+    expect(worst).toBeLessThan(0.6);
+  }
+});
+
+test("an overshooting fade stays within 0..100", () => {
+  const { lottie } = convertPopkorn(`
+    :root { width: 100px; height: 100px; }
+    @keyframes f { 0% { opacity: 0; fill: rgba(255, 0, 0, 0); } 100% { opacity: 1; fill: rgba(255, 0, 0, 1); } }
+    #a { type: rect; width: 20px; height: 20px; animation: f 1s cubic-bezier(.3, 1.6, .6, 1) both; }
+  `) as { lottie: any };
+  const seen: number[] = [];
+  const walk = (o: any) => {
+    if (!o || typeof o !== "object") return;
+    if (o.o?.a === 1)
+      for (let f = 0; f <= 30; f += 1 / 4) seen.push(evalLottie(o.o.k, f)[0]);
+    for (const k in o) walk(o[k]);
+  };
+  walk(lottie.layers);
+  expect(Math.max(...seen)).toBe(100);
+  expect(Math.min(...seen)).toBe(0);
+});
+
+test("a group's fade reaches its masked content once", () => {
+  const opacities = (mask: string) => {
+    const { lottie } = convertPopkorn(`
+      :root { width: 100px; height: 100px; }
+      #g { type: group; opacity: 0.5;
+        > #n { type: group; opacity: 0.8;
+          > #m { type: rect; width: 40px; height: 40px; fill: #fff; }
+          > #m2 { type: rect; width: 40px; height: 40px; fill: #fff; }
+        }
+        > #c { type: rect; width: 50px; height: 50px; fill: #0f0; ${mask} }
+      }`) as { lottie: any };
+    return lottie;
+  };
+  const matte = opacities("mask: #m alpha;").layers[0];
+  const g = matte.shapes[0].it[0];
+  expect([g.nm, g.it.at(-1).o.k]).toEqual(["g", 100]);
+  expect([g.it[0].nm, g.it[0].it.at(-1).o.k]).toEqual(["n", 80]);
+  const folded = opacities("mask: #m alpha, #m2 alpha;").layers.find(
+    (l: any) => l.masksProperties,
+  );
+  expect(folded.masksProperties.map((m: any) => m.o.k)).toEqual([80, 80]);
+});

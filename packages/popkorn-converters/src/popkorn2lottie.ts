@@ -386,6 +386,7 @@ const EPS_OPACITY: Tol = { eps: 0.25, bounds: [0, 100] };
 const EPS_TRIM: Tol = { eps: EPS, bounds: [0, 100] };
 const EPS_SCALE: Tol = { eps: EPS, bounds: [0] };
 const EPS_WIDTH: Tol = { eps: EPS, bounds: [0] };
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const r3 = (x: number) => {
   const v = Math.round(x * 1000) / 1000;
   return Object.is(v, -0) || !Number.isFinite(v) ? 0 : v;
@@ -584,6 +585,13 @@ function winding(c: Contour): number {
   }, 0);
 }
 
+/** Whether `node` is `a` or inside it; the opacity of such a group already fades the masked content. */
+const holds = (a: SceneNode, node: SceneNode): boolean => {
+  for (let n: SceneNode | null = node; n; n = n.parent)
+    if (n === a) return true;
+  return false;
+};
+
 /** Whether a state block declares anything. */
 const styled = (s: SceneNode["hoverStyles"]) =>
   !!s && Object.keys(s).length > 0;
@@ -728,15 +736,20 @@ const jump = (a: Vec, b: Vec) =>
 
 // Easing basis per (x1, x2, span): B1, B2, B3 of the cubic at each interior sample's bezier parameter.
 const GRID = 10000; // x handle resolution
+/** Tolerances a mid-frame sample may stray from its frame's line before it gets a key at the half frame. */
+const TURN = 10;
 const MAX_Y = 4;
 // NOTE: longer eased spans split into several keys; bounds the per-span basis cost.
 const MAX_SPAN = 240;
 const basisCache = new Map<number, Float64Array>();
 let scratch = new Float64Array(0);
-/** Cached on the coarse grid; fine-grid bases reuse one scratch buffer, valid until the next call. */
-function basis(i1: number, i2: number, n: number): Float64Array {
+/**
+ * Every `stride`th of the n - 1 interior samples. Cached on the coarse grid; fine-grid bases
+ * reuse one scratch buffer, valid until the next call.
+ */
+function basis(i1: number, i2: number, n: number, stride = 1): Float64Array {
   const coarse = i1 % 500 === 0 && i2 % 500 === 0;
-  const key = (i1 * (GRID + 1) + i2) * 8192 + n;
+  const key = ((i1 * (GRID + 1) + i2) * 8192 + n) * 64 + stride;
   if (coarse) {
     const hit = basisCache.get(key);
     if (hit) return hit;
@@ -744,22 +757,25 @@ function basis(i1: number, i2: number, n: number): Float64Array {
   }
   const x1 = i1 / GRID;
   const x2 = i2 / GRID;
-  const len = 3 * (n - 1);
+  const count = Math.ceil(n / stride) - 1;
+  const len = 3 * count;
   if (!coarse && scratch.length < len) scratch = new Float64Array(len * 2);
   const b = coarse ? new Float64Array(len) : scratch;
   const X = (u: number) =>
     3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
-  for (let k = 1; k < n; k++) {
-    const x = k / n;
-    // Newton from u = x, bisection when it stalls (flat X').
-    let u = x;
+  let u = 0;
+  for (let k = 1; k <= count; k++) {
+    const x = (k * stride) / n;
+    // Newton from the last sample's u, bisection when it stalls (flat X').
     for (let it = 0; it < 6; it++) {
       const dx =
         3 * (1 - u) * (1 - u) * x1 +
         6 * (1 - u) * u * (x2 - x1) +
         3 * u * u * (1 - x2);
       if (dx < 1e-6) break;
-      u = Math.min(1, Math.max(0, u - (X(u) - x) / dx));
+      const du = (X(u) - x) / dx;
+      u = Math.min(1, Math.max(0, u - du));
+      if (Math.abs(du) < 1e-7) break; // converges quadratically
     }
     if (Math.abs(X(u) - x) > 1e-9) {
       let lo = 0;
@@ -806,7 +822,7 @@ function fitEase(
   if (lerpFits((k) => k / n)) return LINEAR;
   const w = R.reduce((m, r) => m + r * r, 0);
   if (w < 1e-12 || n > 2 * MAX_SPAN) return null;
-  const span = Math.max(...R.map(Math.abs));
+  const span = R.reduce((m, r) => Math.max(m, Math.abs(r)), 0);
   // Per dimension, the bounds no sample crosses; the written curve must not cross them either.
   const e0 = s0.map(r3);
   const eR = s[e].map((v, d) => r3(v) - e0[d]);
@@ -850,18 +866,21 @@ function fitEase(
       if (Math.abs(s0[d] + R[d] * p[k - 1] - v[d]) > 2 * eps) return null;
   }
   // For fixed x handles, the y handles are a 2x2 least-squares problem, ridged toward y = x for short spans.
+  // Searched on at most 32 samples; ease() checks them all.
+  const stride = Math.ceil(n / 32);
+  const count = Math.ceil(n / stride) - 1;
   const solve = (i1: number, i2: number) => {
-    const b = basis(i1, i2, n);
+    const b = basis(i1, i2, n, stride);
     const RIDGE = 1e-6;
     let a11 = RIDGE;
     let a12 = 0;
     let a22 = RIDGE;
     let r1 = (RIDGE * i1) / GRID;
     let r2 = (RIDGE * i2) / GRID;
-    for (let k = 0; k < n - 1; k++) {
+    for (let k = 0; k < count; k++) {
       const b1 = b[3 * k];
       const b2 = b[3 * k + 1];
-      const t = p[k] - b[3 * k + 2];
+      const t = p[(k + 1) * stride - 1] - b[3 * k + 2];
       a11 += b1 * b1;
       a12 += b1 * b2;
       a22 += b2 * b2;
@@ -876,10 +895,15 @@ function fitEase(
     if (Math.abs(y1) > MAX_Y || Math.abs(y2) > MAX_Y) return null;
     if (bounds.length && !inBounds(y1, y2)) return null;
     let err = 0;
-    for (let k = 0; k < n - 1; k++)
+    for (let k = 0; k < count; k++)
       err = Math.max(
         err,
-        Math.abs(b[3 * k] * y1 + b[3 * k + 1] * y2 + b[3 * k + 2] - p[k]),
+        Math.abs(
+          b[3 * k] * y1 +
+            b[3 * k + 1] * y2 +
+            b[3 * k + 2] -
+            p[(k + 1) * stride - 1],
+        ),
       );
     return { i1, i2, y1, y2, err };
   };
@@ -890,8 +914,17 @@ function fitEase(
     const f = solve(i1, i2);
     if (f && (!best || f.err < best.err)) best = f;
   };
+  // Between samples the curve may pass their extremes only slightly, or a bounce sinks through its floor.
+  const range = [0, 1];
+  for (const v of p) {
+    if (v < range[0]) range[0] = v;
+    if (v > range[1]) range[1] = v;
+  }
+  const slack = (4 * eps) / span;
   const ease = (f: Fit): Ease | null => {
     if (f.err * span > eps) return null;
+    const [lo, hi] = curveRange(f.y1, f.y2);
+    if (lo < range[0] - slack || hi > range[1] + slack) return null;
     const b = basis(f.i1, f.i2, n);
     const y = (k: number) =>
       b[3 * (k - 1)] * f.y1 + b[3 * (k - 1) + 1] * f.y2 + b[3 * (k - 1) + 2];
@@ -906,10 +939,11 @@ function fitEase(
     const c = best as Fit | null;
     if (!c) return null;
     const ok = ease(c);
-    if (ok || step < 1) return ok;
+    // Steps this small can't close a gap this wide.
+    if (ok || step < 1 || c.err - eps / span > (4 * step) / GRID) return ok;
     for (let d1 = -step; d1 <= step; d1 += step)
       for (let d2 = -step; d2 <= step; d2 += step)
-        consider(c.i1 + d1, c.i2 + d2);
+        if (d1 || d2) consider(c.i1 + d1, c.i2 + d2);
   }
 }
 
@@ -973,13 +1007,20 @@ function keys(
   const out: Key[] = [];
   let a = 0;
   // NOTE: a step mid-interval still flips on the next frame; bisecting the step time would be exact.
+  const single = (i: number) => {
+    out.push({ f: i, ease: LINEAR });
+    const half = s[i].map((x, d) => (x + s[i + 1][d]) / 2);
+    if (jump(mid[i + 1], half) > TURN * eps)
+      out.push({ f: i + 0.5, ease: LINEAR });
+  };
   const run = (b: number) => {
     let i = a;
     while (i < b) {
       if (pin?.[i] && pin[i + 1]) {
         let e = i + 1;
         while (e < b && pin[e + 1] && onLine(s, mid, i, e + 1)) e++;
-        out.push({ f: i, ease: LINEAR });
+        if (e === i + 1) single(i);
+        else out.push({ f: i, ease: LINEAR });
         i = e;
         continue;
       }
@@ -1005,7 +1046,8 @@ function keys(
           ease = e;
         } else bad = m;
       }
-      out.push({ f: i, ease });
+      if (good === i + 1) single(i);
+      else out.push({ f: i, ease });
       i = good;
     }
   };
@@ -1036,10 +1078,15 @@ function keys(
   return out;
 }
 
-const keyframes = (ks: Key[], value: (f: number) => unknown): Item[] =>
+/** Keys at half frames take the mid-frame sample. */
+const keyframes = <T>(
+  ks: Key[],
+  [s, mid]: [T[], T[]],
+  value: (v: T) => unknown,
+): Item[] =>
   ks.map((k) => ({
     t: k.f,
-    s: value(k.f),
+    s: value(k.f % 1 ? mid[k.f + 0.5] : s[k.f]),
     ...(k.hold ? { h: 1 } : (k.ease ?? {})),
   }));
 
@@ -1060,11 +1107,15 @@ function prop(
         )
       : undefined;
   const out = (v: Vec) => (scalar ? r3(v[0]) : v.map(r3));
-  if (isStatic(samples, eps) && pinsEqual(samples, pins, 0, samples.length))
+  if (
+    isStatic(samples, eps) &&
+    isStatic([samples[0], ...ch[1]], TURN * eps) &&
+    pinsEqual(samples, pins, 0, samples.length)
+  )
     return { a: 0, k: out(samples[0]) };
   return {
     a: 1,
-    k: keyframes(keys(ch, eps, pins, bounds), (f) => samples[f].map(r3)),
+    k: keyframes(keys(ch, eps, pins, bounds), ch, (v) => v.map(r3)),
   };
 }
 
@@ -1132,9 +1183,11 @@ function shapeProp(
 ): Item {
   const [frames, mids] = matchContours(rawFrames, rawMids);
   const flat = frames.map(flatten);
-  if (isStatic(flat, EPS)) return { a: 0, k: shapeObj(frames[0]) };
-  const ks = keys([flat, mids.map(flatten)], EPS);
-  return { a: 1, k: keyframes(ks, (f) => [shapeObj(frames[f])]) };
+  const flatMids = mids.map(flatten);
+  if (isStatic(flat, EPS) && isStatic([flat[0], ...flatMids], TURN * EPS))
+    return { a: 0, k: shapeObj(frames[0]) };
+  const ks = keys([flat, flatMids], EPS);
+  return { a: 1, k: keyframes(ks, [frames, mids], (c) => [shapeObj(c)]) };
 }
 
 // Transform decomposition (anchor = transform-origin, so pure spins hold `p`)
@@ -1172,7 +1225,7 @@ function decompose(m: Matrix3x3, anchor: Vec, prevRot: number | null): Tr {
 
 const rgb = (css: string) => {
   const c = parseColor(css);
-  return { v: [c.r / 255, c.g / 255, c.b / 255, 1], a: c.a };
+  return { v: [c.r / 255, c.g / 255, c.b / 255, 1], a: clamp01(c.a) };
 };
 
 const CAP = { butt: 1, round: 2, square: 3 } as const;
@@ -1188,7 +1241,7 @@ function gradientFrame(g: GradientData | null, sd: ShapeData) {
   for (const st of r.stops) {
     const c = parseColor(st.color);
     colors.push(st.offset, c.r / 255, c.g / 255, c.b / 255);
-    alphas.push(st.offset, c.a);
+    alphas.push(st.offset, clamp01(c.a));
   }
   if (r.type === "linear")
     return {
@@ -1470,14 +1523,10 @@ export class Converter {
     let items = segs.reverse().flatMap((s) => s.items);
     for (let p = mask.source.parent; p; p = p.parent) {
       const rec = recs.get(p);
-      if (rec)
-        items = [
-          {
-            ty: "gr",
-            nm: p.id || p.type,
-            it: [...items, this.transform(rec, true)],
-          },
-        ];
+      if (!rec) continue;
+      const tr = this.transform(rec, true);
+      if (holds(p, masked[0])) tr.o = { a: 0, k: 100 };
+      items = [{ ty: "gr", nm: p.id || p.type, it: [...items, tr] }];
     }
     return { source: mask.source, mode: mask.mode, items };
   }
@@ -1540,7 +1589,7 @@ export class Converter {
     const items: Item[] = [];
     for (let i = n - 1; i >= 0; i--) {
       const l = ls[i];
-      const path = this.maskPath(l, recs);
+      const path = this.maskPath(l, node, recs);
       const op = i === n - 1 ? "base" : l.composite;
       if (!path || op === "subtract" || op === "exclude") return null;
       const inverted = l.mode === "alpha-invert";
@@ -1568,6 +1617,7 @@ export class Converter {
   /** A mask source as one world-space contour with its coverage opacity, or null if it isn't a plain filled path. */
   private maskPath(
     l: SceneNode["maskLayers"][number],
+    masked: SceneNode,
     recs: Map<SceneNode, Rec>,
   ): { pt: Item; o: Item; opaque: boolean } | null {
     const s = l.source;
@@ -1601,11 +1651,11 @@ export class Converter {
       )
     )
       return null;
-    // Matches drawMaskSource: fill alpha × own (hidden-aware) alpha × ancestors' opacity.
+    // Matches drawMaskSource: fill alpha × own (hidden-aware) alpha × unshared ancestors' opacity.
     const alpha = (key: "snaps" | "mids", f: number) => {
       const x = rec[key][f];
       let a = x.alpha * (x.fill ? rgb(x.fill).a : 0);
-      for (let p = s.parent; p; p = p.parent)
+      for (let p = s.parent; p && !holds(p, masked); p = p.parent)
         a *= recs.get(p)?.[key][f].opacity ?? p.opacity;
       return [a * 100];
     };
@@ -1665,13 +1715,14 @@ export class Converter {
   private snap(n: SceneNode, world: Matrix3x3): Snap {
     const o = resolveTransformOrigin(n);
     const clip = resolveClip(n);
+    const opacity = clamp01(n.opacity);
     return {
       m: computeLocalMatrix(n),
       world,
       clip: clip && clipContours(clip, world),
       anchor: [o.x, o.y],
-      alpha: n.hidden || n.displayNone ? 0 : n.opacity,
-      opacity: n.opacity,
+      alpha: n.hidden || n.displayNone ? 0 : opacity,
+      opacity,
       fill: n.fill,
       stroke: n.stroke,
       fillG: n.fillGradient,
@@ -1960,7 +2011,7 @@ export class Converter {
     // The player hides end <= start where Lottie swaps them, so collapse the window instead.
     const t = (fn: (v: Vec) => number) =>
       chan(rec, (s) => {
-        const [a, b, o] = s.trim.map((v) => Math.max(0, Math.min(1, v)));
+        const [a, b, o] = s.trim.map(clamp01);
         return [fn([a, Math.max(a, b), o])];
       });
     const s = t((v) => v[0] * 100);
