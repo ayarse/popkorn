@@ -213,6 +213,7 @@ const KfDiamond = memo(function KfDiamond({
 }) {
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const startX = useRef(0);
+  const startOffset = useRef(0);
   const startScroll = useRef(0);
   const targets = useRef<number[]>([]);
   // Keyboard-opened editors take focus; pointer-opened ones leave it on the diamond for Delete.
@@ -233,6 +234,7 @@ const KfDiamond = memo(function KfDiamond({
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
     startX.current = e.clientX;
+    startOffset.current = kf.offset;
     startScroll.current = ctx.edge.scrollX();
     // Stops of this @keyframes are excluded: a drop on one finds the nearest free percent.
     // Only targets the key can reach inside its animation's span.
@@ -247,7 +249,7 @@ const KfDiamond = memo(function KfDiamond({
   const apply = (clientX: number, noSnap: boolean) => {
     const dx =
       clientX - startX.current + ctx.edge.scrollX() - startScroll.current;
-    const raw = base + kf.offset * anim.duration + dx / ctx.ppm;
+    const raw = base + startOffset.current * anim.duration + dx / ctx.ppm;
     const hit = noSnap
       ? null
       : snapShift([raw], targets.current, SNAP_PX / ctx.ppm);
@@ -266,7 +268,7 @@ const KfDiamond = memo(function KfDiamond({
     if (dragOffset === null) return;
     e.stopPropagation();
     ctx.showGuide(null);
-    const moved = Math.abs(dragOffset - kf.offset) > 0.0005;
+    const moved = Math.abs(dragOffset - startOffset.current) > 0.0005;
     const next = dragOffset;
     setDragOffset(null);
     if (moved) ctx.commitKeyframe(anim.name, kf.offset, next);

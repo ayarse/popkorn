@@ -96,6 +96,7 @@ function LengthInput({
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const editing = useRef(false);
+  const started = useRef("");
   const show = () => {
     if (ref.current && !editing.current)
       ref.current.value = fmtSeconds(displayEnd);
@@ -107,14 +108,16 @@ function LengthInput({
       aria-label="Timeline length (s or ms)"
       title="Timeline length"
       defaultValue={fmtSeconds(displayEnd)}
-      onFocus={() => {
+      onFocus={(e) => {
         editing.current = true;
+        started.current = e.currentTarget.value;
       }}
       onBlur={(e) => {
         if (!editing.current) return;
         editing.current = false;
         const ms = parseTimeMs(e.currentTarget.value, "s");
-        if (ms !== null && ms > 0) onSetLength(ms);
+        if (ms !== null && ms > 0 && e.currentTarget.value !== started.current)
+          onSetLength(ms);
         show();
       }}
       onKeyDown={(e) => {

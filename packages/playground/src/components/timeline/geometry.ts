@@ -311,6 +311,17 @@ export function trimStart(
   return { delay: next, duration: end - next };
 }
 
+/** The timing a drag changed since it began; null when nothing did, whatever else has edited the animation meanwhile. */
+export function retimeChanges(
+  from: { delay: number; duration: number },
+  to: { delay: number; duration: number },
+): { delay?: number; duration?: number } | null {
+  const changes: { delay?: number; duration?: number } = {};
+  if (to.delay !== from.delay) changes.delay = to.delay;
+  if (to.duration !== from.duration) changes.duration = to.duration;
+  return Object.keys(changes).length ? changes : null;
+}
+
 /** Human label for a timing function (keyword or cubic-bezier/steps/linear()). */
 export function easingLabel(tf: TimingFunction): string {
   if (typeof tf === "string") return tf;

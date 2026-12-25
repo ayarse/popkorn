@@ -5,6 +5,7 @@ import {
   animAnchor,
   animSpan,
   MIN_DURATION,
+  retimeChanges,
   SNAP_PX,
   snapShift,
   stateBadge,
@@ -18,6 +19,8 @@ type PillDrag = {
   startX: number;
   startScroll: number;
   targets: number[];
+  /** The timing when the drag began. */
+  from: { delay: number; duration: number };
   delay: number;
   duration: number;
 };
@@ -66,6 +69,7 @@ export const Pill = memo(function Pill({
         ctx.clock.get(),
         ...ctx.snapKeys.filter((k) => k.anim !== anim).map((k) => k.ms),
       ],
+      from: { delay: anim.delay, duration: anim.duration },
       delay: anim.delay,
       duration: anim.duration,
     });
@@ -73,29 +77,32 @@ export const Pill = memo(function Pill({
   const apply = (d: PillDrag, clientX: number, noSnap: boolean) => {
     const dMs =
       (clientX - d.startX + ctx.edge.scrollX() - d.startScroll) / ctx.ppm;
-    const start = entry + anim.delay + dMs;
+    const { delay, duration } = d.from;
+    const start = entry + delay + dMs;
     const n = Number.isFinite(anim.iterationCount) ? anim.iterationCount : 1;
     // Edges the drag moves: both for a move, the cap's own edge for a trim.
     const points =
       d.mode === "move"
-        ? [start, start + anim.duration * n]
+        ? [start, start + duration * n]
         : d.mode === "left"
           ? [start]
-          : [entry + anim.delay + anim.duration + dMs];
+          : [entry + delay + duration + dMs];
     const hit = noSnap ? null : snapShift(points, d.targets, SNAP_PX / ctx.ppm);
     ctx.showGuide(hit?.at ?? null);
     // A snapped edge lands exactly; otherwise the 10ms grid applies.
     const round = hit ? (ms: number) => ms : snapMs;
     const dSnap = dMs + (hit?.shift ?? 0);
-    if (d.mode === "move") {
-      setDrag({ ...d, delay: round(anim.delay + dSnap) });
+    if (dSnap === 0) {
+      setDrag({ ...d, ...d.from });
+    } else if (d.mode === "move") {
+      setDrag({ ...d, delay: round(delay + dSnap) });
     } else if (d.mode === "right") {
       setDrag({
         ...d,
-        duration: Math.max(MIN_DURATION, round(anim.duration + dSnap)),
+        duration: Math.max(MIN_DURATION, round(duration + dSnap)),
       });
     } else {
-      setDrag({ ...d, ...trimStart(anim.delay, anim.duration, dSnap, round) });
+      setDrag({ ...d, ...trimStart(delay, duration, dSnap, round) });
     }
   };
   const move = (e: React.PointerEvent) => {
@@ -109,12 +116,9 @@ export const Pill = memo(function Pill({
     if (!drag) return;
     e.stopPropagation();
     ctx.showGuide(null);
-    const changes: { delay?: number; duration?: number } = {};
-    if (drag.delay !== anim.delay) changes.delay = drag.delay;
-    if (drag.duration !== anim.duration) changes.duration = drag.duration;
+    const changes = retimeChanges(drag.from, drag);
     setDrag(null);
-    if (changes.delay !== undefined || changes.duration !== undefined)
-      ctx.commitRetime(anim.ruleSelector, anim.name, changes);
+    if (changes) ctx.commitRetime(anim.ruleSelector, anim.name, changes);
   };
 
   const title = clampedNeg

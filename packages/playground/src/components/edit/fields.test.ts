@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { throttleCommit } from "@/components/edit/fields";
+import { throttleCommit, typedChange } from "@/components/edit/fields";
 import { swapTimeUnit } from "@/components/edit/values";
 
 test("throttleCommit: prompt first commit, 50ms pacing, trailing flush", () => {
@@ -56,4 +56,13 @@ test("swapTimeUnit converts ms and s, and leaves other values alone", () => {
   expect(swapTimeUnit("10px")).toBeNull();
   expect(swapTimeUnit("var(--d)")).toBeNull();
   expect(swapTimeUnit(undefined)).toBeNull();
+});
+
+test("typedChange: only what the person typed is written", () => {
+  expect(typedChange(null, "", "20px")).toBeNull();
+  expect(typedChange("30px ", "10px", "20px")).toBe("30px");
+  // Typed back to where they began while an agent wrote 20px.
+  expect(typedChange("10px", "10px", "20px")).toBeNull();
+  expect(typedChange("20px", "10px", "20px")).toBeNull();
+  expect(typedChange("", "10px", "10px")).toBe("");
 });

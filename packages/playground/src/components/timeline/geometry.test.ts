@@ -12,6 +12,7 @@ import {
   normalizeTimelineTime,
   pickMachineStates,
   pickTracks,
+  retimeChanges,
   snapShift,
   stateExits,
   trimStart,
@@ -230,5 +231,17 @@ describe("picked machine state", () => {
     expect(stateExits(pull, "swing", tracks)).toEqual([
       { at: 900, to: "still" },
     ]);
+  });
+});
+
+test("retimeChanges: only the edge that was dragged", () => {
+  const from = { delay: 100, duration: 500 };
+  expect(retimeChanges(from, { ...from })).toBeNull();
+  expect(retimeChanges(from, { delay: 100, duration: 700 })).toEqual({
+    duration: 700,
+  });
+  expect(retimeChanges(from, { delay: 0, duration: 600 })).toEqual({
+    delay: 0,
+    duration: 600,
   });
 });

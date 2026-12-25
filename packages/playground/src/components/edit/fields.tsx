@@ -92,6 +92,37 @@ export function useFrameCommit(commit: Commit) {
   return { schedule, flush };
 }
 
+/** What a field writes on Enter or blur: null unless the person changed the text they `started` on, or if it already shows. */
+export function typedChange(
+  draft: string | null,
+  started: string,
+  current: string,
+): string | null {
+  const t = draft?.trim();
+  return t === undefined || t === started.trim() || t === current.trim()
+    ? null
+    : t;
+}
+
+/** A field's typed text; until the person types, the field follows `current`. */
+function useDraft(current: string) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const started = useRef("");
+  return {
+    shown: draft ?? current,
+    type: (text: string) => {
+      if (draft === null) started.current = current;
+      setDraft(text);
+    },
+    clear: () => setDraft(null),
+    /** End the edit: the text to write, or null. */
+    take: () => {
+      setDraft(null);
+      return typedChange(draft, started.current, current);
+    },
+  };
+}
+
 export function Section({
   title,
   action,
@@ -195,14 +226,14 @@ export function TextField({
     inputRef.current?.select();
     onAutoFocus?.();
   }, []);
-  const [draft, setDraft] = useState<string | null>(null);
+  const draft = useDraft(value ?? "");
+  const { shown } = draft;
   const key = useRef("");
-  const shown = draft ?? value ?? "";
   const name = label ?? model.property;
 
-  const commit = (text: string) => {
-    const v = text.trim();
-    if (v === (value ?? "")) return;
+  const commit = () => {
+    const v = draft.take();
+    if (v === null) return;
     model.commit(v === "" ? null : plain ? v : keepUnit(v, value));
   };
 
@@ -233,21 +264,16 @@ export function TextField({
           spellCheck={false}
           onFocus={() => {
             key.current = nextGesture();
-            setDraft(value ?? "");
           }}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            if (draft !== null) commit(draft);
-            setDraft(null);
-          }}
+          onChange={(e) => draft.type(e.target.value)}
+          onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              commit(shown);
-              setDraft(null);
+              commit();
             } else if (e.key === "Escape") {
               e.preventDefault();
-              setDraft(value ?? "");
+              draft.clear();
             } else if (
               !plain &&
               (e.key === "ArrowUp" || e.key === "ArrowDown")
@@ -257,7 +283,7 @@ export function TextField({
               const next = stepNumber(shown, step);
               if (!next) return;
               e.preventDefault();
-              setDraft(null);
+              draft.clear();
               model.commit(next, key.current);
             }
           }}
@@ -301,7 +327,6 @@ export function NumberField({
 }) {
   const id = useId();
   const view = numberView(model.value, { unit, scale });
-  const [draft, setDraft] = useState<string | null>(null);
   const key = useRef("");
   const { schedule, flush } = useFrameCommit(model.commit);
   const raw = model.value ?? "";
@@ -310,7 +335,8 @@ export function NumberField({
       ? ""
       : String(view.shown)
     : raw;
-  const shown = draft ?? shownText;
+  const draft = useDraft(shownText);
+  const { shown } = draft;
   const clamp = (n: number) =>
     Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min ?? -Infinity, n));
   const step = view ? unitStep(view.unit) : 1;
@@ -323,12 +349,12 @@ export function NumberField({
   const write = (n: number, coalesceKey?: string) =>
     view && model.commit(storeNumber(clamp(n), view), coalesceKey);
 
-  const commitText = (text: string) => {
-    const t = text.trim();
-    if (t === shownText) return;
+  const commitText = () => {
+    const t = draft.take();
+    if (t === null) return;
     if (t === "") return model.commit(null);
     const n = Number(t);
-    if (view && t !== "" && Number.isFinite(n)) return write(n);
+    if (view && Number.isFinite(n)) return write(n);
     model.commit(keepUnit(t, model.value));
   };
 
@@ -384,34 +410,29 @@ export function NumberField({
         spellCheck={false}
         onFocus={() => {
           key.current = nextGesture();
-          setDraft(shownText);
         }}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (draft !== null) commitText(draft);
-          setDraft(null);
-        }}
+        onChange={(e) => draft.type(e.target.value)}
+        onBlur={commitText}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            commitText(shown);
-            setDraft(null);
+            commitText();
           } else if (e.key === "Escape") {
             e.preventDefault();
-            setDraft(shownText);
+            draft.clear();
           } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             const dir = e.key === "ArrowUp" ? 1 : -1;
             const delta = dir * step * (e.shiftKey ? 10 : 1);
             if (view) {
               e.preventDefault();
-              setDraft(null);
+              draft.clear();
               write((view.shown ?? 0) + delta, key.current);
               return;
             }
             const next = stepNumber(raw, delta);
             if (!next) return;
             e.preventDefault();
-            setDraft(null);
+            draft.clear();
             model.commit(next, key.current);
           }
         }}
