@@ -1,5 +1,13 @@
 # @popkorn/converters
 
+## 0.5.1
+
+### Patch Changes
+
+- 19fd2b1: `popkornExportWarnings` no longer runs out of memory on very large scenes: it returns a single "scene too large to check for Lottie" warning instead.
+- @popkorn/parser@0.5.1
+  - @popkorn/player@0.5.1
+
 ## 0.5.0
 
 ### Minor Changes
