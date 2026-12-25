@@ -660,6 +660,9 @@ clip-path: path("M…Z") path("M…Z"); /* multi-shape mask: union (nonzero) */
 mask: #maskLayer alpha; /* alpha | alpha-invert | luminance | luminance-invert */
 ```
 
+Inside a repeated element or a symbol, `#id` means that copy's own node when it has
+one, else the node of that name elsewhere in the scene.
+
 - References another node by id (`#id`, `#` stripped). Default mode `alpha`.
 - The source node becomes mask-only (never painted on its own). Its own `opacity` (and its ancestors') scales its coverage: a source at `opacity: 0.5` lets half the content through.
 - Luminance modes convert alpha to luminance (`0.2126R + 0.7152G + 0.0722B`); `*-invert` uses `destination-out` vs `destination-in`.

@@ -196,6 +196,54 @@ test("repeat inside @define stamps copies per instance, counted by a parameter",
   expect(ids(byId(root, "b-2"))).toEqual(["b-2.dot-1", "b-2.dot-2"]);
 });
 
+test("mask: #id inside a repeat or a symbol finds the copy's own source", () => {
+  const maskOf = (root: SceneNode) => {
+    const out: Record<string, string | undefined> = {};
+    const visit = (n: SceneNode) => {
+      if (n.mask) out[n.id] = n.mask.source.id;
+      n.children.forEach(visit);
+    };
+    visit(root);
+    return out;
+  };
+  const parts = `> #hole { type: circle; r: 5px; fill: #000; }
+    > #abc { type: circle; r: 5px; fill: #000; }
+    > #photo { type: rect; width: 9px; height: 9px; fill: #f00; mask: #hole; }
+    > #hex { type: rect; width: 9px; height: 9px; fill: #abc; mask: #abc luminance; }`;
+  const outer = "#hole { type: circle; r: 1px; fill: #000; }";
+  expect(maskOf(build(`${outer} #b { repeat: 2; ${parts} }`))).toEqual({
+    "photo-1": "hole-1",
+    "hex-1": "abc-1",
+    "photo-2": "hole-2",
+    "hex-2": "abc-2",
+  });
+  expect(
+    maskOf(
+      build(`@define s { ${parts} } #a { use: s; } #b { use: s; repeat: 2; }`),
+    ),
+  ).toMatchObject({
+    "a.photo": "a.hole",
+    "b-1.photo": "b-1.hole",
+    "b-2.photo": "b-2.hole",
+  });
+  // Nested symbols and repeats, a scoped var() carrying the id, and a source outside every copy.
+  expect(
+    maskOf(
+      build(`${outer}
+        @define in { > #m { type: circle; r: 1px; fill: #000; } > #x { type: rect; mask: var(--w); } --w: #m; }
+        @define out { > #g { repeat: 2; > #i { use: in; } > #y { type: rect; mask: #hole; } } }
+        #a { use: out; }`),
+    ),
+  ).toEqual({
+    "a.g.i-1.x": "a.g.i-1.m",
+    "a.g.y-1": "hole",
+    "a.g.i-2.x": "a.g.i-2.m",
+    "a.g.y-2": "hole",
+  });
+  const hex = build(`#b { repeat: 1; ${parts} }`).children[0].children[3];
+  expect(hex.fill).toBe("#abc");
+});
+
 test("repeat on the @define itself is a diagnostic", () => {
   expect(() =>
     build(`

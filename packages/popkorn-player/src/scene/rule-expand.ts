@@ -7,7 +7,12 @@ import type {
   StateRule,
   Value,
 } from "@popkorn/parser";
-import { getStringValue, isNumberValue } from "@popkorn/parser";
+import {
+  getStringValue,
+  isNumberValue,
+  mapValue,
+  someValue,
+} from "@popkorn/parser";
 import type { VarScope } from "./static-vars.js";
 import {
   hasVariableReference,
@@ -100,20 +105,28 @@ export function expandUse(
   inProgress.delete(name);
 
   const instanceId = rule.selector.name;
+  const paths = new Map<string, string>();
+  const note = (r: Rule, prefix: string): void => {
+    const path = `${prefix}.${r.selector.name}`;
+    paths.set(r.selector.name, path);
+    for (const c of r.children) note(c, path);
+  };
+  for (const c of resolvedDef.children) note(c, instanceId);
+  const scoped = renameRefs(resolvedDef, paths);
   return {
     type: "rule",
     selector: rule.selector,
     // Def first so use-site declarations win; `use` itself is dropped.
     declarations: [
-      ...resolvedDef.declarations.filter((d) => d.property !== "use"),
+      ...scoped.declarations.filter((d) => d.property !== "use"),
       ...rule.declarations.filter((d) => d.property !== "use"),
     ],
     // Cloned+namespaced def children, then the use-site's own children.
     children: [
-      ...resolvedDef.children.map((c) => namespaceChild(c, instanceId)),
+      ...scoped.children.map((c) => namespaceChild(c, instanceId)),
       ...rule.children,
     ],
-    states: mergeStates(resolvedDef.states, rule.states),
+    states: mergeStates(scoped.states, rule.states),
     span: rule.span,
     preludeSpan: rule.preludeSpan,
   };
@@ -127,8 +140,70 @@ export function stripRepeatDecl(rule: Rule): Rule {
   };
 }
 
+// `mask: #id` and the like; a hex-shaped id lexes as a color, so only `mask` reads those as ids.
+const refName = (property: string, v: Value): string | null =>
+  (v.type === "keyword" && v.value.startsWith("#")) ||
+  (v.type === "color" && property === "mask")
+    ? v.value.slice(1)
+    : null;
+
+/** Point `#id` references in a rule tree at the new names of the nodes that move with it. */
+function renameRefs(rule: Rule, names: ReadonlyMap<string, string>): Rule {
+  if (names.size === 0) return rule;
+  const map = (d: Declaration): Value =>
+    mapValue(d.value, (v) => {
+      const to = names.get(refName(d.property, v) ?? "");
+      return to === undefined
+        ? undefined
+        : { type: "keyword", value: `#${to}` };
+    });
+  const decls = (list: Declaration[]): Declaration[] =>
+    list.map((d) => {
+      const value = map(d);
+      return value === d.value ? d : { ...d, value };
+    });
+  return {
+    ...rule,
+    declarations: decls(rule.declarations),
+    children: rule.children.map((c) => renameRefs(c, names)),
+    states: rule.states.map((s) => ({
+      ...s,
+      declarations: decls(s.declarations),
+    })),
+  };
+}
+
+/** Ids in the tree that something in it refers to; usually none, which spares each copy the rewrite. */
+function ownRefs(rule: Rule): string[] {
+  const ids = new Set<string>();
+  const refs = new Set<string>();
+  const visit = (r: Rule): void => {
+    if (r.selector.type === "id") ids.add(r.selector.name);
+    for (const { declarations } of [r, ...r.states])
+      for (const d of declarations)
+        someValue(d.value, (v) => {
+          const name = refName(d.property, v);
+          if (name) refs.add(name);
+          return false;
+        });
+    r.children.forEach(visit);
+  };
+  visit(rule);
+  return [...refs].filter((name) => ids.has(name));
+}
+
+/** `n` copies of a rule with `-1`…`-n` on every id in it, and on its references to them. */
+export function repeatCopies(rule: Rule, n: number): Rule[] {
+  const refs = ownRefs(rule);
+  return Array.from({ length: n }, (_, i) => {
+    const suffix = `-${i + 1}`;
+    const names = new Map(refs.map((name) => [name, name + suffix]));
+    return suffixRuleIds(renameRefs(rule, names), suffix);
+  });
+}
+
 // Suffix every id in a rule tree, state-block children included.
-export function suffixRuleIds(rule: Rule, suffix: string): Rule {
+function suffixRuleIds(rule: Rule, suffix: string): Rule {
   const selector =
     rule.selector.type === "id"
       ? { ...rule.selector, name: rule.selector.name + suffix }

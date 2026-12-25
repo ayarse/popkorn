@@ -570,6 +570,9 @@ painted on its own, only sampled as the matte:
 }
 ```
 
+Inside a repeated element or a symbol, `#id` means that copy's own node when it has
+one, else the node of that name elsewhere in the scene.
+
 - `alpha` keeps the node where the source is opaque; `alpha-invert` where it's
   transparent.
 - `luminance` keeps it where the source is bright; `luminance-invert` where it's dark.

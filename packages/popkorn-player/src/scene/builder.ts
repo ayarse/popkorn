@@ -45,9 +45,9 @@ import {
   isPureOverride,
   mapRuleDecls,
   mergeStates,
+  repeatCopies,
   repeatCount,
   stripRepeatDecl,
-  suffixRuleIds,
 } from "./rule-expand.js";
 import type { SiblingContext } from "./sibling.js";
 import { foldSiblingFns, valueHasSiblingFn } from "./sibling.js";
@@ -585,8 +585,7 @@ class SceneBuilder {
     }
     this.assertRoom(n * countRules(base), base.selector.name);
     this.usedRepeat = true;
-    for (let i = 1; i <= n; i++) {
-      const copy = suffixRuleIds(base, `-${i}`);
+    for (const copy of repeatCopies(base, n)) {
       if (copy.selector.type === "id") derived.add(copy.selector.name);
       out.push(copy);
     }

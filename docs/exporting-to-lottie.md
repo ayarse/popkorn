@@ -51,7 +51,8 @@ Measured parity in `tools/harness/`:
 - **Text:** drawn as shapes, one group per line, so it looks the same without the
   font installed. Outlines are traced from the browser's own canvas, so fonts,
   kerning, right-to-left scripts, `letter-spacing`, gradients and strokes all
-  carry over. Expect roughly 1 KB of JSON per letter before compression.
+  carry over. Expect roughly 1 KB of JSON per letter before compression. A web font that only
+  the page has loaded, not installed on your computer, may export as a fallback.
 - **Paint:** solid `fill` and `stroke`, `linear-gradient()` and
   `radial-gradient()` (with alpha stops and animated stops), `stroke-width`,
   caps, joins, miter limit, dashes, `fill-rule`, `paint-order`, and `opacity`.
