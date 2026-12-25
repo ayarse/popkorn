@@ -14,9 +14,9 @@ agent *can't* infer from the code.
 
 - **`@` alias is declared twice** — `vite.config.ts` *and* `tsconfig.json`
   `paths`. Keep in sync; the tsconfig copy is what resolves `@` in bun tests.
-- **The playground itself never SSRs.** `<popkorn-player>` does
-  `class PopkornPlayer extends HTMLElement` at module scope, so *importing* it
-  on the server throws. Routes that reach the player (`/`, `/examples/$key`,
+- **The playground itself never SSRs.** `<popkorn-player>` is
+  a browser-only custom element (it falls back to an inert base class on the
+  server), so nothing useful renders there. Routes that reach the player (`/`, `/examples/$key`,
   `/s/$id`) wrap a
   `React.lazy(() => import(...))` in `<ClientOnly>` — a static import would
   evaluate the module server-side no matter what `ClientOnly` renders. Never
@@ -66,7 +66,8 @@ agent *can't* infer from the code.
   in ordinary modules (`lib/scenes.ts`); the plugin splits them.
 - **Submissions**: D1 table in `migrations/0001_scenes.sql`, bound as `DB`.
   Four gates on submit — a signed-in Clerk user, per-user rate limit (10/hr),
-  100KB cap, and `parse()` (only playable scenes land). Three distinct
+  100KB cap, and `checkScene` (`lib/scene-check.ts`: the scene parses, builds, and
+  its pictures are all `data:` URIs; updates pass it too). Three distinct
   signed-in reporters (`scene_reports`, one row per scene+reporter) auto-hide
   a scene; there is no admin UI on purpose. `aspect` (canvas w/h) is stored per
   row so the gallery listing never reads `css`; NULL rows backfill on read. The author can re-save or delete

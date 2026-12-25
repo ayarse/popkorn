@@ -673,7 +673,7 @@ rather than crossing gradually from an outer to an inset shadow.
 
 `type: image` draws a bitmap from a URL or `data:` URI into an x/y/width/height
 box. Omit width/height to use the image's natural size once it loads. The source
-is `content: url('…')`.
+is `content: url('…')`. Scenes published to the gallery may only use `data:` URIs.
 
 ```css
 #logo {

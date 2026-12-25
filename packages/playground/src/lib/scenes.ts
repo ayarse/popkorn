@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { auth, clerkClient } from "@clerk/tanstack-react-start/server";
-import { parse } from "@popkorn/parser";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestIP } from "@tanstack/react-start/server";
 import { loadExamples } from "@/examples";
 import { sceneAspect } from "@/lib/scene-aspect";
+import { checkScene } from "@/lib/scene-check";
 import { normalize, sha256, similarity } from "@/lib/scene-dedupe";
 
 export const MAX_CSS_BYTES = 100_000;
@@ -118,12 +118,7 @@ export const submitScene = createServerFn({ method: "POST" })
     const { userId } = await auth();
     if (!userId) throw new Error("Sign in to publish a scene.");
 
-    // Only playable scenes land: the parser is the gate.
-    const fatal = parse(data.css).diagnostics.filter(
-      (d) => d.severity === "error",
-    );
-    if (fatal.length)
-      throw new Error(`Scene has parse errors: ${fatal[0].message}`);
+    checkScene(data.css);
 
     const since = Date.now() - 3_600_000;
     const { count } = (await db()
@@ -214,11 +209,7 @@ export const updateScene = createServerFn({ method: "POST" })
     const { userId } = await auth();
     if (!userId) throw new Error("Sign in to edit a scene.");
 
-    const fatal = parse(data.css).diagnostics.filter(
-      (d) => d.severity === "error",
-    );
-    if (fatal.length)
-      throw new Error(`Scene has parse errors: ${fatal[0].message}`);
+    checkScene(data.css);
 
     // No rate limit or dedupe here: editing your own scene doesn't grow the
     // gallery, and the near-duplicate check would flag every small revision.

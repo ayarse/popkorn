@@ -1,0 +1,86 @@
+import { Database } from "bun:sqlite";
+import { beforeEach, expect, mock, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// The server functions against a real SQLite built from the migrations.
+let sqlite: Database;
+let userId: string | null = "ann";
+type Args = (string | number | null)[];
+const prepare = (sql: string) => {
+  const bound = (args: Args) => ({
+    first: async () => sqlite.query(sql).get(...args),
+    all: async () => ({ results: sqlite.query(sql).all(...args) }),
+    run: async () => ({
+      meta: { changes: sqlite.query(sql).run(...args).changes },
+    }),
+  });
+  return { ...bound([]), bind: (...args: Args) => bound(args) };
+};
+mock.module("cloudflare:workers", () => ({ env: { DB: { prepare } } }));
+mock.module("@clerk/tanstack-react-start/server", () => ({
+  auth: async () => ({ userId }),
+  clerkClient: () => ({
+    users: { getUser: async () => ({ username: userId }) },
+  }),
+}));
+mock.module("@tanstack/react-start/server", () => ({
+  getRequestIP: () => "127.0.0.1",
+}));
+mock.module("@tanstack/react-start", () => ({
+  createServerFn: () => {
+    let validate = (d: unknown) => d;
+    const fn = {
+      validator: (v: typeof validate) => {
+        validate = v;
+        return fn;
+      },
+      handler:
+        (h: (c: { data: unknown }) => unknown) =>
+        async (c?: { data: unknown }) =>
+          h({ data: validate(c?.data) }),
+    };
+    return fn;
+  },
+}));
+mock.module("@/examples", () => ({ loadExamples: async () => [] }));
+const {
+  deleteScene,
+  getScene,
+  listScenes,
+  reportScene,
+  submitScene,
+  updateScene,
+} = await import("./scenes");
+
+const migrations = join(import.meta.dir, "../../migrations");
+beforeEach(() => {
+  userId = "ann";
+  sqlite = new Database(":memory:");
+  for (const f of readdirSync(migrations).sort())
+    sqlite.exec(readFileSync(join(migrations, f), "utf8"));
+});
+
+/** Scenes different enough to pass the near-duplicate check. */
+const scene = (n: number) =>
+  `:root { width: 400px; height: 200px; } ${Array.from({ length: 5 }, (_, i) => `#s${n}x${i} { type: rect; x: ${n * 7919 + i}px; width: ${n * 31 + 3}px; }`).join(" ")}`;
+const submit = (n: number) =>
+  submitScene({ data: { title: `Scene ${n}`, css: scene(n) } });
+const count = (table: string) =>
+  sqlite.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${table}`).get()
+    ?.n;
+
+test("publish and update both refuse outside pictures and unplayable scenes", async () => {
+  const { id } = await submit(1);
+  for (const css of [
+    '#a { type: image; content: url("https://evil.example/x.png"); }',
+    "#a { use: missing; }",
+  ]) {
+    await expect(submitScene({ data: { title: "x", css } })).rejects.toThrow();
+    await expect(
+      updateScene({ data: { id, css, tags: "" } }),
+    ).rejects.toThrow();
+  }
+  expect(count("scenes")).toBe(1);
+  expect((await listScenes())[0].aspect).toBe(2);
+});
