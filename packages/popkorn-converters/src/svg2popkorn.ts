@@ -472,6 +472,9 @@ function computeStyle(
 // Geometry -> absolute path commands (for shear-baking and clip synthesis)
 // ---------------------------------------------------------------------------
 
+// Bounds nested <use>, which multiplies at every level.
+const MAX_COPIED = 5000;
+
 const KAPPA = 0.5522847498307936;
 type Cmd = {
   type: string;
@@ -635,16 +638,38 @@ function elementCmds(el: SvgNode): Cmd[] | null {
       return cmds;
     }
     case "path":
-      return parsePath(el.attrs.get("d") || "") as unknown as Cmd[];
+      return linesFromHV(
+        parsePath(el.attrs.get("d") || "") as unknown as Cmd[],
+      );
     default:
       return null;
   }
 }
 
-/** Transform absolute commands through a matrix, tracking current point for H/V. */
+/** The same commands with every H and V written as an L. */
+function linesFromHV(cmds: Cmd[]): Cmd[] {
+  let x = 0,
+    y = 0,
+    startX = 0,
+    startY = 0;
+  return cmds.map((c) => {
+    if (c.type === "Z") {
+      x = startX;
+      y = startY;
+      return c;
+    }
+    x = c.x ?? x;
+    y = c.y ?? y;
+    if (c.type === "M") {
+      startX = x;
+      startY = y;
+    }
+    return c.type === "H" || c.type === "V" ? { type: "L", x, y } : c;
+  });
+}
+
+/** Transform absolute commands through a matrix. */
 function transformCmds(cmds: Cmd[], m: Mat, warn: (s: string) => void): Cmd[] {
-  let cx = 0,
-    cy = 0;
   const dec = decompose(m);
   const scale = (Math.abs(dec.sx) + Math.abs(dec.sy)) / 2;
   const out: Cmd[] = [];
@@ -655,45 +680,25 @@ function transformCmds(cmds: Cmd[], m: Mat, warn: (s: string) => void): Cmd[] {
       case "L":
       case "T": {
         const [x, y] = pt(c.x!, c.y!);
-        cx = c.x!;
-        cy = c.y!;
         out.push({ type: c.type, x, y });
-        break;
-      }
-      case "H": {
-        const [x, y] = pt(c.x!, cy);
-        cx = c.x!;
-        out.push({ type: "L", x, y });
-        break;
-      }
-      case "V": {
-        const [x, y] = pt(cx, c.y!);
-        cy = c.y!;
-        out.push({ type: "L", x, y });
         break;
       }
       case "C": {
         const [x1, y1] = pt(c.x1!, c.y1!),
           [x2, y2] = pt(c.x2!, c.y2!),
           [x, y] = pt(c.x!, c.y!);
-        cx = c.x!;
-        cy = c.y!;
         out.push({ type: "C", x1, y1, x2, y2, x, y });
         break;
       }
       case "S": {
         const [x2, y2] = pt(c.x2!, c.y2!),
           [x, y] = pt(c.x!, c.y!);
-        cx = c.x!;
-        cy = c.y!;
         out.push({ type: "S", x2, y2, x, y });
         break;
       }
       case "Q": {
         const [x1, y1] = pt(c.x1!, c.y1!),
           [x, y] = pt(c.x!, c.y!);
-        cx = c.x!;
-        cy = c.y!;
         out.push({ type: "Q", x1, y1, x, y });
         break;
       }
@@ -701,8 +706,6 @@ function transformCmds(cmds: Cmd[], m: Mat, warn: (s: string) => void): Cmd[] {
         // Exact only for similarity transforms; under shear the arc radii are
         // approximated by the mean scale (endpoint stays exact).
         const [x, y] = pt(c.x!, c.y!);
-        cx = c.x!;
-        cy = c.y!;
         if (Math.abs(dec.shear) > 1e-4)
           warn("elliptical arc baked through a shear was approximated");
         out.push({
@@ -817,6 +820,8 @@ export class Converter {
   private vbW = 0;
   private vbH = 0;
   private useStack = new Set<string>();
+  // Elements walked inside <use> copies, across the whole file.
+  private copied = 0;
   // Emitted mask sources: id -> Rule (declared once at top level).
   private maskDefs = new Map<string, Rule>();
 
@@ -887,17 +892,18 @@ export class Converter {
       if (r) children.push(...r);
     }
 
-    const top: Rule[] = [];
-    if (rootTranslate) {
-      top.push({
-        id: this.uniqueId("root", "g"),
-        type: "group",
-        decls: [
-          `transform: translate(${num(rootTranslate[0])}px, ${num(rootTranslate[1])}px)`,
-        ],
-        children,
-      });
-    } else top.push(...children);
+    const top: Rule[] = rootTranslate
+      ? [
+          {
+            id: this.uniqueId("root", "g"),
+            type: "group",
+            decls: [
+              `transform: translate(${num(rootTranslate[0])}px, ${num(rootTranslate[1])}px)`,
+            ],
+            children,
+          },
+        ]
+      : children;
     // Mask sources live at top level (referenced by id, never painted directly).
     for (const md of this.maskDefs.values()) top.push(md);
 
@@ -929,6 +935,14 @@ export class Converter {
     emitCTM: Mat,
     bakeM: Mat,
   ): Rule[] | null {
+    if (this.useStack.size && ++this.copied > MAX_COPIED) {
+      this.warnOnce(
+        `<use> copies add up to more than ${MAX_COPIED} elements; the rest were dropped`,
+      );
+      return null;
+    }
+    const runs = el.tag === "text" ? textRuns(el) : null;
+    if (runs?.length === 1) el = joinRun(el, runs[0]);
     // Non-drawable / definition elements.
     switch (el.tag) {
       case "defs":
@@ -954,6 +968,9 @@ export class Converter {
         return null;
       case "textpath":
         this.blocked.add("textPath");
+        return null;
+      case "flowroot":
+        this.warnOnce("Inkscape flowed text (<flowRoot>) skipped");
         return null;
     }
     const style = computeStyle(el, ancestors, inherited, this.sheet);
@@ -984,12 +1001,44 @@ export class Converter {
       bakeM: childBake,
     };
 
-    if (el.tag === "use")
-      return this.expandUse(el, ancestors, inherited, emitCTM, bakeM);
+    if (el.tag === "use") {
+      const kids = this.expandUse(
+        el,
+        ancestors,
+        inherited,
+        ctx.emitCTM,
+        ctx.bakeM,
+      );
+      if (!kids) return null;
+      const group: Rule = {
+        id: "",
+        type: "group",
+        decls: [...transformDecls],
+        children: kids,
+      };
+      this.applyContainer(el, style, group);
+      this.emitAnimation(style, group, baking);
+      if (!group.decls.length && !el.children.length) return kids;
+      group.id = this.uniqueId(el.attrs.get("id") || "use", "g");
+      this.emitSmil(el, group, baking);
+      return [group];
+    }
 
-    if (el.tag === "g" || el.tag === "a" || el.tag === "svg") {
+    const multiline = runs !== null && runs.length > 1;
+    if (["g", "a", "svg", "switch"].includes(el.tag) || multiline) {
+      if (
+        el.tag === "svg" &&
+        ["x", "y", "viewBox"].some((k) => el.attrs.has(k))
+      )
+        this.warnOnce("nested <svg> position and viewBox ignored");
+      let parts = multiline ? runs : el.children;
+      // Only the first branch that needs no extension is drawn.
+      if (el.tag === "switch")
+        parts = parts
+          .filter((c) => !c.attrs.has("requiredExtensions"))
+          .slice(0, 1);
       const kids: Rule[] = [];
-      for (const c of el.children) {
+      for (const c of parts) {
         const r = this.walk(c, nextAncestors, style, ctx.emitCTM, ctx.bakeM);
         if (r) kids.push(...r);
       }
@@ -1000,7 +1049,7 @@ export class Converter {
         decls: [...transformDecls],
         children: kids,
       };
-      this.applyContainer(el, style, group, ctx.emitCTM, ctx.bakeM);
+      this.applyContainer(el, style, group);
       this.emitAnimation(style, group, baking);
       this.emitSmil(el, group, baking);
       return [group];
@@ -1017,21 +1066,23 @@ export class Converter {
     return rule ? [rule] : null;
   }
 
-  /** clip-path / mask / opacity / filter that apply to a container group. */
-  private applyContainer(
-    el: SvgNode,
-    style: Style,
-    rule: Rule,
-    _emitCTM: Mat,
-    _bakeM: Mat,
-  ) {
-    if (style.opacity !== undefined) {
-      const o = parseFloat(style.opacity);
-      if (!isNaN(o) && o !== 1) rule.decls.push(`opacity: ${num(o, 3)}`);
-    }
-    this.applyClip(el, rule);
-    this.applyMaskRef(el, rule);
+  /** Everything that applies to a container group as a whole. */
+  private applyContainer(el: SvgNode, style: Style, rule: Rule) {
+    rule.decls.push(...opacityDecl(style));
+    this.applyEffects(el, style, rule);
+  }
+
+  /** clip-path / mask / filter / blend mode, on any node. */
+  private applyEffects(el: SvgNode, style: Style, rule: Rule) {
+    this.applyClip(el, style, rule);
+    this.applyMaskRef(el, style, rule);
     this.applyFilter(el, style, rule);
+    const blend = style["mix-blend-mode"] ?? el.attrs.get("mix-blend-mode");
+    if (blend && blend !== "normal")
+      rule.decls.push(`mix-blend-mode: ${blend}`);
+    for (const k of ["marker", "marker-start", "marker-mid", "marker-end"])
+      if ((style[k] ?? el.attrs.get(k) ?? "none") !== "none")
+        this.warnOnce("line markers (arrow heads) dropped");
   }
 
   private buildLeaf(
@@ -1065,8 +1116,10 @@ export class Converter {
     }
 
     let type: string | null = null;
-    if (el.tag === "text") {
+    if (el.tag === "text" || el.tag === "tspan") {
       type = "text";
+      if (el.children.some((c) => c.tag === "textpath"))
+        this.blocked.add("textPath");
       const content = flattenText(el, () =>
         this.warnOnce("SVG <tspan> flattened into one text run"),
       );
@@ -1074,8 +1127,8 @@ export class Converter {
       decls.push(`x: ${num(n(el, "x"))}px`, `y: ${num(n(el, "y"))}px`);
       if (style["font-size"])
         decls.push(`font-size: ${num(parseFloat(style["font-size"]))}px`);
-      if (style["font-family"])
-        decls.push(`font-family: ${fontFamily(style["font-family"])}`);
+      const family = fontFamily(style["font-family"] ?? "");
+      if (family) decls.push(`font-family: ${family}`);
       if (style["font-weight"])
         decls.push(`font-weight: ${style["font-weight"]}`);
       if (style["text-anchor"])
@@ -1086,11 +1139,12 @@ export class Converter {
     } else if (el.tag === "image") {
       type = "image";
       const href = el.attrs.get("href") || "";
-      decls.push(`content: url('${href}')`);
+      decls.push(`content: ${imageUrl(href)}`);
       decls.push(`x: ${num(n(el, "x"))}px`, `y: ${num(n(el, "y"))}px`);
       if (el.attrs.has("width")) decls.push(`width: ${num(n(el, "width"))}px`);
       if (el.attrs.has("height"))
         decls.push(`height: ${num(n(el, "height"))}px`);
+      decls.push(...opacityDecl(style));
     } else if (baking) {
       // Any geometry under a bake collapses to a transformed path.
       const cmds = elementCmds(el);
@@ -1163,9 +1217,7 @@ export class Converter {
     }
     if (!type) return null;
     const rule: Rule = { id, type, decls, children: [] };
-    this.applyClip(el, rule);
-    this.applyMaskRef(el, rule);
-    this.applyFilter(el, style, rule);
+    this.applyEffects(el, style, rule);
     this.emitAnimation(style, rule, baking);
     this.emitSmil(el, rule, baking);
     return rule;
@@ -1237,7 +1289,7 @@ export class Converter {
     const href = imageEl.attrs.get("href") || "";
     const shapeClip = this.imagePatternClipDecl(el);
     const imgDecls = [
-      `content: url('${href}')`,
+      `content: ${imageUrl(href)}`,
       `x: ${num(bbox.x)}px`,
       `y: ${num(bbox.y)}px`,
       `width: ${num(bbox.w)}px`,
@@ -1250,12 +1302,10 @@ export class Converter {
       const rule: Rule = {
         id,
         type: "image",
-        decls: [...transformDecls, ...imgDecls],
+        decls: [...transformDecls, ...imgDecls, ...opacityDecl(style)],
         children: [],
       };
-      this.applyClip(el, rule);
-      this.applyMaskRef(el, rule);
-      this.applyFilter(el, style, rule);
+      this.applyEffects(el, style, rule);
       this.emitAnimation(style, rule, false);
       this.emitSmil(el, rule, false);
       return rule;
@@ -1673,10 +1723,7 @@ export class Converter {
         `stroke-dashoffset: ${num(parseFloat(style["stroke-dashoffset"]))}px`,
       );
     if (style["fill-rule"] === "evenodd") out.push("fill-rule: evenodd");
-    if (style.opacity !== undefined) {
-      const o = parseFloat(style.opacity);
-      if (!isNaN(o) && o !== 1) out.push(`opacity: ${num(o, 3)}`);
-    }
+    out.push(...opacityDecl(style));
     return out;
   }
 
@@ -1846,11 +1893,14 @@ export class Converter {
 
   // --- clip / mask / filter refs ------------------------------------------
 
-  private applyClip(el: SvgNode, rule: Rule) {
-    const cp = el.attrs.get("clip-path");
-    if (!cp) return;
+  private applyClip(el: SvgNode, style: Style, rule: Rule) {
+    const cp = style["clip-path"] ?? el.attrs.get("clip-path");
+    if (!cp || cp === "none") return;
     const m = cp.match(/^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/);
-    if (!m) return;
+    if (!m) {
+      this.warnOnce(`clip-path '${cp}' not supported — ignored`);
+      return;
+    }
     const def = this.byId.get(m[1]);
     if (!def || def.tag !== "clippath") {
       this.warnOnce(`clip-path url(#${m[1]}) unresolved — ignored`);
@@ -1860,9 +1910,16 @@ export class Converter {
       this.warnOnce("clipPath objectBoundingBox units approximated");
     }
     const shapes = def.children.filter((c) => elementCmds(c) !== null);
+    for (const c of def.children)
+      if (["use", "text", "g"].includes(c.tag))
+        this.warnOnce(`<${c.tag}> inside a clipPath not supported — ignored`);
     if (shapes.length === 0) return;
     // A single circle is the trivial circle() form; anything else unions to path().
-    if (shapes.length === 1 && shapes[0].tag === "circle") {
+    if (
+      shapes.length === 1 &&
+      shapes[0].tag === "circle" &&
+      !shapes[0].attrs.has("transform")
+    ) {
       const c = shapes[0];
       rule.decls.push(
         `clip-path: circle(${num(n(c, "r"))}px at ${num(n(c, "cx"))}px ${num(n(c, "cy"))}px)`,
@@ -1880,18 +1937,27 @@ export class Converter {
     rule.decls.push(`clip-path: ${paths.join(" ")}`);
   }
 
-  private applyMaskRef(el: SvgNode, rule: Rule) {
-    const mk = el.attrs.get("mask");
-    if (!mk) return;
+  private applyMaskRef(el: SvgNode, style: Style, rule: Rule) {
+    const mk = style.mask ?? el.attrs.get("mask");
+    if (!mk || mk === "none") return;
     const m = mk.match(/^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/);
-    if (!m) return;
+    if (!m) {
+      this.warnOnce(`mask '${mk}' not supported — ignored`);
+      return;
+    }
     const def = this.byId.get(m[1]);
     if (!def || def.tag !== "mask") {
       this.warnOnce(`mask url(#${m[1]}) unresolved — ignored`);
       return;
     }
     const srcId = this.emitMaskDef(def);
-    if (srcId) rule.decls.push(`mask: #${srcId} luminance`); // SVG mask default is luminance
+    if (!srcId) {
+      this.warnOnce(`mask #${m[1]} draws nothing here — ignored`);
+      return;
+    }
+    const kind = computeStyle(def, [], {}, this.sheet)["mask-type"];
+    const alpha = (kind ?? def.attrs.get("mask-type")) === "alpha";
+    rule.decls.push(`mask: #${srcId} ${alpha ? "alpha" : "luminance"}`);
   }
 
   /** Emit a <mask>'s content as a top-level source node (once); return its id. */
@@ -1915,11 +1981,13 @@ export class Converter {
     // Prefer the computed style (covers `style="filter:url(#…)"` and matched
     // CSS); fall back to the `filter` presentation attribute.
     const f = style.filter ?? el.attrs.get("filter");
-    if (!f) return;
+    if (!f || f === "none") return;
     const m = f.match(/^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/);
-    if (!m) return;
-    const def = this.byId.get(m[1]);
-    if (!def || def.tag !== "filter") return;
+    const def = m && this.byId.get(m[1]);
+    if (!def || def.tag !== "filter") {
+      this.warnOnce(`filter '${f}' not supported — ignored`);
+      return;
+    }
     const prims = def.children;
     // Figma wraps a real blur in boilerplate: a transparent feFlood + a
     // pass-through feBlend that just composites SourceGraphic over it.
@@ -2030,7 +2098,10 @@ export class Converter {
     bakeM: Mat,
   ): Rule[] | null {
     const href = el.attrs.get("href");
-    if (!href || href[0] !== "#") return null;
+    if (!href || href[0] !== "#") {
+      this.warnOnce(`<use href="${href ?? ""}"> unresolved — skipped`);
+      return null;
+    }
     const id = href.slice(1);
     if (this.useStack.has(id)) {
       this.warnOnce(`<use> cycle at #${id} — skipped`);
@@ -2115,6 +2186,46 @@ export class Converter {
 // Small element helpers
 // ---------------------------------------------------------------------------
 
+/** The opacity declaration, unless it is absent or 1. */
+function opacityDecl(style: Style): string[] {
+  const o = parseFloat(style.opacity ?? "1");
+  return isNaN(o) || o === 1 ? [] : [`opacity: ${num(o, 3)}`];
+}
+
+/** A <text>'s separately placed <tspan>s, or null when it reads as one run. */
+function textRuns(el: SvgNode): SvgNode[] | null {
+  const spans = el.children.filter((c) => c.tag === "tspan");
+  const has = (c: SvgNode, ...keys: string[]) =>
+    keys.some((k) => c.attrs.has(k));
+  if (
+    el.text ||
+    !spans.length ||
+    spans.length < el.children.length ||
+    !spans.every((c) => has(c, "x", "y")) ||
+    spans.some((c) => has(c, "dx", "dy"))
+  )
+    return null;
+  let at = el.attrs;
+  return spans.map((c) => {
+    const attrs = new Map(c.attrs);
+    for (const k of ["x", "y"])
+      if (!attrs.has(k)) attrs.set(k, at.get(k) ?? "0");
+    at = attrs;
+    return { ...c, attrs };
+  });
+}
+
+/** A <text> holding a single <tspan>, as one element; the span's own values win. */
+function joinRun(el: SvgNode, run: SvgNode): SvgNode {
+  const attrs = new Map([...el.attrs, ...run.attrs]);
+  for (const [k, sep] of [
+    ["style", ";"],
+    ["class", " "],
+  ])
+    attrs.set(k, [el.attrs.get(k), run.attrs.get(k)].filter(Boolean).join(sep));
+  return { ...run, tag: "text", attrs };
+}
+
 /** Concatenate <style> element text across the tree. */
 function collectStyles(root: SvgNode): string {
   let out = "";
@@ -2138,12 +2249,20 @@ function flattenText(el: SvgNode, onTspan: () => void): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
+/** `url('…')` for an image reference; base64 is often line-wrapped, and a quote would end the string. */
+function imageUrl(href: string): string {
+  const one = href.includes(";base64,")
+    ? href.replace(/\s+/g, "")
+    : href.replace(/[\r\n]+/g, " ");
+  return `url('${one.replace(/'/g, "%27")}')`;
+}
+
 function fontFamily(v: string): string {
   const first = v
     .split(",")[0]
     .trim()
     .replace(/^['"]|['"]$/g, "");
-  return /[\s]/.test(first) ? JSON.stringify(first) : first;
+  return /^([a-zA-Z_][\w-]*)?$/.test(first) ? first : JSON.stringify(first);
 }
 
 /** transform decls string from a shear-free decomposition, or '' for identity. */

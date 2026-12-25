@@ -5,7 +5,7 @@ import {
   computeLocalMatrix,
   type SceneNode,
 } from "@popkorn/player";
-import { existsSync, readdirSync, readFileSync } from "fs";
+import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
 import { Converter, convertSvg, validate } from "./svg2popkorn.js";
 
@@ -818,12 +818,122 @@ test("exported API matches the frozen contract", () => {
 // --- reference corpus -------------------------------------------------------
 
 test("every examples/svg fixture converts to valid Popkorn CSS", () => {
-  const dir = join(import.meta.dir, "..", "examples", "svg");
-  if (!existsSync(dir)) return; // Agent 3 owns these; tolerate absence.
+  const dir = join(import.meta.dir, "..", "..", "..", "examples", "svg");
   const files = readdirSync(dir).filter((f) => f.endsWith(".svg"));
+  expect(files.length).toBeGreaterThan(0);
   for (const f of files) {
     const svg = readFileSync(join(dir, f), "utf8");
     const { css } = convertSvg(svg);
     expect(validate(css)).toEqual([]);
   }
+});
+
+// --- nothing lost without a warning -----------------------------------------
+
+const wrap = (body: string) => conv(`<svg viewBox="0 0 100 100">${body}</svg>`);
+
+test("H and V survive in every path a clip re-emits, relative and after Z too", () => {
+  const { css } = wrap(
+    `<clipPath id="c"><path d="M10 10h20v20H10zv-5h5"/></clipPath><rect clip-path="url(#c)" width="50" height="50"/>`,
+  );
+  expect(css).toContain(
+    "path('M 10 10 L 30 10 L 30 30 L 10 30 Z L 10 5 L 15 5')",
+  );
+});
+
+test("font names that are not plain identifiers are quoted", () => {
+  for (const [name, want] of [
+    ["Inter", "font-family: Inter;"],
+    ["8bit", 'font-family: "8bit";'],
+    ["Exo 2", 'font-family: "Exo 2";'],
+    ["A+B.C", 'font-family: "A+B.C";'],
+    ["O'Neil", `font-family: "O'Neil";`],
+  ]) {
+    const { css } = wrap(`<text font-family="${name}, Arial">a</text>`);
+    expect(css).toContain(want);
+    expect(validate(css)).toEqual([]);
+  }
+});
+
+test("nested <use> stops growing at a bound, with a warning", () => {
+  let defs = `<g id="u0"><rect width="1" height="1"/></g>`;
+  for (let i = 1; i <= 6; i++)
+    defs += `<g id="u${i}">${`<use href="#u${i - 1}"/>`.repeat(10)}</g>`;
+  const { css, warnings } = wrap(`<defs>${defs}</defs><use href="#u6"/>`);
+  expect(css.length).toBeLessThan(1_000_000);
+  expect(warnings.some((w) => w.includes("<use> copies"))).toBe(true);
+  expect(validate(css)).toEqual([]);
+});
+
+test("a <use> keeps its own transform, opacity and x/y", () => {
+  const { css } = wrap(
+    `<defs><rect id="r" width="1" height="1"/></defs><use href="#r" x="5" transform="scale(2)" opacity=".5"/>`,
+  );
+  expect(css).toContain("transform: scale(2);");
+  expect(css).toContain("opacity: 0.5;");
+  expect(css).toContain("transform: translate(5px, 0px);");
+});
+
+test("Figma text takes its place and paint from the tspans", () => {
+  const one = wrap(
+    `<text fill="#f00" font-family="Inter" font-size="16"><tspan x="10" y="25.8">Hi</tspan></text>`,
+  );
+  expect(one.css).toContain("x: 10px;");
+  expect(one.css).toContain("y: 25.8px;");
+  expect(one.warnings).toEqual([]);
+
+  const two = wrap(
+    `<text fill="#f00" font-size="16"><tspan x="10" y="20">A</tspan><tspan x="10" y="40">B</tspan></text>`,
+  );
+  expect(two.css.match(/type: text/g)).toHaveLength(2);
+  expect(two.css.match(/font-size: 16px/g)).toHaveLength(2);
+  expect(two.css).toContain("y: 40px;");
+  expect(two.warnings).toEqual([]);
+});
+
+test("clip, mask and blend from a style apply; an alpha mask stays alpha", () => {
+  const { css, warnings } = wrap(
+    `<style>.k{clip-path:url(#c)}</style><clipPath id="c"><rect width="5" height="5"/></clipPath>
+     <mask id="m" style="mask-type:alpha"><rect width="5" height="5"/></mask>
+     <g style="mix-blend-mode:multiply" mask="url(#m)"><rect class="k" width="9" height="9"/></g>`,
+  );
+  expect(css).toContain("clip-path: path(");
+  expect(css).toContain("mask: #m alpha;");
+  expect(css).toContain("mix-blend-mode: multiply;");
+  expect(warnings).toEqual([]);
+  expect(validate(css)).toEqual([]);
+});
+
+test("<switch> draws its fallback, not the foreignObject", () => {
+  const { css, blocked } = wrap(
+    `<switch><foreignObject requiredExtensions="x"/><g><rect width="5" height="5"/></g></switch>`,
+  );
+  expect(css).toContain("type: rect");
+  expect(blocked).toEqual([]);
+});
+
+test("dropped artwork warns", () => {
+  for (const [body, want] of [
+    [`<path d="M0 0h5" marker-end="url(#m)"/>`, "arrow heads"],
+    [`<use href="sprite.svg#a"/>`, "unresolved"],
+    [
+      `<clipPath id="c"><use href="#r"/></clipPath><rect id="r" clip-path="url(#c)" width="5" height="5"/>`,
+      "<use> inside a clipPath",
+    ],
+    [`<rect filter="url(#gone)" width="5" height="5"/>`, "filter"],
+    [`<svg x="5"><rect width="5" height="5"/></svg>`, "nested <svg>"],
+    [`<flowRoot/>`, "flowRoot"],
+  ])
+    expect(wrap(body).warnings.join()).toContain(want);
+  expect(wrap(`<text><textPath href="#p">a</textPath></text>`).blocked).toEqual(
+    ["textPath"],
+  );
+});
+
+test("line-wrapped base64 and a quote in an image reference still open", () => {
+  const { css } = wrap(
+    `<image href="data:image/png;base64,iVBO\n+gva" width="5" height="5"/><image href="it's.png" width="5" height="5"/>`,
+  );
+  expect(css).toContain("url('data:image/png;base64,iVBO+gva')");
+  expect(css).toContain("url('it%27s.png')");
 });
