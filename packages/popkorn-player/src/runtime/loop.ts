@@ -739,7 +739,12 @@ export class RenderLoop {
           (isKeywordValue(resolved) && resolved.value === "none"
             ? null
             : undefined);
-        if (color !== undefined) node[binding.property] = color;
+        if (color !== undefined) {
+          node[binding.property] = color;
+          // A gradient would paint over it.
+          if (binding.property === "fill") node.fillGradient = null;
+          else node.strokeGradient = null;
+        }
         continue;
       }
       // String/keyword props re-apply through the builder switch (discrete).

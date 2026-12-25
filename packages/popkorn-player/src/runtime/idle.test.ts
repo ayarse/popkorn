@@ -393,6 +393,24 @@ test("a bound percentage is a fraction for opacity-like properties", () => {
   expect(root.children[0].trimEnd).toBe(0.25);
 });
 
+test("a live colour replaces a gradient paint, which returns when the colour goes", () => {
+  const { loop, root } = load(
+    `:root { --p: linear-gradient(90deg, #f00, #00f); }
+     #a { ${BOX} fill: var(--p); stroke: var(--p); stroke-width: 2px; }`,
+  );
+  const a = root.children[0];
+  const vars = loop.getVariableResolver();
+  loop.seek(0);
+  expect([!!a.fillGradient, !!a.strokeGradient]).toEqual([true, true]);
+  vars.setVariable("p", "#00ff00");
+  loop.seek(0);
+  expect([a.fill, a.stroke]).toEqual(["#00ff00", "#00ff00"]);
+  expect([a.fillGradient, a.strokeGradient]).toEqual([null, null]);
+  vars.setVariable("p", 5);
+  loop.seek(0);
+  expect([!!a.fillGradient, !!a.strokeGradient]).toEqual([true, true]);
+});
+
 test("a fade to or from transparent keeps the other colour's hue", () => {
   const { loop, root } = load(`
     #a { ${BOX} animation: out 1s linear; } #b { ${BOX} animation: in 1s linear; }
