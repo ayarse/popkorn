@@ -290,15 +290,16 @@ export const reportScene = createServerFn({ method: "POST" })
     if (!userId) throw new Error("Sign in to report a scene.");
     await db()
       .prepare(
-        "INSERT OR IGNORE INTO scene_reports (scene_id, reporter, created_at) VALUES (?, ?, ?)",
+        "INSERT OR IGNORE INTO scene_reports (scene_id, reporter, created_at) SELECT id, ?2, ?3 FROM scenes WHERE id = ?1 AND hidden = 0",
       )
       .bind(id, userId, Date.now())
       .run();
-    await db()
+    const { meta } = await db()
       .prepare(
         "UPDATE scenes SET reports = (SELECT COUNT(*) FROM scene_reports WHERE scene_id = ?1), hidden = MAX(hidden, (SELECT COUNT(*) FROM scene_reports WHERE scene_id = ?1) >= ?2) WHERE id = ?1",
       )
       .bind(id, REPORTS_TO_HIDE)
       .run();
+    if (!meta.changes) throw new Error("That scene doesn't exist.");
     return { ok: true };
   });

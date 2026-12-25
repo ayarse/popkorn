@@ -84,3 +84,15 @@ test("publish and update both refuse outside pictures and unplayable scenes", as
   expect(count("scenes")).toBe(1);
   expect((await listScenes())[0].aspect).toBe(2);
 });
+
+test("reports need a real scene and count once per person", async () => {
+  await expect(reportScene({ data: "nope" })).rejects.toThrow("doesn't exist");
+  expect(count("scene_reports")).toBe(0);
+
+  const { id } = await submit(1);
+  await reportScene({ data: id });
+  await reportScene({ data: id });
+  expect(count("scene_reports")).toBe(1);
+  for (userId of ["bob", "cat"]) await reportScene({ data: id });
+  expect(await getScene({ data: id })).toBeNull();
+});
