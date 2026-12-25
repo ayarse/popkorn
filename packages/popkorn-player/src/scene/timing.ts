@@ -55,8 +55,9 @@ export function buildAnimations(
 ): AnimationInstance[] {
   const slots = composeSlots(
     declarations,
+    variables,
     "animation",
-    (g) => parseAnimationGroup(g, keyframesMap, variables),
+    (g) => parseAnimationGroup(g, keyframesMap),
     defaultAnimSlot,
     {
       "animation-name": (slot, v) => {
@@ -125,8 +126,9 @@ export function resolveTransitions(
 ): TransitionSpec[] {
   const slots = composeSlots(
     declarations,
+    variables,
     "transition",
-    (g) => parseTransitionGroup(g, variables),
+    parseTransitionGroup,
     defaultTransSlot,
     {
       "transition-property": (slot, v) => {
@@ -158,14 +160,10 @@ export function resolveTransitions(
 }
 
 /** Parse one `transition` shorthand group: `<property> <dur> [<easing>] [<delay>]`. */
-function parseTransitionGroup(
-  values: Value[],
-  variables: Map<string, Value>,
-): TransSlot {
+function parseTransitionGroup(values: Value[]): TransSlot {
   const slot = defaultTransSlot();
   let durationSet = false;
-  for (const raw of values) {
-    const v = resolveStaticVars(raw, variables);
+  for (const v of values) {
     const ms = timeMs(v);
     if (ms !== null) {
       if (!durationSet) {
@@ -187,11 +185,9 @@ function parseTransitionGroup(
 function parseAnimationGroup(
   values: Value[],
   keyframesMap: Map<string, KeyframeRule>,
-  variables: Map<string, Value>,
 ): AnimSlot {
   const slot = defaultAnimSlot();
-  for (const raw of values) {
-    const v = resolveStaticVars(raw, variables);
+  for (const v of values) {
     if (isKeywordValue(v)) {
       const kw = v.value;
       const easing = oneOf(v, EASING_KEYWORDS);
@@ -336,6 +332,7 @@ function parseCubicBezierFunction(func: FunctionValue): TimingFunction {
 // CSS list composition: the shorthand resets the slots, longhands index positionally.
 function composeSlots<S>(
   declarations: Declaration[],
+  variables: Map<string, Value>,
   shorthand: string,
   parseGroup: (values: Value[]) => S,
   makeSlot: () => S,
@@ -344,7 +341,8 @@ function composeSlots<S>(
   let slots: S[] | null = null;
   for (const decl of declarations) {
     if (decl.property === shorthand) {
-      slots = commaValues(decl.value).map((g) => parseGroup(listValues(g)));
+      const value = resolveStaticVars(decl.value, variables);
+      slots = commaValues(value).map((g) => parseGroup(listValues(g)));
       continue;
     }
     // The prefix check keeps Object.prototype names out of the lookup.
@@ -353,7 +351,7 @@ function composeSlots<S>(
       : undefined;
     if (!set) continue;
     // Grow so a longhand before any shorthand still defines slots.
-    const vals = commaValues(decl.value);
+    const vals = commaValues(resolveStaticVars(decl.value, variables));
     slots ??= [];
     while (slots.length < vals.length) slots.push(makeSlot());
     for (let i = 0; i < slots.length; i++) set(slots[i], vals[i % vals.length]);

@@ -95,9 +95,9 @@ syntax, nothing like Sass `darken()` or `lighten()`.
 
 A whole color can live in a custom property, and it stays live:
 `fill: var(--brand)` means a host `setVariable` call recolors the node at
-runtime. You can't compute individual channels, though. `input()` gives you
-numbers, and `rgb(var(--r), 0, 0)` doesn't resolve its arguments. Gradients
-passed through `var()` aren't live either.
+runtime. Individual channels aren't live: `rgb(var(--r), 0, 0)` and gradients
+that use `var()` take the value the variable has when the scene loads, and
+`input()` doesn't work inside a color.
 
 The workaround is to precompute derived colors as literals, with a comment to
 keep the intent (`/* darken(#272C31, 10%) */`). To change a color over time,

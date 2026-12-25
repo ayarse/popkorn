@@ -177,19 +177,14 @@ describe("gradient", () => {
     expect(G.gradientAngle(G.setGradientAngle(r, 58))).toBeCloseTo(58, 2);
   });
 
-  test("the player drops var() stops and ignores a gradient-valued variable", () => {
-    const fillOf = (src: string) =>
-      buildSceneGraph(parse(src)).children[0].fillGradient;
+  test("the player resolves var() stops and a gradient-valued variable", () => {
     const rect = "type: rect; width: 10px; height: 10px;";
-    expect(
-      fillOf(
-        `:root { --a: #ff0000; } #a { ${rect} fill: linear-gradient(90deg, var(--a), #0000ff); }`,
-      )?.stops,
-    ).toHaveLength(1);
-    expect(
-      fillOf(
-        `:root { --g: linear-gradient(90deg, #ff0000, #0000ff); } #a { ${rect} fill: var(--g); }`,
-      ),
-    ).toBeNull();
+    for (const src of [
+      `:root { --a: #ff0000; } #a { ${rect} fill: linear-gradient(90deg, var(--a), #0000ff); }`,
+      `:root { --g: linear-gradient(90deg, #ff0000, #0000ff); } #a { ${rect} fill: var(--g); }`,
+    ])
+      expect(
+        buildSceneGraph(parse(src)).children[0].fillGradient?.stops,
+      ).toMatchObject([{ color: "#ff0000" }, { color: "#0000ff" }]);
   });
 });

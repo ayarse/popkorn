@@ -10,6 +10,7 @@ import {
 } from "@popkorn/parser";
 import { tryParseColor } from "../renderer/color.js";
 import { oklabToString, tryParseOklabColor } from "../renderer/oklab.js";
+import { hasVariableReference } from "./static-vars.js";
 
 // Canonical hex/rgba or null; folds hsl()/named colors at build time so the hot path only parses hex/rgb.
 export function canonicalColor(raw: string): string | null {
@@ -69,7 +70,12 @@ export function colorStringFromValue(value: Value): string | null {
   }
   // Host-set strings count only if they parse as a color.
   if (isStringValue(value)) return canonicalColor(value.value);
-  if (isFunctionValue(value) && COLOR_FUNCS.has(value.name)) {
+  // An unresolved var()/input() channel is no color, so a live binding keeps the build-time one.
+  if (
+    isFunctionValue(value) &&
+    COLOR_FUNCS.has(value.name) &&
+    !value.args.some(hasVariableReference)
+  ) {
     return buildColorString(value);
   }
   return null;

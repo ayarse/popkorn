@@ -168,3 +168,16 @@ test("display is a real property (visibility), not a dropped box-model alias", (
   expect(propNames("#b { display: none; }")).toEqual(["display"]);
   expect(diags("#b { display: none; }")).toEqual([]);
 });
+
+test("border and border-radius accept var() and color functions", () => {
+  expect(props("#b { border: 2px solid rgb(1, 2, 3); }")[1][0]).toBe("stroke");
+  expect(props("#b { border: var(--w) solid var(--c); }")).toEqual([
+    ["stroke-width", '{"type":"variable","name":"--w"}'],
+    ["stroke", '{"type":"variable","name":"--c"}'],
+  ]);
+  expect(propNames("#b { border: 1px solid var(--c); }")).toEqual([
+    "stroke-width",
+    "stroke",
+  ]);
+  expect(propNames("#b { border-radius: var(--r); }")).toEqual(["rx", "ry"]);
+});

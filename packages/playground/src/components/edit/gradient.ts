@@ -64,7 +64,7 @@ const angleOf = (t: string | undefined) => {
 const isNum = (t: string | undefined) =>
   t !== undefined && parseNumber(t) !== null;
 
-/** A stop colour the player reads; it drops `var()` stops inside a gradient, so those fall back to text. */
+/** A literal stop colour the swatches can edit; `var()` stops fall back to text. */
 export const isStopColor = (t: string) => parseColor(t) !== null;
 
 /** Splits at depth-0 occurrences of `sep` (`,` or whitespace); null on unbalanced parens. */

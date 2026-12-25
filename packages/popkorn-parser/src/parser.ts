@@ -31,10 +31,12 @@ import {
   decl,
   getNumericValue,
   isColorValue,
+  isFunctionValue,
   isKeywordValue,
   isLengthValue,
   isListValue,
   isNumberValue,
+  isVariableRefValue,
   mapValue,
   someValue,
 } from "./ast.js";
@@ -738,7 +740,7 @@ function expandAliases(
     // NOTE: elliptical `a / b` corners unsupported; the `/` trips the guard below.
     case "border-radius": {
       const parts = isListValue(value) ? value.values : [value];
-      const radii = parts.filter((p) => isLengthValue(p) || isNumberValue(p));
+      const radii = parts.filter(isMeasure);
       if (radii.length !== parts.length || radii.length > 4) {
         c.report(
           "unsupported-value",
@@ -787,6 +789,14 @@ function expandAliases(
   }
 }
 
+// A number or length, or a function that yields one.
+const isMeasure = (v: Value): boolean =>
+  isLengthValue(v) ||
+  isNumberValue(v) ||
+  v.type === "calc" ||
+  v.type === "random" ||
+  v.type === "variable";
+
 /** `border: <width> solid <color>` → `stroke-width` + `stroke`; only `solid`/`none` map. */
 function expandBorder(
   c: Cursor,
@@ -811,11 +821,18 @@ function expandBorder(
     return [];
   }
   const out: Declaration[] = [];
-  const width = parts.find((p) => isLengthValue(p) || isNumberValue(p));
+  // A leading var() is the width when no literal is, as in `var(--w) solid red`.
+  const width =
+    parts.find((p) => p.type !== "variable" && isMeasure(p)) ??
+    (parts.length > 1 ? parts.slice(0, 1).find(isVariableRefValue) : undefined);
   if (width) out.push(d("stroke-width", width));
   const color = parts.find(
     (p) =>
-      isColorValue(p) || (isKeywordValue(p) && !BORDER_STYLES.has(p.value)),
+      p !== width &&
+      (isColorValue(p) ||
+        isFunctionValue(p) ||
+        isVariableRefValue(p) ||
+        (isKeywordValue(p) && !BORDER_STYLES.has(p.value))),
   );
   if (color) out.push(d("stroke", color));
   return out;

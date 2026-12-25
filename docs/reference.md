@@ -1122,8 +1122,8 @@ Notes on bindings:
 
 - Live `var()` bindings drive numeric properties and solid `fill`/`stroke`
   colors (so `setVariable` can recolor a shape). Gradient and path (`d`,
-  `clip-path`) bindings resolve once statically, and a color's channels
-  (`rgb(var(--r), ...)`) can't be bound.
+  `clip-path`) bindings resolve once statically, and so do a
+  color's channels (`rgb(var(--r), ...)`).
 - An unknown `var(--x)` or `input()` path resolves to `0` (no error). Custom
   properties can reference other custom properties (resolved recursively).
 - The CSS `var(--x, fallback)` two-argument form is parsed: the fallback is used

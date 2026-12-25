@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { parse } from "@popkorn/parser";
 import { getPropHandler } from "../animation/registry.js";
 import { AnimationScheduler } from "../animation/scheduler.js";
+import type { Renderer } from "../renderer/interface.js";
 import { hitTest } from "../runtime/hit-test.js";
 import {
   applyStateStyles,
   InteractionManager,
 } from "../runtime/interaction.js";
+import { RenderLoop } from "../runtime/loop.js";
 import { VariableResolver } from "../runtime/variables.js";
 import { buildSceneGraph } from "./builder.js";
 import { resetNodeToBase } from "./node.js";
@@ -1700,6 +1702,108 @@ test("box-shadow: `inset` is never read as the color, wherever it sits", () => {
   };
   expect(color("inset 1px 2px")).toBe("#000000");
   expect(color("1px 2px blue inset")).toBe("#0000ff");
+});
+
+// --- var() substitution and CSS value spellings --------------------------------
+
+// One drawn frame over a no-op renderer; `set` overrides variables like a host does.
+function drawn(src: string, set: Record<string, string | number> = {}) {
+  const ast = parse(src);
+  const root = buildSceneGraph(ast);
+  const noop = new Proxy({}, { get: () => () => 0 }) as unknown as Renderer;
+  const loop = new RenderLoop(noop);
+  loop.getVariableResolver().setVariables(ast.variables);
+  for (const [name, value] of Object.entries(set))
+    loop.getVariableResolver().setVariable(name, value);
+  loop.setScene(root);
+  loop.seek(0);
+  return root.children;
+}
+
+const PALETTE = `:root {
+  --hot: #ff0000; --cool: var(--base); --base: #0000ff; --rgb: 1, 2, 3;
+  --glow: linear-gradient(90deg, var(--hot), var(--cool));
+  --soft: 4px; --half: 50%; --time: 2s; --ease: cubic-bezier(0, 0, 1, 1);
+}`;
+
+test("var() works inside gradients, color functions, filters and shadows", () => {
+  const [a, b] = drawn(`${PALETTE}
+    #a { type: rect; fill: linear-gradient(90deg, var(--hot), var(--cool));
+      stroke: rgba(var(--rgb), 0.5); filter: blur(var(--soft));
+      box-shadow: 0px var(--soft) 2px var(--hot); stroke-dasharray: var(--soft) 2px; }
+    #b { type: rect; fill: var(--glow); }`);
+  const stops = [
+    { color: "#ff0000", offset: 0 },
+    { color: "#0000ff", offset: 1 },
+  ];
+  expect(a.fillGradient?.stops).toEqual(stops);
+  expect(b.fillGradient?.stops).toEqual(stops);
+  expect(a.stroke).toBe("rgba(1, 2, 3, 0.5)");
+  expect(a.filter).toEqual([{ type: "blur", radius: 4 }]);
+  expect(a.boxShadow?.[0]).toMatchObject({ dy: 4, color: "#ff0000" });
+  expect(a.strokeDashArray).toEqual([4, 2]);
+});
+
+test("var() works in :hover/:active styles and in timings", () => {
+  const [a] = build(`${PALETTE}
+    @keyframes k { to { r: 5px; } }
+    #a { type: circle; r: 1px; animation: k var(--time) var(--ease);
+      animation-delay: var(--time); transition: fill var(--time);
+      transition-timing-function: var(--ease); visible-from: var(--time);
+      &:hover { fill: var(--hot); opacity: var(--half); stroke-width: var(--soft); }
+      &:active { fill: var(--glow); } }`).children;
+  const easing = { type: "cubic-bezier", x1: 0, y1: 0, x2: 1, y2: 1 };
+  expect(a.hoverStyles).toMatchObject({
+    fill: "#ff0000",
+    opacity: 0.5,
+    strokeWidth: 4,
+  });
+  expect(a.activeStyles?.fillGradient?.stops.length).toBe(2);
+  expect(a.animations[0]).toMatchObject({
+    duration: 2000,
+    delay: 2000,
+    timingFunction: easing,
+  });
+  expect(a.transitions[0]).toMatchObject({ duration: 2000, easing });
+  expect(a.visibleFrom).toBe(2000);
+});
+
+test("a use-site value replaces a symbol's var(), gradient or transform var()", () => {
+  const nodes = drawn(`${PALETTE} :root { --turn: 90deg; }
+    @define dot { type: circle; r: var(--soft); fill: var(--hot); transform: rotate(var(--turn)); }
+    @define sun { type: circle; r: 1px; fill: var(--glow); }
+    #plain { use: dot; }
+    #own { use: dot; fill: #00ff00; r: 9px; transform: rotate(10deg); }
+    #flat { use: sun; fill: #00ff00; }`);
+  expect(nodes.map((n) => n.fill)).toEqual(["#ff0000", "#00ff00", "#00ff00"]);
+  expect(nodes[2].fillGradient).toBeNull();
+  expect(nodes.map((n) => (n.shapeData as CircleData).r)).toEqual([4, 9, 1]);
+  expect(nodes.map((n) => n.transform.rotate)).toEqual([90, 10, 0]);
+});
+
+test("a host still drives paint, geometry and transform var()s live", () => {
+  const [a] = drawn(
+    `${PALETTE} #a { type: circle; r: var(--soft); fill: var(--hot); translate: var(--soft) 0px; }`,
+    { "--hot": "#00ff00", "--soft": 7 },
+  );
+  expect(a.fill).toBe("#00ff00");
+  expect((a.shapeData as CircleData).r).toBe(7);
+  expect(a.transform.translateX).toBe(7);
+});
+
+test("a var() holding a color function with var() channels keeps its color when drawn", () => {
+  const [a] = drawn(
+    ":root { --h: 120; --c: hsl(var(--h) 100% 50%); } #a { type: circle; r: 1px; fill: var(--c); }",
+  );
+  expect(a.fill).toBe("#00ff00");
+});
+
+test("circle x/y box sugar and line-height accept var()", () => {
+  const [c, t] = drawn(`${PALETTE} :root { --lh: 1.5; }
+    #c { type: circle; r: 10px; x: var(--soft); y: 0px; }
+    #t { type: text; content: "a"; font-size: 20px; line-height: var(--lh); }`);
+  expect((c.shapeData as CircleData).cx).toBe(14);
+  expect((t.shapeData as TextData).lineHeight).toBe(30);
 });
 
 test("opacity takes a percentage in rules, states and keyframes", () => {

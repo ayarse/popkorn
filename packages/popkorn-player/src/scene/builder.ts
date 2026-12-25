@@ -50,7 +50,11 @@ import {
 } from "./rule-expand.js";
 import type { SiblingContext } from "./sibling.js";
 import { foldSiblingFns, valueHasSiblingFn } from "./sibling.js";
-import { hasVariableReference, resolveStaticVars } from "./static-vars.js";
+import {
+  foldVariables,
+  hasVariableReference,
+  resolveStaticVars,
+} from "./static-vars.js";
 import {
   buildAnimations,
   parseTimeRemap,
@@ -177,13 +181,12 @@ const NUMERIC_SHAPE_PROPS = new Map<string, NumericShapeProp>([
   ],
 ]);
 
-// Static :root var() folds at build only here; elsewhere var() stays a live binding.
-const STRUCTURAL_FOLD_PROPERTIES = new Set([
-  "time-remap",
-  "d",
-  "offset-path",
-  "clip-path",
-  "mask",
+// These write the same channels; their bindings re-extract the whole value each frame.
+const TRANSFORM_PROPERTIES = new Set([
+  "transform",
+  "translate",
+  "rotate",
+  "scale",
 ]);
 
 // State-overridable strings; shapeData-backed so resetNodeToBase reverts them.
@@ -212,7 +215,17 @@ const STRING_BINDABLE_PROPERTIES = new Set([
   "paint-order",
   "visibility",
   "mix-blend-mode",
+  "line-height",
 ]);
+
+// Whether the render loop can drive the property from a live value.
+const isBindable = (property: string): boolean =>
+  TRANSFORM_PROPERTIES.has(property) ||
+  STRING_BINDABLE_PROPERTIES.has(property) ||
+  property === "fill" ||
+  property === "stroke" ||
+  property === "object-view-box" ||
+  getPropHandler(property)?.kind === "number";
 
 // `d`/`clip-path` pairs are matched after the build (morph.ts); mismatched gradients step.
 function warnIncompatibleGradients(
@@ -244,7 +257,7 @@ const countRules = (rule: Rule): number =>
 class SceneBuilder {
   private keyframesMap: Map<string, KeyframeRule> = new Map();
   private definitionsMap: Map<string, DefinitionRule> = new Map();
-  // Static :root custom properties for build-time var() folding.
+  // :root custom properties, folded, for build-time var() substitution.
   private variablesMap: Map<string, Value> = new Map();
   // Authored `mask:` refs, resolved once the whole tree exists.
   private pendingMasks: PendingMask[] = [];
@@ -281,9 +294,7 @@ class SceneBuilder {
     for (const def of stylesheet.definitions) {
       this.definitionsMap.set(def.name, def);
     }
-    for (const v of stylesheet.variables) {
-      this.variablesMap.set(v.name, v.value);
-    }
+    this.variablesMap = foldVariables(stylesheet.variables);
     for (const def of stylesheet.definitions) {
       assertNoRepeatInDefinition(def);
     }
@@ -518,7 +529,8 @@ class SceneBuilder {
     const styles: StateStyles = {};
 
     for (const decl of declarations) {
-      const { property, value } = decl;
+      const { property } = decl;
+      const value = resolveStaticVars(decl.value, this.variablesMap);
 
       switch (property) {
         // Channels are exclusive; applyStateStyles clears the other.
@@ -558,12 +570,9 @@ class SceneBuilder {
 
         default: {
           // Registry-animatable props snap; handlers set dirty flags (#3).
-          const value = resolveStaticVars(decl.value, this.variablesMap);
           if (STATE_STRING_PROPERTIES.has(property)) {
             styles.discrete ??= [];
-            styles.discrete.push((n) =>
-              this.applyDeclaration(n, { ...decl, value }),
-            );
+            styles.discrete.push((n) => this.applyValue(n, property, value));
           } else if (getPropHandler(property)) {
             const parsed = this.parseAnimatableValue(property, value);
             if (parsed !== undefined) {
@@ -586,52 +595,60 @@ class SceneBuilder {
     return styles;
   }
 
+  // Static var()s set the base value; what the loop can drive live also gets a binding.
   private applyDeclaration(node: SceneNode, decl: Declaration): void {
-    const { property } = decl;
-    const value = STRUCTURAL_FOLD_PROPERTIES.has(property)
-      ? resolveStaticVars(decl.value, this.variablesMap)
-      : decl.value;
+    const { property, value } = decl;
 
     // Live 0..1 scrub source, kept unresolved so var() stays overridable.
     if (property === "animation-timeline") {
-      node.animationTimeline = decl.value;
+      node.animationTimeline = value;
       return;
     }
 
-    if (hasVariableReference(value)) {
-      const binding: PropertyBinding = { property, value };
-      // String props re-apply the resolved value through this switch each frame.
-      if (STRING_BINDABLE_PROPERTIES.has(property)) {
-        binding.applyString = (n, resolved) =>
-          this.applyDeclaration(n, { ...decl, value: resolved });
+    const folded = resolveStaticVars(value, this.variablesMap);
+    const isTransform = TRANSFORM_PROPERTIES.has(property);
+    // Transform and xywh() operands may be reactive inside the function.
+    const isReactive =
+      isTransform || property === "object-view-box"
+        ? transformHasVariable
+        : hasVariableReference;
+
+    // A bare time var() folds: the resolver knows no time units.
+    if (isReactive(property === "time-remap" ? folded : value)) {
+      if (isBindable(property)) {
+        const binding: PropertyBinding = { property, value };
+        // String props re-apply the resolved value each frame.
+        if (STRING_BINDABLE_PROPERTIES.has(property))
+          binding.applyString = (n, resolved) =>
+            this.applyValue(n, property, resolved);
+        node.bindings.push(binding);
       }
-      node.bindings.push(binding);
-      return;
+    } else if (isTransform) {
+      // Replays after an earlier binding of the same channels, so it still wins.
+      if (node.bindings.some((b) => TRANSFORM_PROPERTIES.has(b.property)))
+        node.bindings.push({ property, value });
+    } else if (node.bindings.some((b) => b.property === property)) {
+      node.bindings = node.bindings.filter((b) => b.property !== property);
     }
 
+    if (!isReactive(folded)) this.applyValue(node, property, folded);
+  }
+
+  private applyValue(node: SceneNode, property: string, value: Value): void {
     switch (property) {
-      // A reactive operand registers a per-frame binding instead.
       case "transform":
-        if (transformHasVariable(value)) {
-          node.bindings.push({ property, value });
-        } else {
-          extractTransform(value, (key, val) => {
-            node.transform[key] = val;
-          });
-        }
+        extractTransform(value, (key, val) => {
+          node.transform[key] = val;
+        });
         break;
 
       // CSS individual transform properties -> the same channels as transform:.
       case "translate":
       case "rotate":
       case "scale":
-        if (transformHasVariable(value)) {
-          node.bindings.push({ property, value });
-        } else {
-          extractIndividualTransform(property, value, (key, val) => {
-            node.transform[key] = val;
-          });
-        }
+        extractIndividualTransform(property, value, (key, val) => {
+          node.transform[key] = val;
+        });
         break;
 
       case "transform-origin":
@@ -647,15 +664,9 @@ class SceneBuilder {
         }
         break;
 
-      // xywh() skips the hasVariableReference check above; bind here.
       case "object-view-box":
-        if (node.shapeData.type === "image") {
-          if (isFunctionValue(value) && value.args.some(hasVariableReference)) {
-            node.bindings.push({ property, value });
-          } else {
-            node.shapeData.viewBox = extractImageViewBox(value);
-          }
-        }
+        if (node.shapeData.type === "image")
+          node.shapeData.viewBox = extractImageViewBox(value);
         break;
       case "font-family":
         if (node.shapeData.type === "text") {
