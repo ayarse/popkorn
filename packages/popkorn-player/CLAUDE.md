@@ -39,3 +39,8 @@ the renderer ones (paths relative to `src/`).
    blit. Masks are an ordered list of layers folded by `mask-composite`; the
    fold is built in the shared walk from nested `compositeMask` calls, so a
    backend never makes a mask decision. `drawText` carries `fontStyle`.
+8. **The rAF loop idles** once nothing can change (paused, finished, static)
+   and while off-screen. Anything that changes the picture from outside must
+   end in `RenderLoop.wake()`; anything that changes by itself must count in
+   `stillChanging()`. The wake paths are listed in `runtime/idle.test.ts`; add
+   new ones there.

@@ -66,6 +66,29 @@ export function sceneIsPerpetual(root: SceneNode): boolean {
   return !finite && someNode(root, (n) => n.animations.length > 0);
 }
 
+/** Root time of the last animation end or visibility edge; Infinity when it never settles. */
+// NOTE: any time-remap counts as never settling; mapping its curve back to root time would let it.
+export function sceneLastChange(root: SceneNode): number {
+  let last = 0;
+  // root time = scale * node time + offset
+  const visit = (node: SceneNode, scale: number, offset: number): void => {
+    const mark = (t: number, s: number, o: number): void => {
+      const at = s * t + o;
+      if (at > last) last = at;
+    };
+    if (node.timeRemap || node.timeRemapValue !== null) last = Infinity;
+    if (node.visibleFrom !== -Infinity) mark(node.visibleFrom, scale, offset);
+    if (node.visibleUntil !== Infinity) mark(node.visibleUntil, scale, offset);
+    const localScale = scale / node.timeScale;
+    const localOffset = offset + scale * node.timeOffset;
+    for (const a of node.animations)
+      mark(a.delay + a.duration * a.iterationCount, localScale, localOffset);
+    for (const child of node.children) visit(child, localScale, localOffset);
+  };
+  visit(root, 1, 0);
+  return last;
+}
+
 /** Does `value` read an input() whose path passes `test`, directly or through var()? */
 export function readsInput(
   value: Value,

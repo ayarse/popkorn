@@ -51,7 +51,8 @@ const MACHINE_SRC = `
 test('createHostApi.fire routes a declared trigger var to the resolver', () => {
   const rl = makeLoop(MACHINE_SRC);
   let woke = 0;
-  const api = createHostApi(() => rl, () => { woke++; });
+  rl.getVariableResolver().onChange = () => { woke++; };
+  const api = createHostApi(() => rl);
 
   expect(rl.getVariableResolver().getVariable('--tap')).toBe(false);
   api.fire('--tap');
@@ -62,7 +63,7 @@ test('createHostApi.fire routes a declared trigger var to the resolver', () => {
 
 test('createHostApi.fire routes an unknown name to a machine event', () => {
   const rl = makeLoop(MACHINE_SRC);
-  const api = createHostApi(() => rl, () => {});
+  const api = createHostApi(() => rl);
 
   api.fire('go'); // not a declared var => enqueueMachineEvent('go')
   // A live evaluation consumes the queued event and transitions a -> b.
@@ -76,7 +77,8 @@ test('createHostApi.fire routes an unknown name to a machine event', () => {
 test('createHostApi setVariable/getVariable round-trips and wakes', () => {
   const rl = makeLoop(MACHINE_SRC);
   let woke = 0;
-  const api = createHostApi(() => rl, () => { woke++; });
+  rl.getVariableResolver().onChange = () => { woke++; };
+  const api = createHostApi(() => rl);
 
   api.setVariable('--energy', 80);
   expect(api.getVariable('--energy')).toBe(80);
@@ -85,7 +87,7 @@ test('createHostApi setVariable/getVariable round-trips and wakes', () => {
 });
 
 test('createHostApi no-ops safely before the loop exists', () => {
-  const api = createHostApi(() => null, () => {});
+  const api = createHostApi(() => null);
   expect(() => api.setVariable('--x', 1)).not.toThrow();
   expect(api.getVariable('--x')).toBeUndefined();
   expect(() => api.fire('x')).not.toThrow();

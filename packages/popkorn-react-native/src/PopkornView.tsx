@@ -64,8 +64,6 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
     const loopRef = useRef<RenderLoop | null>(null);
     // Active viewport for mapping touches (scene <- device inverse).
     const vpRef = useRef<Viewport | null>(null);
-    // Breaks the frame loop's dormancy (see `wake` below) after a touch / host call.
-    const pokeRef = useRef<(() => void) | null>(null);
 
     // Event-out handlers read through refs so changing them never rebuilds the scene.
     const onStateChangeRef = useRef(onStateChange);
@@ -104,8 +102,6 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
 
       const bounds = Skia.XYWHRect(0, 0, width, height);
       let recorder = Skia.PictureRecorder();
-      // After a static scene's resting frame is delivered the canvas is unbound, so ticks do nothing.
-      let settled = false;
 
       // PictureRecorder is single-use, so each frame gets a fresh one.
       const bind = () => {
@@ -113,83 +109,19 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
         renderer.setCanvas(recorder.beginRecording(bounds));
       };
 
-      // Hand the just-recorded picture to the native view without touching React.
-      const push = () => {
+      bind();
+      // Hand each recorded frame to the native view without touching React; an idle loop draws none.
+      rl.setFrameCallback(() => {
         const api = getSkiaViewApi();
         const id = viewRef.current?.nativeId;
-        if (!api || id == null) return;
-        api.setJsiProperty(id, "picture", recorder.finishRecordingAsPicture());
-        api.requestRedraw(id);
-      };
-
-      // Frozen timeline time while paused (null when live), so a paused scene can go dormant.
-      let frozenAt: number | null = null;
-
-      // Rebind so the next live tick (machines + input edges) paints; redraw() here would re-freeze before it.
-      const wake = () => {
-        if (settled) {
-          settled = false;
-          bind();
-        } else if (frozenAt !== null) {
-          frozenAt = null;
-          bind();
+        if (api && id != null) {
+          api.setJsiProperty(
+            id,
+            "picture",
+            recorder.finishRecordingAsPicture(),
+          );
+          api.requestRedraw(id);
         }
-      };
-      pokeRef.current = wake;
-
-      // A non-data: image still decoding at settle/freeze: wake when it lands.
-      const wakeWhenImagesSettle = () => {
-        if (!renderer.hasPendingImages()) return;
-        renderer.whenImagesSettled().then(() => pokeRef.current?.());
-      };
-
-      bind();
-      rl.setFrameCallback(() => {
-        const isStatic = rl.isStatic();
-
-        // Dormant: resting frame already on screen and this tick painted nothing.
-        if (isStatic && settled) return;
-
-        if (isStatic) {
-          // First settled frame: deliver it, then unbind.
-          push();
-          renderer.setCanvas(null);
-          settled = true;
-          wakeWhenImagesSettle();
-          return;
-        }
-
-        if (settled) {
-          // Woke: canvas was unbound this tick; rebind and deliver next.
-          settled = false;
-          bind();
-          return;
-        }
-
-        // Paused: deliver one frame at the frozen instant, then stay dormant until time moves or a wake.
-        if (rl.paused) {
-          const t = rl.currentTime;
-          if (frozenAt === t) return; // dormant, nothing changed
-          if (frozenAt !== null) {
-            // dormant, but time moved (seek/wake): rebind, deliver next tick
-            frozenAt = null;
-            bind();
-            return;
-          }
-          push(); // canvas was bound: this instant is recorded — deliver it
-          renderer.setCanvas(null);
-          frozenAt = t;
-          wakeWhenImagesSettle();
-          return;
-        }
-        if (frozenAt !== null) {
-          // resumed from a dormant pause: rebind, deliver next tick
-          frozenAt = null;
-          bind();
-          return;
-        }
-
-        push();
         bind();
       });
 
@@ -200,12 +132,11 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
         rl.stop();
         loopRef.current = null;
         vpRef.current = null;
-        pokeRef.current = null;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [source, width, height, loop]);
 
-    // Pause/resume without teardown; rAF keeps running so touches and machines stay live.
+    // Pause/resume without teardown; touches and host calls still wake the loop.
     useEffect(() => {
       const rl = loopRef.current;
       if (!rl) return;
@@ -213,16 +144,8 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
       else rl.resume();
     }, [wantPaused]);
 
-    // Host API; getLoop/wake read through refs, so the handle is stable.
-    useImperativeHandle(
-      ref,
-      () =>
-        createHostApi(
-          () => loopRef.current,
-          () => pokeRef.current?.(),
-        ),
-      [],
-    );
+    // Host API; getLoop reads through a ref, so the handle is stable.
+    useImperativeHandle(ref, () => createHostApi(() => loopRef.current), []);
 
     // Touch -> shared cursor state; the loop derives click/pointer triggers and input(cursor.*). No hover on touch.
     const onTouch = (e: GestureResponderEvent) => {
@@ -237,14 +160,14 @@ export const PopkornView = forwardRef<PopkornViewRef, PopkornViewProps>(
       cursor.isDown = true;
       // Latch the press so a tap released before the next frame still produces an edge.
       cursor.pressed = true;
-      pokeRef.current?.();
+      rl.wake();
     };
 
     const onTouchEnd = () => {
       const rl = loopRef.current;
       if (!rl) return;
       rl.getInputTracker().getState().cursor.isDown = false;
-      pokeRef.current?.();
+      rl.wake();
     };
 
     return (

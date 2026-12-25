@@ -75,6 +75,7 @@ import {
   sceneHasTimeScoping,
   sceneIsPerpetual,
   sceneIsUnbounded,
+  sceneLastChange,
 } from "./scene-analysis.js";
 import {
   type MachineOutput,
@@ -99,6 +100,9 @@ type WrapperPass = "auto" | "inline" | "isolated";
 /** Mask content pass flags (constant, so the composite path doesn't allocate them). */
 const MASK_CONTENT: RenderOpts = { paintSource: true, skipMask: true };
 const MASK_SOURCE: RenderOpts = { paintSource: true };
+
+/** Live frames drawn after the last change; hover and `fire()` triggers settle one frame late. */
+const SETTLE_FRAMES = 2;
 
 /** A filtered node's per-frame composite plan, keyed by the transform/flags it was derived under. */
 interface FilterPlan {
@@ -167,6 +171,13 @@ export class RenderLoop {
   // Latched once per pass; cleared when the clock drops back inside the clip.
   private completeCallback: (() => void) | null = null;
   private hasCompleted: boolean = false;
+  // Root time past which no animation or visibility window changes anything.
+  private sceneEnd: number = 0;
+  // Live frames still owed before the rAF loop idles; wake() refills it.
+  private settle: number = 0;
+  private visible: boolean = true;
+  // Listened to between start() and stop().
+  private pageTargets: [EventTarget, string][] = [];
   // Stable beginNode/endNode keys; node.id isn't unique (classes, symbol expansion).
   private nodeKeys = new WeakMap<SceneNode, string>();
   private nextNodeKey = 0;
@@ -178,6 +189,33 @@ export class RenderLoop {
   constructor(renderer: Renderer, scheduler = new AnimationScheduler()) {
     this.renderer = renderer;
     this.scheduler = scheduler;
+    this.inputTracker.onInput = this.wake;
+    this.variableResolver.onChange = this.wake;
+  }
+
+  /** Draw again: restarts the rAF loop if it went idle. */
+  wake = (): void => {
+    this.settle = SETTLE_FRAMES;
+    this.schedule();
+  };
+
+  private schedule(): void {
+    if (this.isRunning && this.visible && this.animationFrameId === null)
+      this.animationFrameId = requestAnimationFrame(this.loop);
+  }
+
+  /** Off-screen players stop drawing; the timeline keeps wall-clock time, as in a background tab. */
+  setVisible(visible: boolean): void {
+    if (visible === this.visible) return;
+    this.visible = visible;
+    if (visible) this.wake();
+    else this.cancelFrame();
+  }
+
+  private cancelFrame(): void {
+    if (this.animationFrameId === null) return;
+    cancelAnimationFrame(this.animationFrameId);
+    this.animationFrameId = null;
   }
 
   getInputTracker(): InputTracker {
@@ -198,6 +236,8 @@ export class RenderLoop {
 
   setScene(root: SceneNode): void {
     this.sceneRoot = root;
+    // Anchor t = 0 here, so a draw before start() isn't at page-lifetime time.
+    if (!this.isRunning) this.scheduler.seek(0);
     this.nodeKeys = new WeakMap();
     this.nextNodeKey = 0;
     this.interactionManager.setScene(root);
@@ -218,6 +258,8 @@ export class RenderLoop {
     this.sceneUnbounded =
       sceneIsUnbounded(root) ||
       (!authored && !this.sceneTimeScoped && sceneIsPerpetual(root));
+    this.sceneEnd = sceneLastChange(root);
+    this.wake();
   }
 
   getStateMachineRunner(): StateMachineRunner {
@@ -241,19 +283,24 @@ export class RenderLoop {
     if (this.sceneRoot)
       this.machineRunner.setScene(
         this.sceneRoot,
-        enabled ? this.scheduler.time() : 0,
+        enabled ? this.currentTime : 0,
       );
+    this.wake();
   }
 
   /** Non-interactive only: hold `machine` in `state` (null = initial), entered at scene time 0. */
   setPreviewState(machine: string, state: string | null): boolean {
-    return !this.interactive && this.machineRunner.hold(machine, state, 0);
+    if (this.interactive || !this.machineRunner.hold(machine, state, 0))
+      return false;
+    this.wake();
+    return true;
   }
 
   /** Non-interactive only: show `node` (null clears) with its :hover or :active styles, snapped. */
   setPreviewPointer(node: SceneNode | null, kind: "hover" | "active"): boolean {
     if (this.interactive) return false;
     this.interactionManager.pin(node, kind);
+    this.wake();
     return true;
   }
 
@@ -278,24 +325,30 @@ export class RenderLoop {
   /** Enqueue an external `on event(name)` occurrence for the next live frame. */
   enqueueMachineEvent(name: string): void {
     // Dropped while non-interactive so nothing fires on resume.
-    if (this.interactive) this.machineRunner.enqueueEvent(name);
+    if (!this.interactive) return;
+    this.machineRunner.enqueueEvent(name);
+    this.wake();
   }
 
   setBackgroundColor(color: string | null): void {
     this.backgroundColor = color;
+    this.wake();
   }
 
   setSceneSize(width: number, height: number): void {
     this.sceneWidth = width;
     this.sceneHeight = height;
+    this.wake();
   }
 
   setViewport(matrix: Matrix3x3): void {
     this.viewport = matrix;
+    this.wake();
   }
 
   setClip(enabled: boolean): void {
     this.clipToScene = enabled;
+    this.wake();
   }
 
   /** Undimensioned scenes never clip. */
@@ -304,7 +357,10 @@ export class RenderLoop {
   }
 
   setLoop(enabled: boolean): void {
+    // An idle clock runs past the end it shows; continue from what is shown.
+    this.scheduler.seek(this.currentTime);
     this.looping = enabled;
+    this.wake();
   }
 
   setFrameCallback(cb: ((time: number) => void) | null): void {
@@ -339,6 +395,7 @@ export class RenderLoop {
 
   /** Repaint at the current time (resize while paused/stopped). */
   redraw(): void {
+    this.wake();
     this.drawFrame(performance.now());
   }
 
@@ -346,46 +403,64 @@ export class RenderLoop {
     if (this.isRunning) return;
     this.isRunning = true;
     this.scheduler.start();
+    this.settle = SETTLE_FRAMES;
+    this.pageTargets = pageTargets();
+    for (const [target, type] of this.pageTargets)
+      target.addEventListener(type, this.wake);
     this.loop(performance.now());
   }
 
   stop(): void {
     this.isRunning = false;
     this.scheduler.stop();
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId);
-      this.animationFrameId = null;
-    }
+    for (const [target, type] of this.pageTargets)
+      target.removeEventListener(type, this.wake);
+    this.pageTargets = [];
+    this.cancelFrame();
   }
 
   reset(): void {
     this.scheduler.start();
-    if (!this.isRunning) this.drawFrame(performance.now());
+    if (this.isRunning) this.wake();
+    else this.drawFrame(performance.now());
   }
 
-  /** Freeze the timeline; the loop keeps running so interaction stays live. */
+  /** Freeze the timeline; interaction stays live and wakes the idle loop. */
   pause(): void {
     this.scheduler.stop();
+    this.wake();
   }
 
   resume(): void {
     this.scheduler.resume();
+    this.wake();
   }
 
   /** Jump to `ms` and render that instant — works while paused or stopped. */
   seek(ms: number): void {
     const now = performance.now();
     this.scheduler.seek(ms, now);
+    this.wake();
     // Draw synchronously: a paused/backgrounded loop may never get another rAF tick.
     this.drawFrame(now);
   }
 
   get currentTime(): number {
-    return this.scheduler.time();
+    return this.foldTime(this.scheduler.time());
+  }
+
+  /** Elapsed time on the scene's own clock: a loop wraps, a play-once timeline holds at its end. */
+  private foldTime(t: number): number {
+    if (this.sceneUnbounded || this.sceneDuration <= 0) return t;
+    if (this.looping)
+      return this.scheduler.isPaused() ? t : wrapTime(t, this.sceneDuration);
+    return this.sceneTimeScoped ? t : Math.min(t, this.sceneDuration);
   }
 
   private loop = (timestamp: number): void => {
+    this.animationFrameId = null;
     if (!this.isRunning) return;
+    this.settle--;
 
     // `timestamp` anchors any transition a hover/active flip starts.
     const st = this.inputTracker.getState();
@@ -396,33 +471,42 @@ export class RenderLoop {
 
     // `live` gates machine evaluation and trigger reset so seek()/redraw() stay pure.
     this.drawFrame(timestamp, true);
-    this.animationFrameId = requestAnimationFrame(this.loop);
+    if (this.stillChanging()) this.settle = SETTLE_FRAMES;
+    if (this.settle > 0) this.schedule();
   };
+
+  /** Will the next frame differ with no outside input? */
+  private stillChanging(): boolean {
+    return (
+      this.clockMoves() ||
+      this.interactionManager.tweening ||
+      !!this.renderer.hasPendingImages?.()
+    );
+  }
+
+  private clockMoves(): boolean {
+    if (!this.sceneRoot || this.scheduler.isPaused()) return false;
+    if (this.sceneUnbounded) return true;
+    if (this.sceneDuration > 0) {
+      if (this.looping) return true;
+      if (!this.sceneTimeScoped) return !this.hasCompleted;
+    }
+    // The clock free-runs here: it matters until the last change, or while input(time) is read.
+    return this.currentTime < this.sceneEnd || this.variableResolver.readsTime;
+  }
 
   private drawFrame(now: number, live: boolean = false): void {
     // Invalidate the per-frame var() memo before machines or nodes resolve.
     this.variableResolver.beginFrame();
+    this.interactionManager.tweening = false;
     if (this.sceneRoot) {
-      let t = this.scheduler.time(now);
-      if (t < this.sceneDuration) this.hasCompleted = false;
-      // Wrap by re-anchoring the scheduler (keeps currentTime bounded); not while paused or unbounded.
-      if (this.looping && !this.scheduler.isPaused() && !this.sceneUnbounded) {
-        const wrapped = wrapTime(t, this.sceneDuration);
-        if (wrapped !== t) {
-          this.scheduler.seek(wrapped, now);
-          t = wrapped;
-        }
-      } else if (
-        !this.looping &&
-        !this.sceneTimeScoped &&
-        !this.sceneUnbounded &&
-        this.sceneDuration > 0 &&
-        t > this.sceneDuration
-      ) {
-        // Play once: hold at the end, re-anchored so the frozen frame is a pure function of time.
-        this.scheduler.seek(this.sceneDuration, now);
-        t = this.sceneDuration;
-        if (!this.hasCompleted) {
+      const elapsed = this.scheduler.time(now);
+      const t = this.foldTime(elapsed);
+      if (elapsed < this.sceneDuration) this.hasCompleted = false;
+      if (t !== elapsed) {
+        // Re-anchored, so the shown frame is a pure function of time.
+        this.scheduler.seek(t, now);
+        if (!this.looping && !this.hasCompleted) {
           this.hasCompleted = true;
           this.completeCallback?.();
         }
@@ -444,6 +528,8 @@ export class RenderLoop {
             variableResolver: this.variableResolver,
             pointerEvents: events,
           });
+          // One transition per frame: a chain of them needs the next frame.
+          if (outputs.length > 0) this.settle = SETTLE_FRAMES;
           if (this.machineEventCallback)
             for (const o of outputs) this.machineEventCallback(o);
         }
@@ -1303,6 +1389,23 @@ export class RenderLoop {
 }
 
 const EMPTY_DASH: number[] = [];
+
+/** Page events that change what a frame reads: `media.*` inputs and web fonts. Empty outside a browser. */
+function pageTargets(): [EventTarget, string][] {
+  const out: [EventTarget, string][] = [];
+  // React Native has a `window` with no events.
+  if (
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function"
+  )
+    out.push([window, "resize"]);
+  if (typeof matchMedia !== "undefined")
+    for (const q of ["(prefers-reduced-motion: reduce)", "(hover: hover)"])
+      out.push([matchMedia(q), "change"]);
+  if (typeof document !== "undefined" && document.fonts)
+    out.push([document.fonts, "loadingdone"]);
+  return out;
+}
 
 function isInvertedMode(mode: MaskMode): boolean {
   return mode === "alpha-invert" || mode === "luminance-invert";

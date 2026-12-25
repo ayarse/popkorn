@@ -94,7 +94,7 @@ All events are namespaced under `popkorn:`.
 | `popkorn:ready`     | `{ sceneRoot, duration }`  | the scene is parsed and ready (`duration` in ms). |
 | `popkorn:complete`  | none                       | a non-looping timeline reaches its end.           |
 | `popkorn:error`     | `{ error }`                | a parse, load, or initialization error occurs.    |
-| `popkorn:timeupdate`| `{ time, duration }`       | every rendered frame (drives external scrubbers). |
+| `popkorn:timeupdate`| `{ time, duration }`       | every drawn frame (drives external scrubbers).    |
 | `popkorn:click`     | `{ id, selector, path, x, y }` | a click lands on a shape (see below).             |
 
 `duration` is `Infinity` for an unbounded scene: one driven by a `@machine` or
@@ -103,6 +103,12 @@ Setting `:root { duration: 4s; }` gives an all-infinite scene a finite length
 (it wraps there); a machine scene stays unbounded. For an unbounded scene the
 web component hides its scrubber and time readout; if you drive your own
 scrubber off `popkorn:timeupdate`, guard for a non-finite `duration`.
+
+The player draws only when something can change. A paused, finished or static
+scene stops drawing, and so does one scrolled off-screen, so
+`popkorn:timeupdate` stops too. Input, a variable, a seek or a resize wakes it.
+Off-screen time still counts: a scene scrolled back into view is where it would
+have been, and a `popkorn:complete` that fell due meanwhile fires then.
 
 `popkorn:click` needs no opt-in: it fires for any scene when a press and
 release land on the same shape. `id` is the hit node's id (the nearest

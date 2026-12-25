@@ -380,7 +380,7 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     return this.pendingImages.settled();
   }
 
-  // True while an async (file/http) decode is in flight, so a dormant host can schedule a wake-up.
+  // True while an async (file/http) decode is in flight, so the loop keeps drawing until it lands.
   hasPendingImages(): boolean {
     return this.pendingImages.size > 0;
   }

@@ -68,6 +68,8 @@ export interface Renderer {
   ): void;
   // Resolves once no image decodes are in flight; offline export awaits it between seek and render.
   whenImagesSettled?(): Promise<void>;
+  // True while a decode is in flight; the loop keeps drawing until it lands.
+  hasPendingImages?(): boolean;
 
   // Clip the current node and its descendants to a region (in local space).
   clip(clip: ResolvedClip): void;

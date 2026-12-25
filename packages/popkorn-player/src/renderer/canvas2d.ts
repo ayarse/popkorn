@@ -296,6 +296,10 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     return this.pendingImages.settled();
   }
 
+  hasPendingImages(): boolean {
+    return this.pendingImages.size > 0;
+  }
+
   compositeMask(
     mode: MaskMode,
     drawContent: () => void,

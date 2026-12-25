@@ -45,6 +45,8 @@ export class PopkornPlayer extends HTMLElementBase {
   private sceneWidth: number = 400;
   private sceneHeight: number = 300;
 
+  private intersectionObserver: IntersectionObserver | null = null;
+  private onScreen = true;
   private resizeObserver: ResizeObserver | null = null;
   private _resizeRaf: number | null = null;
   private _lastSize: { bw: number; bh: number; dpr: number } | null = null;
@@ -203,6 +205,13 @@ export class PopkornPlayer extends HTMLElementBase {
       });
       this.resizeObserver.observe(this);
     }
+    if (typeof IntersectionObserver !== "undefined") {
+      this.intersectionObserver = new IntersectionObserver((entries) => {
+        this.onScreen = entries[entries.length - 1].isIntersecting;
+        this.renderLoop?.setVisible(this.onScreen);
+      });
+      this.intersectionObserver.observe(this);
+    }
 
     if (this._source) {
       this.initializePlayer();
@@ -210,6 +219,9 @@ export class PopkornPlayer extends HTMLElementBase {
   }
 
   disconnectedCallback() {
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
+    this.onScreen = true;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this._resizeRaf !== null) {
@@ -735,6 +747,8 @@ export class PopkornPlayer extends HTMLElementBase {
 
       this.syncSize();
 
+      this.renderLoop.setVisible(this.onScreen);
+
       // Autoplay off: the loop still runs for interaction, timeline frozen at 0.
       this.renderLoop.start();
       if (!this.autoplay) {
@@ -798,8 +812,8 @@ export class PopkornPlayer extends HTMLElementBase {
     this.renderLoop.setViewport(viewportMatrix(vp));
     this.renderLoop.getInputTracker().setViewport(vp, bw, bh);
 
-    // Paused/stopped: force a repaint; running loops repaint next frame.
-    if (!this.renderLoop.running) this.renderLoop.redraw();
+    // Resizing cleared the surface; repaint now, or an idle player shows a blank frame.
+    this.renderLoop.redraw();
   }
 
   // --- Controls ---

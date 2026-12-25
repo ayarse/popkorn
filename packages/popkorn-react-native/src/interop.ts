@@ -26,16 +26,12 @@ export function touchToScene(
 /** Host API over a lazily-read loop; `wake` breaks dormancy. Routing matches `<popkorn-player>`. */
 export function createHostApi(
   getLoop: () => RenderLoop | null,
-  wake: () => void,
 ): PopkornViewRef {
   const resolverOf = (): VariableResolver | null =>
     getLoop()?.getVariableResolver() ?? null;
   return {
     setVariable(name, value) {
-      const resolver = resolverOf();
-      if (!resolver) return;
-      resolver.setVariable(name, value);
-      wake();
+      resolverOf()?.setVariable(name, value);
     },
     getVariable(name) {
       return resolverOf()?.getVariable(name);
@@ -46,7 +42,6 @@ export function createHostApi(
       const resolver = rl.getVariableResolver();
       if (resolver.getVariable(name) !== undefined) resolver.fire(name);
       else rl.enqueueMachineEvent(name);
-      wake();
     },
   };
 }

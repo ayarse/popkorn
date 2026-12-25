@@ -43,6 +43,11 @@ export class VariableResolver {
   private varMemo: Map<string, Value | typeof VAR_UNDEFINED> = new Map();
   private varMemoEpoch = -1;
 
+  /** Called when a host sets or fires a variable. */
+  onChange: (() => void) | null = null;
+  /** `input(time)` was read since `beginFrame()`. */
+  readsTime = false;
+
   // One stable object so compiled calc() runs allocate nothing to reach the resolver.
   private readonly calcCtx = {
     resolveCalcVar: (name: string, fallback?: Value): Value =>
@@ -53,6 +58,7 @@ export class VariableResolver {
   /** Invalidate the var() memo; called at the top of every draw. */
   beginFrame(): void {
     this.frameEpoch++;
+    this.readsTime = false;
   }
 
   setVariables(variables: VariableDefinition[]): void {
@@ -70,6 +76,7 @@ export class VariableResolver {
         this.staticVariables.set(v.name, v.value);
       }
     }
+    this.onChange?.();
   }
 
   // Host API: author-declared `--variables` only; `input()` paths are read-only.
@@ -78,6 +85,7 @@ export class VariableResolver {
   setVariable(name: string, value: VariableValue): void {
     this.hostOverrides.set(normalizeVarName(name), value);
     this.frameEpoch++;
+    this.onChange?.();
   }
 
   /** Undefined for unknown names. */
@@ -90,6 +98,7 @@ export class VariableResolver {
   fire(name: string): void {
     this.firedTriggers.add(normalizeVarName(name));
     this.frameEpoch++;
+    this.onChange?.();
   }
 
   /** Must run once per frame after the node walk, so triggers are momentary. */
@@ -232,6 +241,7 @@ export class VariableResolver {
       case "scroll.progress":
         return this.inputState.scroll.progress;
       case "time":
+        this.readsTime = true;
         return this.inputState.time;
       default:
         if (path.startsWith("media.")) return resolveMedia(path);

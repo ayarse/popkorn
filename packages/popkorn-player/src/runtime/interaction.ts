@@ -294,6 +294,8 @@ export class InteractionManager {
   private hasInteractive = false;
   private transitions = new WeakMap<SceneNode, ActiveTransition>();
   private pinned: SceneNode | null = null;
+  /** A transition was still running in the last resolve walk; the loop clears it per frame. */
+  tweening = false;
 
   setScene(root: SceneNode): void {
     this.sceneRoot = root;
@@ -382,6 +384,7 @@ export class InteractionManager {
     }
 
     if (done) this.transitions.delete(node);
+    else this.tweening = true;
   }
 
   /** Also flips state-children (`#p:hover > #c`), anchored on this same flip. */

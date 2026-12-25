@@ -29,6 +29,9 @@ export class InputTracker {
     time: 0,
   };
 
+  /** Called after every pointer or scroll event. */
+  onInput: (() => void) | null = null;
+
   private canvas: HTMLCanvasElement | null = null;
   // Device px → scene coords, so hit-testing and input(cursor.*) survive fit/DPR.
   private viewport: Viewport = IDENTITY_VIEWPORT;
@@ -109,15 +112,18 @@ export class InputTracker {
     if (!scene) return;
     this.state.cursor.x = scene.x;
     this.state.cursor.y = scene.y;
+    this.onInput?.();
   };
 
   private handleMouseDown = (): void => {
     this.state.cursor.isDown = true;
     this.state.cursor.pressed = true;
+    this.onInput?.();
   };
 
   private handleMouseUp = (): void => {
     this.state.cursor.isDown = false;
+    this.onInput?.();
   };
 
   private handleScroll = (): void => {
@@ -128,6 +134,7 @@ export class InputTracker {
       document.documentElement?.scrollHeight ?? 0,
       window.innerHeight,
     );
+    this.onInput?.();
   };
 }
 
