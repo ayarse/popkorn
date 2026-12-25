@@ -194,6 +194,8 @@ export class PopkornPlayer extends HTMLElementBase {
   }
 
   connectedCallback() {
+    this.adoptEarlyProperties();
+
     if (typeof ResizeObserver !== "undefined") {
       // Coalesce resize bursts (splitter drags) into one realloc + repaint per frame.
       this.resizeObserver = new ResizeObserver(() => {
@@ -215,6 +217,21 @@ export class PopkornPlayer extends HTMLElementBase {
 
     if (this._source) {
       this.initializePlayer();
+    }
+  }
+
+  /** Properties set before the element was defined shadow the accessors; route them through. */
+  private adoptEarlyProperties(): void {
+    const own = this as unknown as Record<string, unknown>;
+    for (const name of [...PopkornPlayer.observedAttributes, "source"]) {
+      const early = Object.getOwnPropertyDescriptor(this, name);
+      if (!early) continue;
+      delete own[name];
+      if (name === "source") {
+        // Not the setter: connectedCallback initializes once for everything.
+        this._loadToken++;
+        this._source = early.value;
+      } else own[name] = early.value;
     }
   }
 
@@ -262,6 +279,7 @@ export class PopkornPlayer extends HTMLElementBase {
         this.refreshControls();
         break;
       case "fit":
+        this._lastSize = null;
         this.syncSize();
         break;
       case "interactive":
@@ -403,7 +421,9 @@ export class PopkornPlayer extends HTMLElementBase {
   }
 
   play(): void {
-    this.renderLoop?.start();
+    if (this.renderLoop?.running) this.renderLoop.resume();
+    else this.renderLoop?.start();
+    this.syncPlayButton();
   }
 
   stop(): void {

@@ -24,6 +24,9 @@ The simplest way to render a scene is the custom element from `@popkorn/player`.
 </script>
 ```
 
+The order doesn't matter: a `.source` set before the module has loaded is picked
+up when it does.
+
 Give it a scene two ways: set the `.source` property to scene text (as above), or
 point the `src` attribute at a file to fetch.
 
@@ -63,7 +66,7 @@ point the `src` attribute at a file to fetch.
 
 | Method                       | Description                                                   |
 | ---------------------------- | -------------------------------------------------------------- |
-| `play()`                     | Start or resume playback.                                       |
+| `play()`                     | Start playback, or resume it after `pause()`.                   |
 | `stop()`                     | Stop playback.                                                  |
 | `reset()`                    | Reset animations to their start.                                |
 | `pause()`                    | Freeze the timeline (interaction stays live).                   |

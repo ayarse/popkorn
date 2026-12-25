@@ -292,3 +292,129 @@ test("preview state and pointer survive a rebuild while their targets exist", ()
     e.done();
   }
 });
+
+// A bare instance with attributes, a canvas and the reflected DOM calls initializePlayer needs.
+function headlessPlayer(attrs: Record<string, string> = {}) {
+  const events: string[] = [];
+  const player = Object.create(PopkornPlayer.prototype) as PopkornPlayer;
+  const node = () => ({ style: {}, addEventListener() {} });
+  let draws = 0;
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get: (t, k: string) => {
+      if (k in t) return t[k];
+      if (k === "canvas") return canvas;
+      return () => {
+        if (k === "clearRect") draws++;
+      };
+    },
+  });
+  const canvas = {
+    ...node(),
+    width: 0,
+    height: 0,
+    removeEventListener() {},
+    getContext: () => ctx,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }),
+  };
+  Object.assign(player, {
+    canvas,
+    controlsEl: node(),
+    playBtn: {},
+    scrub: { style: {} },
+    timeEl: { style: {} },
+    pendingVariables: new Map(),
+    previewStates: new Map(),
+    previewPointer: null,
+    onScreen: true,
+    svg: null,
+    _source: "",
+    _loadToken: 0,
+    _lastSize: null,
+    _lastCursor: "",
+    style: { setProperty() {} },
+    isConnected: true,
+    getAttribute: (n: string) => attrs[n] ?? null,
+    setAttribute: (n: string, v: string) => {
+      const old = attrs[n] ?? null;
+      attrs[n] = v;
+      player.attributeChangedCallback(n, old, v);
+    },
+    dispatchEvent: (e: Event) => events.push(e.type),
+  });
+  return { player, events, draws: () => draws };
+}
+
+const PLAY_ONCE = `:root { width: 100px; height: 100px; overflow: visible; }
+  #a { type: rect; width: 5px; height: 5px; fill: #f00; animation: m 1s; }
+  @keyframes m { to { x: 50px; } }`;
+
+function withPage(fn: () => void) {
+  const g = globalThis as Record<string, unknown>;
+  const saved = [g.window, g.requestAnimationFrame, g.cancelAnimationFrame];
+  g.window = { addEventListener() {}, removeEventListener() {} };
+  g.requestAnimationFrame = () => 1;
+  g.cancelAnimationFrame = () => {};
+  try {
+    fn();
+  } finally {
+    [g.window, g.requestAnimationFrame, g.cancelAnimationFrame] = saved;
+  }
+}
+
+test("properties set before the element is defined are picked up on connect", () =>
+  withPage(() => {
+    const { player, events } = headlessPlayer();
+    // What an un-upgraded element holds: plain own properties.
+    for (const [k, value] of Object.entries({
+      source: PLAY_ONCE,
+      loop: true,
+      fit: "cover",
+    }))
+      Object.defineProperty(player, k, {
+        value,
+        configurable: true,
+        writable: true,
+        enumerable: true,
+      });
+    player.connectedCallback();
+    expect(Object.keys(player)).not.toContain("source");
+    expect(player.source).toBe(PLAY_ONCE);
+    expect(player.loop).toBe(true);
+    expect(player.fit).toBe("cover");
+    expect(events.filter((e) => e === "popkorn:ready").length).toBe(1);
+    // The page is older than the 1s scene; it still hasn't completed.
+    expect(events).not.toContain("popkorn:complete");
+    player.disconnectedCallback();
+  }));
+
+test("play() resumes from where pause() stopped, and starts an autoplay=false player", () =>
+  withPage(() => {
+    const { player } = headlessPlayer({ autoplay: "false" });
+    player.source = PLAY_ONCE;
+    expect(player.paused).toBe(true);
+    player.play();
+    expect(player.paused).toBe(false);
+    player.pause();
+    player.seek(400);
+    player.play();
+    expect(player.paused).toBe(false);
+    expect(player.currentTime).toBeGreaterThanOrEqual(400);
+    player.stop();
+  }));
+
+test("changing fit re-fits and redraws a paused player", () =>
+  withPage(() => {
+    const { player, draws } = headlessPlayer();
+    player.source = PLAY_ONCE;
+    player.pause();
+    const at = () =>
+      (player as unknown as { renderLoop: RenderLoop }).renderLoop
+        .getInputTracker()
+        .sceneToClient(0, 0);
+    expect(at()).toEqual({ x: 50, y: 0 });
+    const before = draws();
+    player.fit = "fill";
+    expect(draws()).toBeGreaterThan(before);
+    expect(at()).toEqual({ x: 0, y: 0 });
+    player.stop();
+  }));
