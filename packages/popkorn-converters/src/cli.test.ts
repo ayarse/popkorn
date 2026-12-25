@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -50,7 +50,7 @@ function writeBatch(withBad: boolean): string {
   return dir;
 }
 
-async function run(args: string[]) {
+async function run(args: string[], cli = CLI) {
   // Route the child's stdout/stderr to real files via shell redirection. Bun's
   // own pipe/fd capture drops child stdout when the parent is the bun-test
   // runner (a Bun quirk — even `bun -e "console.log"` comes back empty), so we
@@ -58,7 +58,7 @@ async function run(args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "popkorn-io-"));
   const outPath = join(dir, "out");
   const errPath = join(dir, "err");
-  const quoted = [CLI, ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`);
+  const quoted = [cli, ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`);
   const proc = Bun.spawn(
     ["sh", "-c", `bun ${quoted.join(" ")} >'${outPath}' 2>'${errPath}'`],
     { stdout: "ignore", stderr: "ignore" },
@@ -94,4 +94,21 @@ test("--batch exits nonzero when a file fails", async () => {
   const { stdout, code } = await run(["--batch", writeBatch(true)]);
   expect(code).not.toBe(0);
   expect(stdout).toContain("failed 1");
+});
+
+test("starts through a symlink, as an npm bin, and names node as its runtime", async () => {
+  const link = join(mkdtempSync(join(tmpdir(), "popkorn-bin-")), "popkorn");
+  symlinkSync(CLI, link);
+  const { stdout } = await run([writeDoc()], link);
+  expect(stdout).toContain("type: rect");
+  expect(readFileSync(CLI, "utf8")).toStartWith("#!/usr/bin/env node\n");
+});
+
+test("JSON that is not a Lottie is refused in one line", async () => {
+  const p = join(mkdtempSync(join(tmpdir(), "popkorn-cli-")), "in.json");
+  writeFileSync(p, '{"name":"package"}');
+  const { stdout, stderr, code } = await run([p]);
+  expect(code).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr.trim()).toBe(`${p}: not a Lottie animation (no layers list)`);
 });

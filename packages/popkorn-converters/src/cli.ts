@@ -1,18 +1,26 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Unified CLI over the lottie/svg conversion cores. Format is picked from the
  * file extension (.json → lottie, .svg → svg) — same dispatch the demo's Import
  * button uses — so there's no --from flag to restate what the extension says.
  *
- *   bun packages/popkorn-converters/src/cli.ts <in.json|in.svg> [-o out.css] [--validate]
- *   bun packages/popkorn-converters/src/cli.ts --batch <dir> [--validate]   # walks by extension
+ *   popkorn-convert <in.json|in.svg> [-o out.css] [--validate]
+ *   popkorn-convert --batch <dir>   # walks by extension, prints a report
+ *
+ * In this repo, run it as `bun packages/popkorn-converters/src/cli.ts`.
  *
  * Node/Bun-only (fs, path, process) — kept out of the *2popkorn.ts cores so they
  * stay importable from browser code (the demo's Lottie/SVG import).
  */
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import * as figma from "./figma2popkorn.js";
 import * as lottie from "./lottie2popkorn.js";
 import * as svg from "./svg2popkorn.js";
@@ -163,14 +171,21 @@ function main() {
   const input = positional[0];
   if (!input) {
     console.error(
-      "usage: bun packages/popkorn-converters/src/cli.ts <in.json|in.svg> [-o out.css] [--validate] [--symbols]",
+      "usage: popkorn-convert <in.json|in.svg> [-o out.css] [--validate] [--symbols]",
     );
     console.error(
-      "       bun packages/popkorn-converters/src/cli.ts --batch <dir> [--validate] [--symbols]",
+      "       popkorn-convert --batch <dir> [--symbols]   (report only)",
     );
     process.exit(1);
   }
-  const { css, warnings, blocked } = convertFile(input, symbols);
+  let converted: ReturnType<typeof convertFile>;
+  try {
+    converted = convertFile(input, symbols);
+  } catch (e: any) {
+    console.error(`${input}: ${e.message}`);
+    process.exit(1);
+  }
+  const { css, warnings, blocked } = converted;
 
   // --validate is a report-only mode: it converts, checks the result, and prints
   // a report — it never emits CSS (no stdout dump, no -o write). Exits nonzero
@@ -198,5 +213,9 @@ function main() {
   for (const b of blocked) console.error(`blocked: ${b}`);
 }
 
-// Only run the CLI when executed directly, so tests can import helpers.
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+// Only run the CLI when executed directly; npm starts it through a symlink.
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+)
+  main();

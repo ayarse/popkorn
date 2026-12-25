@@ -68,7 +68,7 @@ For batch work or a build step, the importer ships as `popkorn-convert` in
 popkorn-convert animation.json -o animation.css   # Lottie -> Popkorn
 popkorn-convert logo.svg -o logo.css              # SVG -> Popkorn
 popkorn-convert --validate animation.json         # report only: list what won't convert, write no CSS
-popkorn-convert --batch ./animations              # convert a whole folder
+popkorn-convert --batch ./animations              # report only: check every file in a folder, write no CSS
 popkorn-convert --symbols animation.json          # Lottie: write large repeated parts once
 ```
 

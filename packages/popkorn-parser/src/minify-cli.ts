@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 // Minify/format/crush a Popkorn file via parse → serialize; byte counts go to stderr.
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "./parser.js";

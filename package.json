@@ -17,7 +17,7 @@
     "lint": "biome check",
     "format": "biome check --write",
     "typecheck": "bun --filter @popkorn/parser --filter @popkorn/player --filter @popkorn/playground --filter @popkorn/converters typecheck",
-    "convert": "./packages/popkorn-converters/src/cli.ts"
+    "convert": "bun packages/popkorn-converters/src/cli.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
