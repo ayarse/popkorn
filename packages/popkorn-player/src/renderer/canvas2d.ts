@@ -77,6 +77,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   private blendScratch = new Map<number, CanvasRenderingContext2D | null>();
   // Area of rasters blitted or stored this frame.
   private rasterFrameArea = 0;
+  // Set until endFrame; still set at beginFrame means the last frame threw mid-draw.
+  private frameOpen = false;
 
   constructor(canvas: HTMLCanvasElement) {
     super();
@@ -89,6 +91,13 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   }
 
   beginFrame(): void {
+    if (this.frameOpen) {
+      // Assigning a dimension resets the context's leaked saves, clips and blends.
+      const { width, height } = this.main.canvas;
+      this.main.canvas.width = width;
+      this.resize(width, height);
+    }
+    this.frameOpen = true;
     this.rasterFrame++;
     this.rasterFrameArea = 0;
     // Reset to device space BEFORE clearRect, or the letterbox band keeps stale pixels.
@@ -97,7 +106,9 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     this.ctx.globalAlpha = 1;
   }
 
-  endFrame(): void {}
+  endFrame(): void {
+    this.frameOpen = false;
+  }
 
   // The CSS keyword is the globalCompositeOperation, except `normal` -> `source-over`.
   // NOTE: a single-paint node's blend outside CHEAP_BLENDS still hits Firefox's slow path; routing it through blendInScratch needs a per-shape composite.

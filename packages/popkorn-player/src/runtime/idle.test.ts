@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { parse } from "@popkorn/parser";
 import type { Renderer } from "../renderer/interface.js";
 import { buildSceneGraph } from "../scene/builder.js";
@@ -313,4 +313,26 @@ test("off-screen: no frames, the clock keeps running, and completion lands on re
   loop.setVisible(true);
   run(100);
   expect(loop.currentTime).toBe(300);
+});
+
+test("a throwing frame is logged once and playback goes on", () => {
+  let bad = true;
+  let drawn = 0;
+  const { loop } = load(`#a { ${BOX} animation: move 1s infinite; } ${MOVE}`, {
+    drawRect: () => {
+      if (bad) throw new Error("boom");
+      drawn++;
+    },
+  });
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    loop.start();
+    run(160);
+    expect(error).toHaveBeenCalledTimes(1);
+    bad = false;
+    run(160);
+    expect(drawn).toBe(10);
+  } finally {
+    error.mockRestore();
+  }
 });

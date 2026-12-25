@@ -176,6 +176,7 @@ export class RenderLoop {
   // Live frames still owed before the rAF loop idles; wake() refills it.
   private settle: number = 0;
   private visible: boolean = true;
+  private lastFrameError: string | null = null;
   // Listened to between start() and stop().
   private pageTargets: [EventTarget, string][] = [];
   // Stable beginNode/endNode keys; node.id isn't unique (classes, symbol expansion).
@@ -238,6 +239,7 @@ export class RenderLoop {
     this.sceneRoot = root;
     // Anchor t = 0 here, so a draw before start() isn't at page-lifetime time.
     if (!this.isRunning) this.scheduler.seek(0);
+    this.lastFrameError = null;
     this.nodeKeys = new WeakMap();
     this.nextNodeKey = 0;
     this.interactionManager.setScene(root);
@@ -462,15 +464,24 @@ export class RenderLoop {
     if (!this.isRunning) return;
     this.settle--;
 
-    // `timestamp` anchors any transition a hover/active flip starts.
-    const st = this.inputTracker.getState();
-    this.pointerClippedOut = this.clippedOut(st.cursor.x, st.cursor.y);
-    if (this.interactive)
-      this.interactionManager.update(st, timestamp, this.pointerClippedOut);
-    else this.interactionManager.release(timestamp);
+    try {
+      // `timestamp` anchors any transition a hover/active flip starts.
+      const st = this.inputTracker.getState();
+      this.pointerClippedOut = this.clippedOut(st.cursor.x, st.cursor.y);
+      if (this.interactive)
+        this.interactionManager.update(st, timestamp, this.pointerClippedOut);
+      else this.interactionManager.release(timestamp);
 
-    // `live` gates machine evaluation and trigger reset so seek()/redraw() stay pure.
-    this.drawFrame(timestamp, true);
+      // `live` gates machine evaluation and trigger reset so seek()/redraw() stay pure.
+      this.drawFrame(timestamp, true);
+    } catch (error) {
+      // One bad frame must not end playback, nor log 60 times a second.
+      const message = String(error);
+      if (message !== this.lastFrameError)
+        console.error("[popkorn] frame failed", error);
+      this.lastFrameError = message;
+    }
+
     if (this.stillChanging()) this.settle = SETTLE_FRAMES;
     if (this.settle > 0) this.schedule();
   };
@@ -537,10 +548,13 @@ export class RenderLoop {
 
       this.resolveNode(this.sceneRoot, t, now, t);
     }
-    this.render();
-    // fire() triggers read true for exactly this frame; reset after the whole walk.
-    if (live) this.variableResolver.endFrame();
-    this.frameCallback?.(this.currentTime);
+    try {
+      this.render();
+    } finally {
+      // fire() triggers read true for exactly this frame; reset after the whole walk.
+      if (live) this.variableResolver.endFrame();
+      this.frameCallback?.(this.currentTime);
+    }
   }
 
   /** base → bindings → :state() → animation → interaction; `t` is inherited scoped time, `machineTime` global. */

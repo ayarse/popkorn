@@ -204,6 +204,7 @@ test("past budget within one frame, a capture draws through instead of evicting 
       r.cacheComposite!(key, "s", region, () => drawn++);
     r.cacheComposite!("e", "s", region, () => drawn++);
     expect(drawn).toBe(1);
+    r.endFrame();
   }
   expect(rasters.length).toBe(4);
 });
