@@ -70,6 +70,7 @@ export function createExportLoop(
   loop.setScene(root);
   loop.setSceneSize(stageWidth, stageHeight);
   loop.setViewport(viewport);
+  loop.setBackgroundColor(ast.canvas?.background ?? null);
   loop.getVariableResolver().setVariables(ast.variables);
 
   // Export range, NOT `loop.duration`: an unbounded scene reports Infinity to
@@ -88,7 +89,7 @@ export function createExportLoop(
     );
   }
 
-  return { ast, canvas, renderer, loop, width, height, duration };
+  return { canvas, renderer, loop, width, height, duration };
 }
 
 /**

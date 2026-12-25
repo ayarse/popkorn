@@ -60,6 +60,8 @@ export function createOnion(
     "gif",
     { durationMs: 0, scale: 4, maxScale: (w, h) => MAX_SIDE / Math.max(w, h) },
   );
+  // A ghost is the moving shapes only, never the stage behind them.
+  loop.setBackgroundColor(null);
   const root = loop.getScene();
   if (root) hideStill(root);
   out.width = width;

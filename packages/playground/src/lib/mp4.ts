@@ -10,16 +10,11 @@ import {
 } from "@/lib/export-common";
 import { avcCodec, evenDim, maxMp4Scale, planMp4 } from "@/lib/mp4-plan";
 
-/** H.264 carries no alpha; a transparent/absent stage background composites to white. */
-function resolveBackground(bg: string | undefined): string {
-  return !bg || bg === "transparent" ? "#ffffff" : bg;
-}
-
 /**
  * Render `source` offline to a downloadable H.264 MP4 (Uint8Array of file bytes).
  * Same seek-driven walk as the GIF exporter, feeding a WebCodecs
- * `VideoEncoder` muxed by mp4-muxer. Each frame is composited onto the stage
- * background first, since H.264 has no alpha.
+ * `VideoEncoder` muxed by mp4-muxer. Each frame is composited onto white first,
+ * since H.264 has no alpha.
  */
 export async function exportMp4(
   source: string,
@@ -38,15 +33,14 @@ export async function exportMp4(
     maxScale: maxMp4Scale,
     round: evenDim,
   });
-  const { ast, canvas, loop, width, height, duration } = scene;
+  const { canvas, loop, width, height, duration } = scene;
   const plan = planMp4(duration);
   const times = Array.from({ length: plan.frameCount }, (_, i) =>
     Math.min(i * plan.delayMs, duration),
   );
 
-  // Composite target: fill the (opaque) background, then draw the (transparent)
-  // scene canvas on top, so the encoder never sees premultiplied-against-black.
-  const background = resolveBackground(ast.canvas?.background);
+  // Composite target: fill white, then draw the (possibly transparent) scene
+  // canvas on top, so the encoder never sees premultiplied-against-black.
   const composite = makeCanvas(width, height);
   const cctx = composite.getContext("2d")!;
 
@@ -81,7 +75,7 @@ export async function exportMp4(
       throwIfAborted(signal);
       loop.seek(times[i]);
 
-      cctx.fillStyle = background;
+      cctx.fillStyle = "#ffffff";
       cctx.fillRect(0, 0, width, height);
       cctx.drawImage(canvas as unknown as CanvasImageSource, 0, 0);
 
