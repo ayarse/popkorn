@@ -284,3 +284,58 @@ test("crush inlines a path var whose other refs sit in merged duplicate @keyfram
   expect(out).toContain('d:"m0 0 10 10"');
   expect(out).not.toContain("var(");
 });
+
+test("crush gives an id and a class different short names", () => {
+  const out = parse(
+    crush(`
+      .cutter { type: circle; r: 8px; }
+      #box { type: rect; width: 20px; height: 20px; mask: #cutter; }
+    `),
+  );
+  const [cutter, box] = out.rules;
+  expect(cutter.selector.name).not.toBe(box.selector.name);
+  expect(box.declarations.find((d) => d.property === "mask")?.value).toEqual({
+    type: "keyword",
+    value: `#${cutter.selector.name}`,
+  });
+});
+
+test("crush never hands out a short name an undeclared @keyframes reference uses", () => {
+  const out = crush(`
+    @keyframes spin { 0% { rotate: 0deg; } }
+    #x { type: rect; animation: a 1s; }
+    #y { type: rect; animation: spin 1s; }
+  `);
+  expect(out).toContain("animation:a 1s");
+  expect(kfNames(out)).toEqual(["b"]);
+});
+
+test("crush keeps a @keyframes name that travels through a var()", () => {
+  const out = crush(`
+    :root { --anim: spin; }
+    @keyframes twin { 0% { rotate: 0deg; } }
+    @keyframes spin { 0% { rotate: 0deg; } }
+    #x { type: rect; animation-name: var(--anim); }
+    #y { type: rect; animation: var(--none, twin) 1s; }
+  `);
+  expect(kfNames(out)).toEqual(["twin", "spin"]);
+});
+
+test("crush leaves a color alone when an id is spelled the same", () => {
+  const out = crush(`
+    #fade { type: circle; r: 8px; fill: #fade; }
+    #box { type: rect; width: 5px; fill: #fff; mask: #fade; }
+  `);
+  expect(out).toContain("fill:#fade");
+  expect(out).toMatch(/#a\{.*mask:#a\b/);
+});
+
+test("crush keeps a repeat copy's suffix on overrides and references", () => {
+  const out = crush(`
+    #dot { type: circle; r: 8px; repeat: 3; }
+    #dot-2 { fill: #f00; }
+    #box { type: rect; width: 5px; mask: #dot-3; }
+  `);
+  expect(out).toContain("#a-2{fill:#f00}");
+  expect(out).toContain("mask:#a-3");
+});

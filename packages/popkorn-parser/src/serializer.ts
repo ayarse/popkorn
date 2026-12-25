@@ -59,6 +59,19 @@ function num(n: number): string {
   return s;
 }
 
+// Inverse of the parser's readString.
+function escapeString(s: string, quote: string): string {
+  return s.replace(/[\\"'\n\r]/g, (ch) =>
+    ch === "\n"
+      ? "\\n"
+      : ch === "\r"
+        ? "\\r"
+        : ch === "\\" || ch === quote
+          ? `\\${ch}`
+          : ch,
+  );
+}
+
 function fmtValue(v: Value, min: boolean): string {
   switch (v.type) {
     case "length":
@@ -70,10 +83,12 @@ function fmtValue(v: Value, min: boolean): string {
       return v.value;
     case "string": {
       const q = v.value.includes('"') ? "'" : '"';
-      return q + v.value + q;
+      return q + escapeString(v.value, q) + q;
     }
     case "variable":
-      return `var(${v.name})`;
+      return v.fallback
+        ? `var(${v.name}${sep(min)}${fmtValue(v.fallback, min)})`
+        : `var(${v.name})`;
     case "calc":
       // A bare min()/max()/clamp() serializes as itself, not `calc(min(...))`.
       return v.expr.type === "calc-function"

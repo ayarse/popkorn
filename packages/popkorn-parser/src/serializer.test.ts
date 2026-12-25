@@ -185,3 +185,26 @@ test("multi-layer mask + mask-composite round-trip in both modes", () => {
   expect(refs?.length).toBe(2);
   for (const ref of refs ?? []) expect(ids).toContain(ref.slice(1));
 });
+
+test("strings with quotes, backslashes and line breaks round-trip", () => {
+  const value = "a\"b'c\\d\ne\r\tf\\n\\";
+  const sheet = parse("#t { type: text; content: 'x'; }");
+  sheet.rules[0].declarations[1].value = { type: "string", value };
+  for (const opts of [{}, { minify: true }, { crush: true }]) {
+    const back = parse(serialize(sheet, opts));
+    expect(back.diagnostics).toEqual([]);
+    expect(back.rules[0].declarations[1].value).toEqual({
+      type: "string",
+      value,
+    });
+  }
+});
+
+test("var() fallbacks round-trip, nested ones included", () => {
+  const src =
+    "#a { type: circle; r: var(--r, 40px); fill: var(--a, var(--b, rgb(1, 2, 3))); cx: calc(var(--x, 2px) * 2); }";
+  for (const minify of [false, true])
+    expect(sansPos(parse(serialize(parse(src), { minify })))).toEqual(
+      sansPos(parse(src)),
+    );
+});

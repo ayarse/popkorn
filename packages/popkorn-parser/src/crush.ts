@@ -57,10 +57,20 @@ function isHexColorShaped(s: string): boolean {
 // One rename namespace; `prefix` keeps custom properties' `--` (`--brand` → `--a`).
 class Renamer {
   private map = new Map<string, string>();
+  private kept = new Set<string>();
   private readonly gen = makeNameGen();
   constructor(private readonly prefix = "") {}
   add(name: string): void {
-    if (!this.map.has(name)) this.map.set(name, this.prefix + this.gen());
+    if (this.map.has(name)) return;
+    let short: string;
+    do short = this.prefix + this.gen();
+    while (this.kept.has(short));
+    this.map.set(name, short);
+  }
+  // Leave `name` as it is and never hand it out; call before any add().
+  keep(name: string): void {
+    this.kept.add(name);
+    this.map.set(name, name);
   }
   // Point `name` at `target`'s crushed name (target must already be added).
   alias(name: string, target: string): void {
@@ -75,8 +85,8 @@ class Renamer {
 }
 
 interface Maps {
-  ids: Renamer;
-  classes: Renamer;
+  // Ids and classes share one namespace: the scene looks nodes up by either name.
+  nodes: Renamer;
   keyframes: Renamer;
   defines: Renamer;
   vars: Renamer;
@@ -86,12 +96,13 @@ interface Maps {
 export function crush(sheet: StyleSheet): StyleSheet {
   sheet = compactPaths(sheet);
   const maps: Maps = {
-    ids: new Renamer(),
-    classes: new Renamer(),
+    nodes: new Renamer(),
     keyframes: new Renamer(),
     defines: new Renamer(),
     vars: new Renamer("--"),
   };
+
+  keepAmbiguousNames(sheet, maps);
 
   // Var uses are registered too: they may name a var only the host declares.
   for (const def of sheet.definitions) maps.defines.add(def.name);
@@ -129,7 +140,7 @@ function dedupeKeyframes(kfs: KeyframeRule[], maps: Maps): KeyframeRule[] {
     const body = keyframesBodyKey(renameKeyframes(kf, keyed));
     const survivor = survivorByBody.get(body);
     if (survivor === undefined) survivorByBody.set(body, name);
-    else aliasOf.set(name, survivor);
+    else if (!maps.keyframes.has(name)) aliasOf.set(name, survivor);
   }
   const kept = kfs.filter((kf) => !aliasOf.has(kf.name));
   for (const kf of kept) maps.keyframes.add(kf.name);
@@ -303,9 +314,39 @@ function compactPaths(sheet: StyleSheet): StyleSheet {
 
 // --- pass 1: collect ------------------------------------------------------
 
+// Names a rename can't follow stay put: what a var() may carry into `animation` or `mask`, plus
+// @keyframes named like a keyword and references to undeclared @keyframes.
+function keepAmbiguousNames(sheet: StyleSheet, maps: Maps): void {
+  const declared = new Set(sheet.keyframes.map((kf) => kf.name));
+  for (const name of declared)
+    if (!isKeyframeNameToken(name)) maps.keyframes.keep(name);
+  const keepAll = (v: Value): void => {
+    someValue(v, (x) => {
+      if (x.type === "keyword" || x.type === "string")
+        maps.keyframes.keep(x.value);
+      else if (x.type === "color") maps.nodes.keep(x.value.slice(1));
+      return false;
+    });
+  };
+  mapSheetValues(sheet, (property, value) => {
+    if (property.startsWith("--")) keepAll(value);
+    const animation = property === "animation" || property === "animation-name";
+    someValue(value, (x) => {
+      if (x.type === "variable" && x.fallback) keepAll(x.fallback);
+      if (
+        animation &&
+        (x.type === "keyword" || x.type === "string") &&
+        !declared.has(x.value)
+      )
+        maps.keyframes.keep(x.value);
+      return false;
+    });
+    return value;
+  });
+}
+
 function collectSelector(sel: Selector, maps: Maps): void {
-  if (sel.type === "id") maps.ids.add(sel.name);
-  else if (sel.type === "class") maps.classes.add(sel.name);
+  if (sel.type !== "root") maps.nodes.add(sel.name);
 }
 
 function collectRuleSites(rule: Rule | DefinitionRule, maps: Maps): void {
@@ -345,9 +386,17 @@ function collectMachineSites(m: MachineRule, maps: Maps): void {
 // --- pass 2: rewrite ------------------------------------------------------
 
 function renameSelector(sel: Selector, maps: Maps): Selector {
-  if (sel.type === "id") return { ...sel, name: maps.ids.get(sel.name) };
-  if (sel.type === "class") return { ...sel, name: maps.classes.get(sel.name) };
-  return sel;
+  return sel.type === "root" ? sel : { ...sel, name: nodeName(sel.name, maps) };
+}
+
+// `#dot-3` overrides or references a `repeat:` copy of `#dot`, so it keeps the suffix.
+function nodeName(name: string, maps: Maps): string {
+  const copy = /^(.+)(-\d+)$/.exec(name);
+  if (copy) {
+    const base = nodeName(copy[1], maps);
+    if (base !== copy[1] || maps.nodes.has(base)) return base + copy[2];
+  }
+  return maps.nodes.get(name);
 }
 
 function renameRule(rule: Rule, maps: Maps): Rule {
@@ -401,13 +450,22 @@ function renameDecl(d: Declaration, maps: Maps): Declaration {
   // Context-sensitive references: which token is a name depends on the property.
   if (d.property === "animation" || d.property === "animation-name")
     return { ...d, property, value: renameAnimationValue(d.value, maps) };
+  // A hex-shaped id (`#fade`) lexes as a color; mask takes no colors.
+  if (d.property === "mask")
+    return {
+      ...d,
+      property,
+      value: mapValue(renameValue(d.value, maps), (x) =>
+        x.type === "color" ? renameIdRef(x, maps) : undefined,
+      ),
+    };
   if (d.property === "use")
     return { ...d, property, value: renameKeyword(d.value, maps.defines) };
 
   return { ...d, property, value: renameValue(d.value, maps) };
 }
 
-// Rewrites var() names and `#id` refs, incl. hex-shaped ids the parser lexed as colors.
+// Rewrites var() names and `#id` refs.
 // A random() `ident` is a sharing key, not a declared --var: left as-is.
 function renameValue(v: Value, maps: Maps): Value {
   return mapValue(v, (x) => {
@@ -417,7 +475,7 @@ function renameValue(v: Value, maps: Maps): Value {
         name: maps.vars.get(x.name),
         fallback: x.fallback && renameValue(x.fallback, maps),
       };
-    if (x.type === "keyword" || x.type === "color") return renameIdRef(x, maps);
+    if (x.type === "keyword") return renameIdRef(x, maps);
     return undefined;
   });
 }
@@ -425,9 +483,9 @@ function renameValue(v: Value, maps: Maps): Value {
 // A known `#id` → its crushed name; real colors and keywords unchanged.
 function renameIdRef(v: KeywordValue | ColorValue, maps: Maps): Value {
   const raw = v.value;
-  if (raw.startsWith("#") && maps.ids.has(raw.slice(1)))
-    return { ...v, value: "#" + maps.ids.get(raw.slice(1)) };
-  return v;
+  return raw.startsWith("#")
+    ? { ...v, value: "#" + nodeName(raw.slice(1), maps) }
+    : v;
 }
 
 // Rewrites only tokens naming a known @keyframes.
@@ -476,7 +534,7 @@ function renameTrigger(tr: MachineTrigger, maps: Maps): MachineTrigger {
   if (tr.kind === "pointer" && tr.target.type === "id")
     return {
       ...tr,
-      target: { ...tr.target, name: maps.ids.get(tr.target.name) },
+      target: { ...tr.target, name: nodeName(tr.target.name, maps) },
     };
   return tr;
 }
