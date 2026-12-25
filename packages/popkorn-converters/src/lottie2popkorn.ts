@@ -518,6 +518,7 @@ type Sample = Partial<{
   outerRoundness: number;
   innerRoundness: number;
   d: string;
+  raw: string[]; // declarations already written out, for values that aren't plain numbers
   clipPath: string; // full clip-path list value, e.g. `path('…') path('…')`
 }>;
 
@@ -758,6 +759,8 @@ interface AnimSpec {
 interface Rule extends BaseRule {
   channels: Channel[];
   children: Rule[];
+  /** Copies its `repeat:` makes; each adds `-1`…`-n` to every id below. */
+  copies?: number;
   // One anim per animated channel, so each keeps its own keyframe times and
   // per-segment easing (emitted as a comma-separated `animation:` list). Distinct
   // transform components (translate/rotate/scale/opacity) never share a timeline.
@@ -768,8 +771,10 @@ interface Rule extends BaseRule {
 // Converter
 // ---------------------------------------------------------------------------
 
+// The player refuses more copies than this from one `repeat:`.
+const MAX_COPIES = 10000;
+
 const BLOCKED_MODIFIERS: Record<string, string> = {
-  rp: "repeater (rp)",
   rd: "round-corners (rd)",
   op: "offset-path modifier (op)",
   zz: "zig-zag (zz)",
@@ -2779,6 +2784,22 @@ export class Converter {
     // Hidden items (hd:true) contribute neither geometry nor paint style.
     items = items.filter((it) => !(it && it.hd));
 
+    // A repeater copies everything above it, so those items become one group.
+    const at = items.map((it) => it?.ty).lastIndexOf("rp");
+    if (at >= 0) {
+      const rp = items[at];
+      if (prop(rp.c)?.animated) {
+        this.blocked.add("repeater with an animated copy count (rp)");
+        const rest = items.filter((it) => it !== rp);
+        return this.processItems(rest, prefix, inherited);
+      }
+      const nm = rp.nm || "repeater";
+      items = [
+        { ty: "gr", nm, it: items.slice(0, at), rp },
+        ...items.slice(at + 1),
+      ];
+    }
+
     const fills: FillStyle[] = [];
     let strokes: StrokeStyle[] = [];
     const depth = inherited.depth + 1;
@@ -2987,6 +3008,19 @@ export class Converter {
         const gid = this.uniqueId(
           prefix + "-" + (it.nm ? it.nm : `g${dcount++}`),
         );
+        const style: InheritedStyle = {
+          fill: after(fills, idx) ?? outerFill,
+          stroke: hoistStroke
+            ? null
+            : (after(strokes, idx) ?? inherited.stroke),
+          trims: trimsAt(idx),
+          depth,
+        };
+        if (it.rp) {
+          const rule = this.buildRepeater(it, gid, style, after(fills, idx));
+          if (rule) placed.push({ pos: idx, rule });
+          return;
+        }
         const grp: Rule = {
           id: gid,
           type: "group",
@@ -2996,14 +3030,6 @@ export class Converter {
         };
         const tr = (it.it || []).find((x: any) => x.ty === "tr");
         if (tr) this.applyTransform(trToKs(tr), grp, 0);
-        const style: InheritedStyle = {
-          fill: after(fills, idx) ?? outerFill,
-          stroke: hoistStroke
-            ? null
-            : (after(strokes, idx) ?? inherited.stroke),
-          trims: trimsAt(idx),
-          depth,
-        };
         if (
           tr &&
           (style.stroke || style.fill?.color.includes("gradient(")) &&
@@ -3129,6 +3155,170 @@ export class Converter {
       .sort((a, b) => a.pos - b.pos)
       .map((p) => p.rule)
       .reverse();
+  }
+
+  /**
+   * A repeater and the items it copies, as a `repeat:` node. `--i` counts the steps from the
+   * original; lottie-web moves copy i by p·i, then scales by s^i and turns by r·i about the anchor.
+   */
+  private buildRepeater(
+    { rp, it: items }: { rp: any; it: any[] },
+    id: string,
+    style: InheritedStyle,
+    fillBelow: FillStyle | null,
+  ): Rule | null {
+    let n = Math.ceil(prop(rp.c)?.at(0)[0] ?? 0);
+    if (!(n >= 1)) return null;
+    if (n > MAX_COPIES) {
+      this.warnOnce(`repeater of ${n} copies cut to ${MAX_COPIES}`);
+      n = MAX_COPIES;
+    }
+    const tr = rp.tr ?? {};
+    const [o, p, r, s, a] = [
+      prop(rp.o),
+      spatialProp(prop(tr.p)),
+      prop(tr.r),
+      prop(tr.s),
+      prop(tr.a),
+    ];
+    if (a?.animated)
+      this.warnOnce(`animated anchor on '${id}' baked to its first value`);
+
+    const node = (id: string, children: Rule[] = []): Rule => ({
+      id,
+      type: "group",
+      decls: [],
+      channels: [],
+      children,
+    });
+    const copy = node(this.uniqueId(`${id}-copy`));
+    copy.copies = n;
+    // Composite 1 stacks the original on top; Popkorn paints the last copy on top.
+    copy.decls.push(
+      `repeat: ${n}`,
+      rp.m === 1
+        ? "--i: calc(sibling-count() - sibling-index())"
+        : "--i: calc(sibling-index() - 1)",
+    );
+
+    const offsetAt = (t: number) => o?.at(t)[0] ?? 0;
+    const times = (v: number, unit: string, t: number) => {
+      const off = offsetAt(t);
+      const i = off
+        ? `(var(--i) ${off < 0 ? "-" : "+"} ${num(Math.abs(off), 4)})`
+        : "var(--i)";
+      return v ? `calc(${i} * ${num(v, 4)}${unit})` : `0${unit}`;
+    };
+    const scaleAt = (t: number) => {
+      const v = s?.at(t) ?? [];
+      return [(v[0] ?? 100) / 100, (v[1] ?? v[0] ?? 100) / 100];
+    };
+    const power = (k: number, t: number) => {
+      const off = offsetAt(t),
+        whole = Math.trunc(off),
+        part = 1 + (k - 1) * Math.abs(off - whole);
+      // What the offset alone scales by; a fractional step is linear in lottie-web.
+      const base = k ** whole * (off < 0 ? 1 / part : part);
+      if (k === 1) return "1";
+      const grow = `pow(${num(k, 4)}, var(--i))`;
+      return base === 1 ? grow : `calc(${num(base, 4)} * ${grow})`;
+    };
+    const scales =
+      !!s && (s.animated || scaleAt(0).some((k) => Math.abs(k - 1) > 1e-6));
+    const turns = !!r && (r.animated || !!r.at(0)[0]);
+    const evenly = (s?.kfs ?? [{ t: 0 }]).every(({ t }) => {
+      const [x, y] = scaleAt(t);
+      return Math.abs(x - y) < 1e-6;
+    });
+    // Popkorn turns after scaling, so an uneven scale keeps its turn in an inner group.
+    const inner =
+      scales && turns && !evenly ? node(this.uniqueId(`${id}-turn`)) : copy;
+    if (inner !== copy) copy.children.push(inner);
+
+    const statics = new Map<Rule, string[]>();
+    const put = (
+      rule: Rule,
+      priority: number,
+      props: (Prop | null)[],
+      curved: boolean,
+      text: (t: number) => string,
+    ) => {
+      if (props.some((x) => x?.animated))
+        rule.channels.push({
+          priority,
+          kfs: mergeTracks(props, curved),
+          sample: (t) => ({ raw: [`transform: ${text(t)}`] }),
+        });
+      else statics.set(rule, [...(statics.get(rule) ?? []), text(0)]);
+    };
+    if (p && (p.animated || p.at(0).slice(0, 2).some(Boolean)))
+      put(copy, 5, [p, o], p.animated && !!o?.animated, (t) => {
+        const [x = 0, y = 0] = p.at(t);
+        return `translate(${times(x, "px", t)}, ${times(y, "px", t)})`;
+      });
+    if (turns)
+      put(
+        inner,
+        3,
+        [r, o],
+        r!.animated && !!o?.animated,
+        (t) => `rotate(${times(r!.at(t)[0] || 0, "deg", t)})`,
+      );
+    if (scales)
+      put(copy, 4, [s, o], true, (t) => {
+        const [x, y] = scaleAt(t);
+        return x === y
+          ? `scale(${power(x, t)})`
+          : `scale(${power(x, t)}, ${power(y, t)})`;
+      });
+    const [ax = 0, ay = 0] = a?.at(0) ?? [];
+    for (const rule of new Set([copy, inner])) {
+      if ((ax || ay) && (scales || turns))
+        rule.decls.push(`transform-origin: ${num(ax)}px ${num(ay)}px`);
+      const tf = statics.get(rule);
+      if (tf) rule.decls.push(`transform: ${tf.join(" ")}`);
+    }
+
+    // A style outside the repeater ignores the copies' fade.
+    const paints = ["fl", "gf", "st", "gs"];
+    if (items.some((x) => paints.includes(x?.ty)) || hasNested(items, paints)) {
+      // lottie-web fades from the top copy down, whichever end the original is at.
+      const [from, to] = (rp.m === 1 ? ["so", "eo"] : ["eo", "so"]).map((k) =>
+        prop(tr[n === 1 ? "so" : k]),
+      );
+      const fade = (t: number) => {
+        const [x, y] = [from, to].map((v) => (v?.at(t)[0] ?? 100) / 100);
+        if (x === y) return num(x, 3);
+        const sign = y < x ? "-" : "+";
+        return `calc(${num(x, 3)} ${sign} ${num(Math.abs(y - x), 3)} * var(--i) / (sibling-count() - 1))`;
+      };
+      if (from?.animated || to?.animated)
+        copy.channels.push({
+          priority: 2,
+          kfs: mergeTracks([from, to]),
+          sample: (t) => ({ raw: [`opacity: ${fade(t)}`] }),
+        });
+      else if (fade(0) !== "1") copy.decls.push(`opacity: ${fade(0)}`);
+    }
+
+    if (scales && (style.stroke || style.fill?.color.includes("gradient(")))
+      this.warnOnce(
+        "a stroke or gradient outside a scaled group scales with that group",
+      );
+    const grown = Math.max(1, maxScale(tr.s)) ** (n - 1);
+    inner.children.push(
+      ...this.scoped(Math.min(grown, 1e6), () =>
+        this.processItems(items, copy.id, style),
+      ),
+    );
+    if (!inner.children.length) return null;
+    const under = style.trims.length
+      ? null
+      : this.outerFillUnder({ it: items }, copy.id, fillBelow, null);
+    if (under) inner.children.unshift(under.rule);
+    this.finalizeAnim(copy);
+    if (inner !== copy) this.finalizeAnim(inner);
+    return node(id, [copy]);
   }
 
   /** Run `fn` with enough decimals for content drawn `k` times larger. */
@@ -3738,6 +3928,7 @@ function declsFromSample(s: Sample): string[] {
     out.push(`inner-roundness: ${num(s.innerRoundness)}%`);
   if (s.d !== undefined) out.push(`d: '${s.d}'`);
   if (s.clipPath !== undefined) out.push(`clip-path: ${s.clipPath}`);
+  if (s.raw) out.push(...s.raw);
   return out;
 }
 
@@ -4229,11 +4420,13 @@ function collectStrokeableDraws(items: any[], stIdx: number): any[] | null {
       if (!it || it.hd) continue;
       if (it.ty === "gr") {
         const tr = (it.it || []).find((x: any) => x.ty === "tr");
-        if (!isIdentityTr(tr)) {
+        if (it.rp || !isIdentityTr(tr)) {
           ok = false;
           return;
         }
         walk(it.it || []);
+      } else if (it.ty === "rp") {
+        ok = false;
       } else if (
         it.ty === "rc" ||
         it.ty === "el" ||
@@ -4391,15 +4584,24 @@ function dropHeldStops(blocks: AnimSpec["blocks"]): AnimSpec["blocks"] {
 function shortenIds(top: Rule[]): void {
   const taken = new Set<string>();
   const renamed = new Map<string, string>();
+  // What the repeats around a rule add to its id, one entry per copy.
+  let suffixes = [""];
   const unique = (...names: string[]): string => {
     const base = names[names.length - 1];
-    let name = names.find((x) => !taken.has(x));
-    for (let n = 2; !name; n++)
-      if (!taken.has(`${base}-${n}`)) name = `${base}-${n}`;
+    const free = (x: string) =>
+      !taken.has(x) && suffixes.every((s) => !taken.has(x + s));
+    let name = names.find(free);
+    for (let n = 2; !name; n++) if (free(`${base}-${n}`)) name = `${base}-${n}`;
     taken.add(name);
+    for (const s of suffixes) taken.add(name + s);
     return name;
   };
   const visit = (r: Rule, parentOld: string, parentNew: string): void => {
+    const outer = suffixes;
+    if (r.copies)
+      suffixes = outer.flatMap((s) =>
+        Array.from({ length: r.copies! }, (_, i) => `${s}-${i + 1}`),
+      );
     const old = r.id;
     const local = old.startsWith(`${parentOld}-`)
       ? old.slice(parentOld.length + 1)
@@ -4410,6 +4612,7 @@ function shortenIds(top: Rule[]): void {
         : unique(old);
     renamed.set(old, r.id);
     for (const c of r.children) visit(c, old, r.id);
+    suffixes = outer;
   };
   // Layer names are claimed first, so a nested shape never takes one.
   for (const r of top) taken.add(r.id);
@@ -4442,9 +4645,42 @@ const SYMBOL_MIN_SAVING = 500;
 
 /** Move groups with identical children into `@define` blocks, largest first, leaving `use:` behind. */
 function extractSymbols(top: Rule[]): string[] {
-  const masked = new Set<string>();
+  // Where each rule sits, as `/2/0`, and which ids each one's masks name.
+  const paths = new Map<string, string>();
+  const refs: { from: string; to: string }[] = [];
+  const locate = (r: Rule, path: string): void => {
+    paths.set(r.id, path);
+    for (const d of r.decls)
+      if (d.startsWith("mask:"))
+        for (const m of d.matchAll(/#([\w-]+)/g))
+          refs.push({ from: path, to: m[1] });
+    r.children.forEach((c, i) => {
+      locate(c, `${path}/${i}`);
+    });
+  };
+  top.forEach((r, i) => {
+    locate(r, `/${i}`);
+  });
   const ownText = (r: Rule): string =>
-    serializeRule({ ...r, id: "", children: [] }, 0, true);
+    serializeRule({ ...r, id: "", children: [] }, 0, true).replace(
+      /^\s*mask:.*$/m,
+      (d) => d.replace(/#[\w-]+/g, "#"),
+    );
+  /** What the masks inside a part name, comparable between copies; null when it can't be a symbol. */
+  const maskKey = (r: Rule): string | null => {
+    const root = `${paths.get(r.id)}/`;
+    const names: string[] = [];
+    for (const { from, to } of refs) {
+      const target = paths.get(to) ?? "";
+      const local = target.startsWith(root);
+      if (from.startsWith(root)) {
+        // Inside another symbol, only that symbol's own rules can name its parts.
+        if (!local && inSymbol.has(r)) return null;
+        names.push(local ? target.slice(root.length) : `#${to}`);
+      } else if (local) return null;
+    }
+    return names.join();
+  };
   // Equal numbers mean equal subtrees, ids aside.
   const numbers = new Map<string, number>();
   const keyOf = (text: string): number => {
@@ -4459,9 +4695,6 @@ function extractSymbols(top: Rule[]): string[] {
   }
   const groups = new Map<string, Group>();
   const scan = (r: Rule): { key: number; size: number } => {
-    for (const d of r.decls)
-      if (d.startsWith("mask:"))
-        for (const m of d.matchAll(/#([\w-]+)/g)) masked.add(m[1]);
     const kids = r.children.map(scan);
     const size = kids.reduce((n, k) => n + k.size, 0);
     const inner = kids.map((k) => k.key).join();
@@ -4476,27 +4709,32 @@ function extractSymbols(top: Rule[]): string[] {
   top.forEach(scan);
 
   const dropped = new Set<Rule>();
-  const drop = (r: Rule): void => {
+  const inSymbol = new Set<Rule>();
+  const mark = (r: Rule, set: Set<Rule>): void => {
     for (const c of r.children) {
-      dropped.add(c);
-      drop(c);
+      set.add(c);
+      mark(c, set);
     }
   };
-  // NOTE: mask refs aren't namespaced per instance, so a part holding its own mask source stays written out.
-  const holdsMaskSource = (r: Rule): boolean =>
-    r.children.some((c) => masked.has(c.id) || holdsMaskSource(c));
 
   const defs: Rule[] = [];
   for (const g of [...groups.values()].sort((a, b) => b.size - a.size)) {
-    const rules = g.rules.filter((r) => !dropped.has(r));
-    if ((rules.length - 1) * g.size < SYMBOL_MIN_SAVING) continue;
-    if (rules.some(holdsMaskSource)) continue;
-    const { id, type, children } = rules[0];
-    defs.push({ id, type, children, decls: [], channels: [] });
-    rules.slice(1).forEach(drop);
-    for (const r of rules) {
-      r.use = id;
-      r.children = [];
+    if ((g.rules.length - 1) * g.size < SYMBOL_MIN_SAVING) continue;
+    const alike = new Map<string, Rule[]>();
+    for (const r of g.rules) {
+      const key = dropped.has(r) ? null : maskKey(r);
+      if (key !== null) alike.set(key, [...(alike.get(key) ?? []), r]);
+    }
+    for (const rules of alike.values()) {
+      if ((rules.length - 1) * g.size < SYMBOL_MIN_SAVING) continue;
+      const { id, type, children } = rules[0];
+      defs.push({ id, type, children, decls: [], channels: [] });
+      mark(rules[0], inSymbol);
+      for (const r of rules.slice(1)) mark(r, dropped);
+      for (const r of rules) {
+        r.use = id;
+        r.children = [];
+      }
     }
   }
   // Written last, so a symbol holding another one shows its `use:`.

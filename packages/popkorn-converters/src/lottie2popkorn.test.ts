@@ -3895,14 +3895,131 @@ test("symbols: a reused precomp is written once and builds the same scene", () =
     expect(shape(css, t)).toEqual(shape(plain, t));
 });
 
-test("symbols: a part holding its own mask source stays written out", () => {
-  const css = reusedComp([
+test("symbols: a part holding its own mask source becomes one, and each copy keeps its mask", () => {
+  const layers = [
     bulk({ ind: 1, nm: "Matte", td: 1 }),
     pLayer([pRect, pFill], { ind: 2, nm: "Content", tt: 1 }),
+  ];
+  const css = reusedComp(layers);
+  expect(css.match(/use: Use2;/g)).toHaveLength(2);
+  expect(css.match(/mask: #/g)).toHaveLength(1);
+  const masks = (src: string) => {
+    const nodes: SceneNode[] = [];
+    const walk = (n: SceneNode) => {
+      nodes.push(n);
+      n.children.forEach(walk);
+    };
+    walk(sceneAt(src, 0));
+    return nodes.map((n) => (n.mask ? nodes.indexOf(n.mask.source) : null));
+  };
+  expect(masks(css).filter((m) => m !== null)).toHaveLength(2);
+  expect(masks(css)).toEqual(masks(reusedComp(layers, false)));
+});
+
+const repeater = (c: object, tr: object = {}, x: object = {}) => ({
+  ty: "rp",
+  c,
+  o: pst(0),
+  m: 2,
+  tr: { p: pst([0, 0]), so: pst(100), eo: pst(100), ...tr },
+  ...x,
+});
+const copiesAt = (shapes: object[], ms = 0) => {
+  const r = convert(shapeDoc(shapes));
+  const copies: SceneNode[] = [];
+  const walk = (n: SceneNode) => {
+    if (/copy-\d+$/.test(n.id)) copies.push(n);
+    n.children.forEach(walk);
+  };
+  walk(sceneAt(r.css, ms));
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  return {
+    ...r,
+    copies: copies.map(({ transform: t, opacity }) =>
+      [t.translateX, t.rotate, t.scaleX, opacity].map(round),
+    ),
+  };
+};
+
+test("a repeater becomes repeat:, stepping each copy", () => {
+  const tr = { p: pst([10, 0]), r: pst(30), s: pst([50, 50]), eo: pst(0) };
+  const below = copiesAt([RECT(), FILL(), repeater(pst(3), tr, { m: 1 })]);
+  expect(below.blocked).toEqual([]);
+  expect(below.warnings).toEqual([]);
+  expect(below.css).toContain("repeat: 3;");
+  // Composite 1 keeps the original on top, so it comes last.
+  const [first, second, third] = [
+    [0, 0, 1, 1],
+    [10, 30, 0.5, 0.5],
+    [20, 60, 0.25, 0],
+  ];
+  expect(below.copies).toEqual([third, second, first]);
+  const above = copiesAt([RECT(), FILL(), repeater(pst(3), tr)]);
+  expect(above.copies.map((c) => c[0])).toEqual([0, 10, 20]);
+  // As in lottie-web, the fade runs from the top copy down.
+  expect(above.copies.map((c) => c[3])).toEqual([0, 0.5, 1]);
+});
+
+test("a repeater's offset shifts every step, and a part step scales linearly", () => {
+  const tr = { p: pst([10, 0]), s: pst([50, 50]) };
+  const at = (o: number) =>
+    copiesAt([RECT(), FILL(), repeater(pst(2), tr, { o: pst(o) })]).copies.map(
+      (c) => [c[0], c[2]],
+    );
+  expect(at(1.5)).toEqual([
+    [15, 0.375],
+    [25, 0.188],
   ]);
-  expect(css).toContain("mask: #");
-  expect(validate(css)).toEqual([]);
-  expect(parse(css).definitions.every((d) => d.name !== "Use2")).toBe(true);
+  expect(at(-1)).toEqual([
+    [-10, 2],
+    [0, 1],
+  ]);
+});
+
+test("an animated repeater moves each copy by its own share", () => {
+  const p = {
+    a: 1,
+    k: [
+      { t: 0, s: [0, 0], h: 0 },
+      { t: 30, s: [40, 0] },
+    ],
+  };
+  const { copies, blocked } = copiesAt(
+    [RECT(), FILL(), repeater(pst(3), { p })],
+    500,
+  );
+  expect(blocked).toEqual([]);
+  expect(copies.map((c) => c[0])).toEqual([0, 20, 40]);
+});
+
+test("styles below a repeater paint every copy, and repeaters stack", () => {
+  const one = copiesAt([RECT(), repeater(pst(3), { eo: pst(0) }), FILL()]);
+  expect(one.css).toContain("fill: #");
+  // The fill is outside, so the copies' fade doesn't reach it.
+  expect(one.copies.map((c) => c[3])).toEqual([1, 1, 1]);
+  const two = convert(
+    shapeDoc([RECT(), FILL(), repeater(pst(3)), repeater(pst(2))]),
+  );
+  expect(two.css.match(/repeat: /g)).toHaveLength(2);
+  expect(validate(two.css)).toEqual([]);
+});
+
+test("an animated copy count is reported, not guessed; zero copies draw nothing", () => {
+  const c = {
+    a: 1,
+    k: [
+      { t: 0, s: [1] },
+      { t: 30, s: [5] },
+    ],
+  };
+  const animated = copiesAt([RECT(), FILL(), repeater(c)]);
+  expect(animated.blocked).toEqual([
+    "repeater with an animated copy count (rp)",
+  ]);
+  expect(animated.css).toContain("type: rect");
+  expect(copiesAt([RECT(), FILL(), repeater(pst(0))]).css).not.toContain(
+    "type: rect",
+  );
 });
 
 test("symbols: small repeats are left alone", () => {

@@ -97,6 +97,9 @@ transparent masks become `mask` with `mask-composite` over hidden source
 shapes. Layer blend modes map to `mix-blend-mode` (Add becomes `plus-lighter`).
 Hidden layers paint nothing but still parent and matte.
 
+Repeaters become [`repeat:`](reference.md#repeat--sibling-math) nodes, so the
+copy count stays one number you can edit.
+
 Static text layers come across (font, weight, italic, size, fill, stroke,
 justification, and all-caps), though text exports back to Lottie as
 shapes rather than text layers. Real-world files, including minified Bodymovin output, are
@@ -117,8 +120,8 @@ Some features have no equivalent in Popkorn and are skipped. The converter
 emits a **warning naming what it dropped**, and everything that does map still
 produces a working scene.
 
-- **Lottie:** JavaScript expressions, and the shape modifiers repeater, round
-  corners, offset path, zig-zag, and pucker/bloat: the converter ignores the
+- **Lottie:** JavaScript expressions, a repeater whose copy count is animated,
+  and the shape modifiers round corners, offset path, zig-zag, and pucker/bloat: the converter ignores the
   modifier and marks the file as blocked (merge-path union works; its subtract,
   intersect, and exclude modes are blocked too). Layer styles and the Hard Mix
   blend mode warn and are dropped, and a one-axis Gaussian blur warns and blurs

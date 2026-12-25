@@ -76,8 +76,8 @@ larger copy of the path behind it with `filter: blur(...)`. For an inset ring
 on a group, nest a stroked shape inside it.
 
 For shape modifiers, merge-path union works. Subtract and intersect don't, and
-neither do the repeater, offset-path, zig-zag, pucker/bloat and round-corners
-modifiers (a Lottie file that uses them is imported without the modifier and
+neither do the offset-path, zig-zag, pucker/bloat and round-corners
+modifiers, or a repeater with an animated copy count (a Lottie file that uses them is imported without the modifier and
 reported as blocked). Bake the result into the `path` data instead, or express
 a subtract as an `evenodd` fill or an inverted mask.
 
