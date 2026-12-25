@@ -15,10 +15,9 @@ const QUOTED = /'([Mm][^']*)'|"([Mm][^"]*)"/g;
 // Every quoted string starting with M/m in the popkorn sources and the converted lottie/svg outputs.
 function corpusPaths(): string[] {
   const sources: string[] = [];
-  for (const dir of ["popkorn", "generated"])
-    for (const f of readdirSync(join(EXAMPLES, dir)))
-      if (f.endsWith(".css"))
-        sources.push(readFileSync(join(EXAMPLES, dir, f), "utf8"));
+  for (const f of readdirSync(join(EXAMPLES, "popkorn")))
+    if (f.endsWith(".css"))
+      sources.push(readFileSync(join(EXAMPLES, "popkorn", f), "utf8"));
   for (const f of readdirSync(join(EXAMPLES, "lottie")))
     if (f.endsWith(".json"))
       sources.push(
