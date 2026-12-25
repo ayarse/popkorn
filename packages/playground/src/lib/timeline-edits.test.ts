@@ -857,3 +857,24 @@ test("a linear() easing goes in and out of the shorthand whole", () => {
   );
   expect(ok(setAnimationTimingFunction(out, "#d", "b", "ease"))).toBe(src);
 });
+
+test("a new track on a symbol instance keeps the symbol's animation", () => {
+  const src = `:root { duration: 4s; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@define s { type: rect; opacity: 0.5; animation: spin 1s linear infinite; }
+@define late { type: rect; animation: spin 1s; animation-delay: -1s; }
+#i { use: s; }
+#j { use: late; }`;
+  const r = addAnimation(src, "#i", "opacity", 1000, "1");
+  if (!r.ok) throw new Error(r.error);
+  expect(r.source).toContain(
+    "#i { use: s; animation: spin 1s linear infinite, i-opacity 4s linear; }",
+  );
+  // The symbol already drives transform, and a longhand can't be copied into a list.
+  expect(addAnimation(src, "#i", "transform", 1000, "rotate(5deg)")).toEqual({
+    ok: false,
+    error:
+      "'transform' is already animated by 'spin', which comes from its symbol",
+  });
+  expect(addAnimation(src, "#j", "opacity", 1000, "1").ok).toBe(false);
+});

@@ -19,6 +19,7 @@ import {
   fail,
   getDeclarations,
   indentAt,
+  inheritedDeclarations,
   isEditTrack,
   parseCurrent,
   parseSelectorArg,
@@ -1479,9 +1480,26 @@ export function addAnimation(
   const resolved = resolveDeclarations(cur.sheet.rules, selector);
   if ("error" in resolved) return fail(resolved.error);
   const decls = resolved.declarations;
-  if (decls.some((d) => d.property === "animation-name"))
+  // What plays now: the last shorthand, the symbol's included, and any longhand after it.
+  const inherited = inheritedDeclarations(source, selector);
+  const all = [...inherited, ...decls];
+  const last = all.map((d) => d.property).lastIndexOf("animation");
+  if (all.slice(last + 1).some((d) => d.property.startsWith("animation-")))
     return fail(
       `'${selector}' uses animation-* longhands; add the animation in the source`,
+    );
+  const fromSymbol = inherited.includes(all[last]) ? [all[last]] : [];
+  const { keyframes } = cur.sheet;
+  const taken = animationNames(
+    source,
+    fromSymbol,
+    new Set(keyframes.map((k) => k.name)),
+  ).find((n) =>
+    keyframes.some((k) => k.name === n && animates(source, k, property)),
+  );
+  if (taken)
+    return fail(
+      `'${property}' is already animated by '${taken}', which comes from its symbol`,
     );
 
   const { base } = parseSelectorArg(selector);
@@ -1519,7 +1537,16 @@ export function addAnimation(
     const kfAdded = applySplices(source, [
       { start: at, end: at, text: `\n\n${block}` },
     ]);
-    const r = setDeclaration(kfAdded, selector, "animation", item);
+    // An own `animation` replaces the symbol's, so the symbol's tracks are listed first.
+    const kept = fromSymbol
+      .map((d) => source.slice(d.valueSpan.start, d.valueSpan.end).trim())
+      .filter((v) => v !== "none");
+    const r = setDeclaration(
+      kfAdded,
+      selector,
+      "animation",
+      [...kept, item].join(", "),
+    );
     if (!r.ok) return r;
     withAnim = r.source;
   }
