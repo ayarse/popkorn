@@ -199,8 +199,8 @@ windows, and per-subtree time scaling.
 
 Popkorn is in active early development. The web workspace, MCP server, Lottie
 import/export, and Canvas2D/SVG renderers are the most mature parts; Lottie
-import is regression-tested against the LottieFiles conformance corpus (145
-clean, 8 warn, 7 blocked by rare shape modifiers `pb`/`op`/`zz`/`rd`). The React
+import is regression-tested against the LottieFiles conformance corpus (144
+clean, 9 warn, 7 blocked by rare shape modifiers `pb`/`op`/`zz`/`rd`). The React
 Native Skia renderer plays the same scenes and is marked work in progress.
 
 ## Documentation

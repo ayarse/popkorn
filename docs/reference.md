@@ -673,12 +673,12 @@ rather than crossing gradually from an outer to an inset shadow.
 
 `type: image` draws a bitmap from a URL or `data:` URI into an x/y/width/height
 box. Omit width/height to use the image's natural size once it loads. The source
-can be given as `src:` or as `content: url('…')`.
+is `content: url('…')`.
 
 ```css
 #logo {
   type: image;
-  src: 'data:image/png;base64,iVBORw0…';   /* or 'https://…/logo.png' */
+  content: url('data:image/png;base64,iVBORw0…');   /* or 'https://…/logo.png' */
   x: 0px; y: 0px; width: 120px; height: 120px;
 }
 ```
@@ -702,7 +702,7 @@ sheet, so paging a sprite sheet is just moving `x`:
 
 #hero {
   type: image;
-  src: 'sheet.png';
+  content: url('sheet.png');
   width: 64px; height: 64px;                    /* dest box */
   animation: walk 800ms steps(8) infinite;       /* one frame per step */
 }
