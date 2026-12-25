@@ -1562,3 +1562,20 @@ test("particles export as keyframed dots, in masks too", () => {
   expect(glow(3)).toEqual(["overlapping particles don't add up to a glow: #p"]);
   expect(glow(1)).toEqual([]);
 });
+
+test("particles made from an image say so, in the list of losses too", () => {
+  const scene = (source: string) =>
+    `#s { ${source} } #p { type: particles; count: 3; emit-from: #s; x: var(--source-x); }`;
+  const image = scene(
+    "type: group; > #i { type: image; content: url('a.png'); width: 9px; height: 9px; }",
+  );
+  const loss = "particles made from an image not exported: #p";
+  expect(convertPopkorn(image).warnings).toContain(loss);
+  expect(popkornExportWarnings(image)).toContain(loss);
+  // Bun has no canvas to read a plain shape with.
+  const shape = scene("type: rect; width: 9px; height: 9px; fill: #f00;");
+  expect(convertPopkorn(shape).warnings).toEqual([
+    "particles with emit-from need a browser to export: #p",
+  ]);
+  expect(popkornExportWarnings(shape)).toEqual([]);
+});

@@ -633,6 +633,10 @@ function packGrains(field: ParticleField): Float32Array {
   return out;
 }
 
+const hasImage = (n: SceneNode): boolean =>
+  (n.shapeData.type === "image" && !!n.shapeData.src) ||
+  n.children.some(hasImage);
+
 /** Whether a text or image node ever puts anything on screen. */
 function draws(n: SceneNode): boolean {
   const sd = n.shapeData;
@@ -2056,8 +2060,11 @@ export class Converter {
     // Lottie blends a layer as a whole, so its dots cover each other.
     if (node.mixBlendMode === "plus-lighter" && field.count > 1)
       this.skip("overlapping particles don't add up to a glow", node);
+    // NOTE: images decode asynchronously and convert() is synchronous; an async convert could wait for them.
+    if (field.sourceNode && !field.source && hasImage(field.sourceNode))
+      this.skip("particles made from an image not exported", node);
     // Listing the losses never reads the source, so only a real export can tell.
-    if (this.grains && field.sourceNode && !field.source)
+    else if (this.grains && field.sourceNode && !field.source)
       this.skip("particles with emit-from need a browser to export", node);
     if ([...field.inputs].some((p) => p !== "time" || !this.timeSampled))
       this.skip("input() bindings frozen at their initial value", node);

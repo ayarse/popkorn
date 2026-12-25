@@ -13010,31 +13010,21 @@ export const examples: Example[] = [
   duration: 8s;
 }
 
-/* Every dot has two addresses:
+/* Every dot has two addresses, from the variables on #dot:
    spiral  angle = index * 137.5deg, radius = sqrt(index)
-   logo    column = mod(index, 16), row = index / 16; columns 0-10 are the wide stroke, 11-15 the thin one */
+   logo    --col (0-15) and --row; columns 0-10 are the wide stroke, 11-15 the thin one */
 @keyframes arrange {
   0% {
-    cx: calc(400px + cos(sibling-index() * 2.39996) * sqrt(sibling-index()) * 10px);
-    cy: calc(300px + sin(sibling-index() * 2.39996) * sqrt(sibling-index()) * 10px);
-    r: calc(1.2px + sqrt(sibling-index()) * 0.11px);
+    cx: calc(400px + cos(var(--angle)) * var(--reach) * 10px);
+    cy: calc(300px + sin(var(--angle)) * var(--reach) * 10px);
+    r: calc(1.2px + var(--reach) * 0.11px);
   }
   /* The wide stroke leans right by 6.28px a row, the thin one left by 6.96px.
      r drops to 0 inside the wide stroke's slot, and where the thin stroke passes behind it */
   100% {
-    cx: calc(
-      245px + mod(sibling-index() - 1, 16) * 9.2px + round(down, (sibling-index() - 1) / 16) * 6.28px
-      + round(down, mod(sibling-index() - 1, 16) / 11) * (149.8px - round(down, (sibling-index() - 1) / 16) * 13.24px)
-    );
-    cy: calc(156.5px + round(down, (sibling-index() - 1) / 16) * 8.2px);
-    r: calc(4.1px * clamp(0,
-      (1 - round(down, mod(sibling-index() - 1, 16) / 11)) * 20 * max(
-        abs(mod(sibling-index() - 1, 16) - 5) - 1.5,
-        abs(round(down, (sibling-index() - 1) / 16) - 17.5) - 14.9
-      )
-      + round(down, mod(sibling-index() - 1, 16) / 11) * (
-        abs(mod(sibling-index() - 1, 16) * 9.2 + 103.8 - round(down, (sibling-index() - 1) / 16) * 13.24) - 54
-      ), 1));
+    cx: calc(245px + var(--col) * 9.2px + var(--row) * 6.28px + var(--thin) * (149.8px - var(--row) * 13.24px));
+    cy: calc(156.5px + var(--row) * 8.2px);
+    r: calc(4.1px * clamp(0, (1 - var(--thin)) * var(--outside-slot) + var(--thin) * var(--clear-of-wide), 1));
   }
 }
 
@@ -13062,6 +13052,15 @@ export const examples: Example[] = [
     repeat: 576;
     type: circle;
     fill: #ffffff;
+
+    --angle: calc(sibling-index() * 2.39996);
+    --reach: sqrt(sibling-index());
+    --col: mod(sibling-index() - 1, 16);
+    --row: round(down, (sibling-index() - 1) / 16);
+    --thin: round(down, var(--col) / 11);          /* 1 on the thin stroke, else 0 */
+    --outside-slot: calc(20 * max(abs(var(--col) - 5) - 1.5, abs(var(--row) - 17.5) - 14.9));
+    --clear-of-wide: calc(abs(var(--col) * 9.2 + 103.8 - var(--row) * 13.24) - 54);
+
     animation:
       arrange 4s cubic-bezier(0.85, 0, 0.15, 1) infinite alternate,
       glint 8s infinite;
@@ -13073,7 +13072,8 @@ export const examples: Example[] = [
 ` },
   { key: "17-procedural--particle-field.css", label: "Procedural: Particle field", source: `/* Author: AI Generated, after @yuruyurau
    Author URL: https://x.com/yuruyurau */
-/* 10000 \`repeat:\` dots placed by one calc() of sibling-index() and input(time), no @keyframes.
+/* 10000 grains of one \`type: particles\` node, placed by formulas of sibling-index() and input(time), no @keyframes.
+   A Lottie export keeps only 1000 of them; MP4 and GIF keep all.
    Port of this p5.js one-liner, with x = sibling-index(), y = x/235, t = PI/4 rad/s: */
 /* a=(x,y,d=mag(k=4*cos(x/21),e=y/8-20))=>circle(
      (q=3*sin(k*2)+.3/k+sin(y/19)*k*(9+2*sin(e*14-d*3+t*2)))+50*cos(c=d-t)+200,
@@ -13083,17 +13083,75 @@ export const examples: Example[] = [
   width: 400px;
   height: 400px;
   background: #090909;
-  --t: calc(input(time) * 0.000785398);
 }
 
 #field {
-  type: circle;
-  repeat: 10000;
+  type: particles;
+  count: 10000;
   fill: #ffffff;
-  opacity: 0.455;
-  cx: calc(((3 * sin((4 * cos(sibling-index() / 21)) * 2) + 0.3 / (4 * cos(sibling-index() / 21)) + sin(sibling-index() / 4465) * (4 * cos(sibling-index() / 21)) * (9 + 2 * sin((sibling-index() / 1880 - 20) * 14 - hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) * 3 + var(--t) * 2))) + 50 * cos((hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) - var(--t))) + 200) * 1px);
-  cy: calc(((3 * sin((4 * cos(sibling-index() / 21)) * 2) + 0.3 / (4 * cos(sibling-index() / 21)) + sin(sibling-index() / 4465) * (4 * cos(sibling-index() / 21)) * (9 + 2 * sin((sibling-index() / 1880 - 20) * 14 - hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) * 3 + var(--t) * 2))) * sin((hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) - var(--t))) + hypot((4 * cos(sibling-index() / 21)), (sibling-index() / 1880 - 20)) * 39 - 475) * 1px);
-  r: calc((1 + max(0, sign(pow((4 * cos(sibling-index() / 21)), 2) - 15))) * 0.5px); /* p5 circle() takes a diameter */
+  grain-opacity: 0.455;
+
+  /* The one-liner's own variables, worked out for each grain */
+  --t: calc(input(time) * 0.000785398);
+  --k: calc(4 * cos(sibling-index() / 21));
+  --e: calc(sibling-index() / 1880 - 20);
+  --d: hypot(var(--k), var(--e));
+  --c: calc(var(--d) - var(--t));
+  --q: calc(3 * sin(var(--k) * 2) + 0.3 / var(--k)
+    + sin(sibling-index() / 4465) * var(--k) * (9 + 2 * sin(var(--e) * 14 - var(--d) * 3 + var(--t) * 2)));
+
+  x: calc((var(--q) + 50 * cos(var(--c)) + 200) * 1px);
+  y: calc((var(--q) * sin(var(--c)) + var(--d) * 39 - 475) * 1px);
+  size: calc((1 + max(0, sign(var(--k) * var(--k) - 15))) * 1px);
+}
+` },
+  { key: "18-particles--dissolve.css", label: "Particles: Dissolve", source: `/* Author: AI Generated */
+/* Particles: \`emit-from\` breaks a word into 120000 grains, each keeping its own color, that blow away and come back.
+   A Lottie export keeps only 1000 of them; MP4 and GIF keep all. */
+
+/* 0 to 1 over \`--length\` seconds, starting at \`--start\` */
+@function --progress(--now, --start, --length) {
+  result: clamp(0, (var(--now) - var(--start)) / var(--length), 1);
+}
+
+:root {
+  width: 800px;
+  height: 336px;
+  background: #0d0f14;
+  duration: 6s;
+  random-seed: 3;
+}
+
+/* Never drawn itself: only its grains are */
+#word {
+  type: text;
+  content: "POPKORN";
+  x: 400px;
+  y: 200px;
+  text-anchor: middle;
+  font-family: "Arial Black", sans-serif;
+  font-weight: 900;
+  font-size: 116px;
+  fill: linear-gradient(90deg, #ffcf5c, #ff6b4a 55%, #d13bff);
+}
+
+#dust {
+  type: particles;
+  count: 120000;
+  emit-from: #word;
+
+  --t: calc(input(time) / 1000);
+  /* wipes left to right on the way out, and back in again */
+  --edge: calc(var(--source-x) / 800 * 1.1 + random(per-element, 0, 0.35));
+  --out: --progress(var(--t), calc(1 + var(--edge)), 1.5);
+  --in: --progress(var(--t), calc(3.6 + var(--edge) * 0.6), 1.2);
+  --gone: calc(var(--out) * var(--out) * (1 - var(--in)) * (1 - var(--in)));
+  --swirl: calc(var(--source-y) / 34 + var(--t) * 2.2 + var(--source-x) / 90);
+
+  x: calc(var(--source-x) + var(--gone) * (random(per-element, 60px, 330px) + sin(var(--swirl)) * 46px));
+  y: calc(var(--source-y) - var(--gone) * (random(per-element, -30px, 150px) + cos(var(--swirl) * 1.3) * 40px));
+  size: calc(1.2px + var(--gone) * random(per-element, -0.5px, 0.8px));
+  grain-opacity: calc(1 - var(--gone));
 }
 ` },
 ];

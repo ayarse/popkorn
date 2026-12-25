@@ -14,6 +14,7 @@ const PLAIN: Record<string, string> = {
     "Dense particles (only 1,000 grains of each are kept)",
   "overlapping particles don't add up to a glow":
     "Glow where particles overlap",
+  "particles made from an image not exported": "Particles made from an image",
   "particles with emit-from need a browser to export":
     "Particles made from another shape",
   "conic gradient not exported":
