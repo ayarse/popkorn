@@ -935,13 +935,24 @@ test("<switch> draws its fallback, not the foreignObject", () => {
   expect(blocked).toEqual([]);
 });
 
+test("a <use> of a shape clips like the shape, moved", () => {
+  const { css, warnings } = wrap(
+    `<defs><path id="p" d="M0 0H5V5Z" transform="scale(2)"/><circle id="o" r="4"/></defs>
+     <clipPath id="c"><use href="#p" x="3" y="4"/></clipPath><clipPath id="d"><use href="#o"/></clipPath>
+     <rect clip-path="url(#c)" width="50" height="50"/><rect clip-path="url(#d)" width="50" height="50"/>`,
+  );
+  expect(warnings).toEqual([]);
+  expect(css).toMatch(/clip-path: path\('M ?3 4 ?L? ?13 4 ?L? ?13 14 ?Z'\)/);
+  expect(css).toContain("clip-path: circle(4px at 0px 0px)");
+});
+
 test("dropped artwork warns", () => {
   for (const [body, want] of [
     [`<path d="M0 0h5" marker-end="url(#m)"/>`, "arrow heads"],
     [`<use href="sprite.svg#a"/>`, "unresolved"],
     [
-      `<clipPath id="c"><use href="#r"/></clipPath><rect id="r" clip-path="url(#c)" width="5" height="5"/>`,
-      "<use> inside a clipPath",
+      `<clipPath id="c"><use href="#g"/></clipPath><g id="g"><rect clip-path="url(#c)" width="5" height="5"/></g>`,
+      "inside a clipPath",
     ],
     [`<rect filter="url(#gone)" width="5" height="5"/>`, "filter"],
     [`<svg x="5"><rect width="5" height="5"/></svg>`, "nested <svg>"],

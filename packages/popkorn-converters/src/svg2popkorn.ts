@@ -1906,29 +1906,43 @@ export class Converter {
     if (def.attrs.get("clipPathUnits") === "objectBoundingBox") {
       this.warnOnce("clipPath objectBoundingBox units approximated");
     }
-    const shapes = def.children.filter((c) => elementCmds(c) !== null);
-    for (const c of def.children)
-      if (["use", "text", "g"].includes(c.tag))
+    const shapes: { el: SvgNode; m: Mat }[] = [];
+    for (const c of def.children) {
+      const m = parseTransform(c.attrs.get("transform") ?? "");
+      if (elementCmds(c)) shapes.push({ el: c, m });
+      else if (c.tag === "use") {
+        // SVG lets a clipPath's <use> name a shape directly, nothing deeper.
+        const target = this.byId.get(c.attrs.get("href")?.slice(1) ?? "");
+        if (target && elementCmds(target))
+          shapes.push({
+            el: target,
+            m: [
+              [1, 0, 0, 1, n(c, "x"), n(c, "y")] as Mat,
+              parseTransform(target.attrs.get("transform") ?? ""),
+            ].reduce(matMul, m),
+          });
+        else this.warnOnce("<use> of a non-shape inside a clipPath — ignored");
+      } else if (c.tag === "text" || c.tag === "g")
         this.warnOnce(`<${c.tag}> inside a clipPath not supported — ignored`);
+    }
     if (shapes.length === 0) return;
     // A single circle is the trivial circle() form; anything else unions to path().
     if (
       shapes.length === 1 &&
-      shapes[0].tag === "circle" &&
-      !shapes[0].attrs.has("transform")
+      shapes[0].el.tag === "circle" &&
+      isIdentity(shapes[0].m)
     ) {
-      const c = shapes[0];
+      const c = shapes[0].el;
       rule.decls.push(
         `clip-path: circle(${num(n(c, "r"))}px at ${num(n(c, "cx"))}px ${num(n(c, "cy"))}px)`,
       );
       return;
     }
-    const paths = shapes.map((c) => {
-      const t = c.attrs.get("transform");
+    const paths = shapes.map(({ el: c, m }) => {
       const cmds = elementCmds(c)!;
-      const abs = t
-        ? transformCmds(cmds, parseTransform(t), (w) => this.warnOnce(w))
-        : cmds;
+      const abs = isIdentity(m)
+        ? cmds
+        : transformCmds(cmds, m, (w) => this.warnOnce(w));
       return `path('${cmdsToD(abs)}')`;
     });
     rule.decls.push(`clip-path: ${paths.join(" ")}`);
