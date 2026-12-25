@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 // NOTE: the render/encode pipeline in mp4.ts needs WebCodecs (VideoEncoder),
 // which doesn't exist under bun; only the DOM-free plan math is tested here.
-import { avcCodec, evenDim, planMp4 } from "@/lib/mp4-plan";
+import { avcCodec, evenDim, mp4Bitrate, planMp4 } from "@/lib/mp4-plan";
 
 describe("planMp4", () => {
   test("defaults to 30fps", () => {
@@ -56,4 +56,9 @@ describe("avcCodec", () => {
       expect(avcCodec(w, h)).toMatch(/^avc1\.4200[0-9a-f]{2}$/);
     }
   });
+});
+
+test("mp4Bitrate follows the frame size and rate", () => {
+  expect(mp4Bitrate(400, 300, 30)).toBe(1_080_000);
+  expect(mp4Bitrate(400, 300, 15)).toBe(540_000);
 });

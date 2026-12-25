@@ -8,7 +8,14 @@ import {
   runExportWorker,
   throwIfAborted,
 } from "@/lib/export-common";
-import { avcCodec, evenDim, maxMp4Scale, planMp4 } from "@/lib/mp4-plan";
+import {
+  avcCodec,
+  evenDim,
+  MP4_QUANTIZER,
+  maxMp4Scale,
+  mp4Bitrate,
+  planMp4,
+} from "@/lib/mp4-plan";
 
 /**
  * Render `source` offline to a downloadable H.264 MP4 (Uint8Array of file bytes).
@@ -60,14 +67,22 @@ export async function exportMp4(
       encodeError = e instanceof Error ? e : new Error(String(e));
     },
   });
-  encoder.configure({
+  const base = {
     codec: avcCodec(width, height),
     width,
     height,
     framerate: plan.fps,
-    // NOTE: fixed heuristic bitrate (no quality UI); ~0.12 bits/px/frame, capped.
-    bitrate: Math.min(20_000_000, Math.round(width * height * plan.fps * 0.12)),
-  });
+  };
+  const constant = { ...base, bitrateMode: "quantizer" as const };
+  const quantizer = await VideoEncoder.isConfigSupported(constant).then(
+    (r) => r.supported === true,
+    () => false,
+  );
+  encoder.configure(
+    quantizer
+      ? constant
+      : { ...base, bitrate: mp4Bitrate(width, height, plan.fps) },
+  );
 
   try {
     for (let i = 0; i < times.length; i++) {
@@ -83,7 +98,10 @@ export async function exportMp4(
         timestamp: Math.round(i * plan.frameDurationUs),
         duration: plan.frameDurationUs,
       });
-      encoder.encode(frame, { keyFrame: i === 0 });
+      encoder.encode(frame, {
+        keyFrame: i === 0,
+        ...(quantizer && { avc: { quantizer: MP4_QUANTIZER } }),
+      });
       frame.close();
 
       onProgress?.((i + 1) / plan.frameCount);

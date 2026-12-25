@@ -115,7 +115,7 @@ export function useExport(source: string, compat: LottieCompat) {
     };
     const mp4Max = maxMp4Scale(stage.width, stage.height);
     const scale = {
-      GIF: { default: 1, max: 3 },
+      GIF: { default: 2, max: 3 },
       MP4: { default: Math.min(2, mp4Max), max: mp4Max },
       Lottie: undefined,
     }[format];

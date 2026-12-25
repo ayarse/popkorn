@@ -23,6 +23,13 @@ export interface IndexedFrame {
   transparentIndex: number;
 }
 
+// Bits per channel that share one nearest-color lookup; 7 looks the same and takes 50% longer.
+const KEY_BITS = 6;
+const colorKey = (r: number, g: number, b: number): number =>
+  ((r >> (8 - KEY_BITS)) << (2 * KEY_BITS)) |
+  ((g >> (8 - KEY_BITS)) << KEY_BITS) |
+  (b >> (8 - KEY_BITS));
+
 /**
  * Nearest palette entry to (r,g,b) by squared RGB distance, skipping
  * `skipIndex` (the reserved transparent slot) so opaque pixels never map to it.
@@ -119,9 +126,8 @@ export function quantizeFrame(
   const skip = transparent ? transparentIndex : -1;
   const mask = transparentMask;
 
-  // Memoize color→index keyed by the rgb565-quantized color, as gifenc's
-  // applyPalette does: the palette is per-frame, so the cache is too. -1 = miss.
-  const cache = new Int16Array(65536).fill(-1);
+  // color→index; the palette is per-frame, so the cache is too. -1 = miss.
+  const cache = new Int16Array(1 << (3 * KEY_BITS)).fill(-1);
 
   if (!dither) {
     for (let i = 0; i < n; i++) {
@@ -132,7 +138,7 @@ export function quantizeFrame(
       const r = rgba[i * 4],
         g = rgba[i * 4 + 1],
         b = rgba[i * 4 + 2];
-      const key = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+      const key = colorKey(r, g, b);
       let idx = cache[key];
       if (idx < 0) idx = cache[key] = nearestIndex(palette, r, g, b, skip);
       index[i] = idx;
@@ -176,7 +182,7 @@ export function quantizeFrame(
         buf[i * 3 + 1] < 0 ? 0 : buf[i * 3 + 1] > 255 ? 255 : buf[i * 3 + 1];
       const b =
         buf[i * 3 + 2] < 0 ? 0 : buf[i * 3 + 2] > 255 ? 255 : buf[i * 3 + 2];
-      const key = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+      const key = colorKey(r, g, b);
       let idx = cache[key];
       if (idx < 0) idx = cache[key] = nearestIndex(palette, r, g, b, skip);
       index[i] = idx;

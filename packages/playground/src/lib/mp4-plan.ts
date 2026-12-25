@@ -98,3 +98,12 @@ export function maxMp4Scale(stageWidth: number, stageHeight: number): number {
   }
   return 1;
 }
+
+/** H.264 quantizer (0-51, lower is better) for every frame; below 10 the 4:2:0 color loss hides any gain. */
+// NOTE: the whole file is built in memory; streaming it to disk would allow bigger ones.
+export const MP4_QUANTIZER = 10;
+
+/** Bits per second for encoders without a quantizer mode; stays inside every `avcCodec` level's limit. */
+export function mp4Bitrate(width: number, height: number, fps: number): number {
+  return Math.round(width * height * fps * 0.3);
+}
