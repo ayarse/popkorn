@@ -32,7 +32,8 @@ the renderer ones (paths relative to `src/`).
    expected-divergence tests — extend that table, don't silently change them.
    The wrapper order is group → mask → clip → filter → node, as in CSS: a
    filtered node's own clip goes around its filter composite, any other clip
-   stays inline. `Renderer.compositeGroup`
+   stays inline. A mask met inside its own drawing (a cycle), or nested past
+   the walk's limits, draws unmasked. `Renderer.compositeGroup`
    is optional (absent or `false` = draw inline) and the shared walk decides
    when a group composites (`needsGroup`: opacity strictly in (0,1) or a blend
    set, and the subtree has at least two paints); backends only realize the

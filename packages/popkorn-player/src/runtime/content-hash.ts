@@ -15,12 +15,15 @@ const WORDS = new Uint32Array(FLOAT.buffer);
 
 // Guards against cyclic mask references.
 const MAX_DEPTH = 256;
+// Shared mask sources re-hash per reference, which nesting multiplies.
+const MAX_MASK_REFS = 1000;
 
 class ContentHash {
   private a = A_BASIS;
   private b = B_BASIS;
   /** A poisoned hash must never be used as a cache key. */
   poisoned = false;
+  maskRefs = 0;
 
   num(v: number): void {
     FLOAT[0] = v;
@@ -165,15 +168,14 @@ function hashSubtree(
   depth = 0,
   isolated = false,
 ): void {
-  if (depth > MAX_DEPTH) {
-    h.poisoned = true;
-    return;
-  }
+  if (depth > MAX_DEPTH || h.maskRefs > MAX_MASK_REFS) h.poisoned = true;
+  if (h.poisoned) return;
   hashNodeState(h, node, isolated);
   if (node.hidden || node.displayNone) return;
   for (const layer of node.maskLayers) {
     h.str(layer.mode);
     h.str(layer.composite);
+    h.maskRefs++;
     hashSubtree(h, layer.source, depth + 1);
   }
   for (const child of childrenInPaintOrder(node)) {

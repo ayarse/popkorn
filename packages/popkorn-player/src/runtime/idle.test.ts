@@ -336,3 +336,20 @@ test("a throwing frame is logged once and playback goes on", () => {
     error.mockRestore();
   }
 });
+
+test("masks nested through many shared sources stay bounded", () => {
+  let src = `#n40 { ${BOX} }`;
+  for (let i = 39; i >= 0; i--)
+    src += `#n${i} { ${BOX} mask: #n${i + 1}, #n${i + 1}; }`;
+  const { loop, calls } = load(src, {
+    // Hashing the same graph for the raster cache must stay bounded too.
+    cacheComposite: (_k, _s, _r, draw) => {
+      draw();
+      return true;
+    },
+  });
+  loop.seek(0);
+  expect(calls.filter(([k]) => k === "compositeMask").length).toBeLessThan(
+    5000,
+  );
+});

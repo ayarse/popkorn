@@ -997,6 +997,20 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
     },
   },
 
+  {
+    // #a and #b mask each other: the inner reference draws unmasked instead of recursing.
+    name: "masks that reference each other terminate",
+    ops: (r) =>
+      walk(
+        r,
+        `#a { type: rect; width: 10px; height: 10px; fill: #ffffff; mask: #b; }
+         #b { type: rect; width: 9px; height: 9px; fill: #ffffff; mask: #a; }
+         #c { type: rect; width: 8px; height: 8px; fill: #ff0000; mask: #a; }`,
+      ),
+    assert: (t, expect) => {
+      expect(t.masks.length).toBe(3);
+    },
+  },
   filterClipMaskCase(),
 
   // --- text: font-style reaches every backend ---------------------------------

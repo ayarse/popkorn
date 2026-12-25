@@ -101,6 +101,10 @@ type WrapperPass = "auto" | "inline" | "isolated";
 const MASK_CONTENT: RenderOpts = { paintSource: true, skipMask: true };
 const MASK_SOURCE: RenderOpts = { paintSource: true };
 
+/** Masks nested past either limit draw unmasked; a published scene must not be able to hang a page. */
+const MAX_MASK_DEPTH = 16;
+const MAX_NESTED_MASKS = 1000;
+
 /** Live frames drawn after the last change; hover and `fire()` triggers settle one frame late. */
 const SETTLE_FRAMES = 2;
 
@@ -186,6 +190,9 @@ export class RenderLoop {
   private filterPlans = new Map<SceneNode, FilterPlan>();
   // Per-frame memo of composite subtree content tokens; same lifetime as `filterPlans`.
   private contentTokens = new Map<SceneNode, string | null>();
+  // Nodes whose mask is being drawn, outermost first, and this frame's nested mask count.
+  private openMasks: SceneNode[] = [];
+  private nestedMasks = 0;
 
   constructor(renderer: Renderer, scheduler = new AnimationScheduler()) {
     this.renderer = renderer;
@@ -845,6 +852,8 @@ export class RenderLoop {
   private render(): void {
     this.filterPlans.clear();
     this.contentTokens.clear();
+    this.openMasks.length = 0;
+    this.nestedMasks = 0;
     this.renderer.beginFrame();
 
     // beginFrame cleared the device buffer at identity; the viewport is now the root transform.
@@ -906,7 +915,7 @@ export class RenderLoop {
 
     // CSS order: the filter's output is clipped, then masked.
     // A masked matte source is entered with skipMask=false so chained mattes composite.
-    if (!skipMask && node.mask) {
+    if (!skipMask && node.mask && this.canOpenMask(node)) {
       this.renderMask(node, inheritedAlpha, group);
       return;
     }
@@ -1089,8 +1098,29 @@ export class RenderLoop {
     return key;
   }
 
-  /** Each closure sets its own world transform, so content/source align wherever the source lives. */
+  /** False for a mask inside its own drawing (a cycle) or past the nesting limits. */
+  private canOpenMask(node: SceneNode): boolean {
+    const open = this.openMasks;
+    if (open.length === 0) return true;
+    return (
+      open.length < MAX_MASK_DEPTH &&
+      !open.includes(node) &&
+      ++this.nestedMasks <= MAX_NESTED_MASKS
+    );
+  }
+
   private renderMask(
+    node: SceneNode,
+    contentAlpha: number,
+    group: WrapperPass,
+  ): void {
+    this.openMasks.push(node);
+    this.compositeMaskLayers(node, contentAlpha, group);
+    this.openMasks.pop();
+  }
+
+  /** Each closure sets its own world transform, so content/source align wherever the source lives. */
+  private compositeMaskLayers(
     node: SceneNode,
     contentAlpha: number,
     group: WrapperPass,
