@@ -201,11 +201,17 @@ export class VariableResolver {
     return VAR_UNDEFINED;
   }
 
-  resolveNumeric(value: Value): number {
+  /** `resolveNumeric` for a 0..1 property, where 50% is 0.5. */
+  resolveFraction(value: Value): number {
+    return this.resolveNumeric(value, 0.01);
+  }
+
+  resolveNumeric(value: Value, percent = 1): number {
     // Hot path: skip boxing the calc result into a Value.
     if (isCalcValue(value)) {
       const n = this.runCalcValue(value);
-      return n ? toCanonical(n.value, n.unit) : 0;
+      if (!n) return 0;
+      return n.unit === "%" ? n.value * percent : toCanonical(n.value, n.unit);
     }
     const resolved = this.resolveValue(value);
 
@@ -213,6 +219,7 @@ export class VariableResolver {
       return resolved.value;
     }
     if (isLengthValue(resolved)) {
+      if (resolved.unit === "%") return resolved.value * percent;
       return toCanonical(resolved.value, resolved.unit);
     }
     // Booleans (host/trigger vars) coerce to 1/0 in a numeric binding.

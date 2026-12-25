@@ -694,7 +694,7 @@ export class RenderLoop {
   private resolveTimelineProgress(value: Value): number {
     const path = inputPathOf(value);
     if (path !== null) return this.variableResolver.resolveInput(path);
-    return this.variableResolver.resolveNumeric(value);
+    return this.variableResolver.resolveFraction(value);
   }
 
   private readonly resolveNumeric = (v: Value): number =>
@@ -752,7 +752,12 @@ export class RenderLoop {
       }
       const handler = getPropHandler(binding.property);
       if (!handler || handler.kind !== "number") continue;
-      handler.apply(node, resolve(binding.value));
+      handler.apply(
+        node,
+        FRACTION_PROPS.has(binding.property)
+          ? this.variableResolver.resolveFraction(binding.value)
+          : resolve(binding.value),
+      );
     }
   }
 
@@ -1434,6 +1439,15 @@ export class RenderLoop {
 }
 
 const EMPTY_DASH: number[] = [];
+
+/** Bound properties whose percentages are fractions of 1. */
+const FRACTION_PROPS = new Set([
+  "opacity",
+  "trim-start",
+  "trim-end",
+  "trim-offset",
+  "offset-distance",
+]);
 
 /** Clamps what an overshooting easing pushes out of CSS range; canvas throws on a negative radius and ignores other bad values. */
 function clampToRange(node: SceneNode): void {

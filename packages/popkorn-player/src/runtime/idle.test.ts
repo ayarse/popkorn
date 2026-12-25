@@ -384,6 +384,15 @@ test("masks nested through many shared sources stay bounded", () => {
   );
 });
 
+test("a bound percentage is a fraction for opacity-like properties", () => {
+  const { loop, root } = load(
+    `:root { --p: 50%; } #a { ${BOX} opacity: var(--p); trim-end: calc(var(--p) / 2); }`,
+  );
+  loop.seek(0);
+  expect(root.children[0].opacity).toBe(0.5);
+  expect(root.children[0].trimEnd).toBe(0.25);
+});
+
 test("a fade to or from transparent keeps the other colour's hue", () => {
   const { loop, root } = load(`
     #a { ${BOX} animation: out 1s linear; } #b { ${BOX} animation: in 1s linear; }
