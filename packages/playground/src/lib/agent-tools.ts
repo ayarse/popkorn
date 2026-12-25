@@ -657,6 +657,12 @@ function collectPlacements(root: SceneNode): Map<string, Pt> {
 }
 
 const MOVE_EPSILON = 0.5;
+const MOVED_CAP = 8;
+// A family of numbered ids larger than this is reported as one line.
+const MOVED_FAMILY_MAX = 3;
+
+/** `#dot-3`, `#dot-4` … share the family `dot-*`, as do their descendants' ids. */
+const idFamily = (id: string): string => id.replace(/(?:-\d+)+(?=\.|$)/g, "-*");
 
 // A warning line for same-id nodes whose base world placement moved, or "" when
 // nothing moved (or a scene can't be built). Appended to an apply_edit success.
@@ -674,18 +680,28 @@ export function placementWarning(
     return ""; // can't build one side — stay quiet rather than guess
   }
   const round = (n: number) => Math.round(n);
-  const moved: string[] = [];
+  const families = new Map<string, string[]>();
   for (const [id, pa] of a) {
     const pb = b.get(id);
     if (!pb) continue; // node removed by the edit — expected, not a move
     if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > MOVE_EPSILON) {
-      moved.push(
-        `#${id} (${round(pa.x)},${round(pa.y)})->(${round(pb.x)},${round(pb.y)})`,
-      );
+      const key = idFamily(id);
+      const line = `#${id} (${round(pa.x)},${round(pa.y)})->(${round(pb.x)},${round(pb.y)})`;
+      const family = families.get(key);
+      if (family) family.push(line);
+      else families.set(key, [line]);
     }
   }
-  if (moved.length === 0) return "";
-  return `\nWarning: nodes moved: ${moved.join(", ")}. If unintended, the edit broke placement — check type-gated geometry props and transform-origin.`;
+  if (families.size === 0) return "";
+  const entries = [...families].flatMap(([key, lines]) =>
+    lines.length > MOVED_FAMILY_MAX
+      ? [`#${key} ×${lines.length}, e.g. ${lines[0]}`]
+      : lines,
+  );
+  const moved = entries.slice(0, MOVED_CAP);
+  if (entries.length > MOVED_CAP)
+    moved.push(`…${entries.length - MOVED_CAP} more`);
+  return `\nWarning: nodes moved: ${moved.join("; ")}. If unintended, the edit broke placement — check type-gated geometry props and transform-origin.`;
 }
 
 const DIAGNOSTIC_CAP = 8;
@@ -883,20 +899,41 @@ function toolApplyEdit(
   args: Record<string, unknown>,
   ctx: ToolContext,
 ): string {
-  const search = args.search;
-  const replace = args.replace;
-  if (typeof search !== "string" || typeof replace !== "string") {
-    return "Error: apply_edit needs { search: string, replace: string }.";
-  }
-  const replaceAll = args.replace_all === true;
+  const batch = args.edits !== undefined;
+  if (batch && (args.search !== undefined || args.replace !== undefined))
+    return "Error: apply_edit takes either `edits` or a single search/replace, not both.";
+  const list: unknown = batch ? args.edits : [args];
+  const isEdit = (e: unknown): e is Record<string, unknown> =>
+    typeof (e as Record<string, unknown> | null)?.search === "string" &&
+    typeof (e as Record<string, unknown>).replace === "string";
+  if (!Array.isArray(list) || list.length === 0 || !list.every(isEdit))
+    return "Error: apply_edit needs { search: string, replace: string }, or { edits: [{ search, replace }, …] }.";
+
   const source = ctx.getSource();
-  const res = applyEdits(source, [{ search, replace, replaceAll }]);
-  if (!res.ok) return applyEditDiagnostic(search, source, replaceAll);
-  const n = res.counts[0];
-  const verb = replaceAll
-    ? `Edit applied (${n} occurrence${n === 1 ? "" : "s"})`
-    : "Edit applied";
-  return commitValidated(res.result, ctx, verb, tryParse(source));
+  let next = source;
+  let replaced = 0;
+  for (const [i, e] of list.entries()) {
+    const search = e.search as string;
+    const replaceAll = e.replace_all === true;
+    const res = applyEdits(next, [
+      { search, replace: e.replace as string, replaceAll },
+    ]);
+    if (!res.ok) {
+      const why = applyEditDiagnostic(search, next, replaceAll);
+      if (!batch) return why;
+      const shifted =
+        i > 0 ? " Line numbers below count the edits before it." : "";
+      return `Edit block ${i + 1} of ${list.length} failed, so none were applied.${shifted}\n${why}`;
+    }
+    next = res.result;
+    replaced += res.counts[0];
+  }
+  const verb = batch
+    ? `${list.length} edit${list.length === 1 ? "" : "s"} applied`
+    : args.replace_all === true
+      ? `Edit applied (${replaced} occurrence${replaced === 1 ? "" : "s"})`
+      : "Edit applied";
+  return commitValidated(next, ctx, verb, tryParse(source));
 }
 
 // Every gallery scene opens with an `/* Author: … */` line and then a header

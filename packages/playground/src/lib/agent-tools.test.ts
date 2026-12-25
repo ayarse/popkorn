@@ -715,3 +715,78 @@ test("the outline stays quick on hostile text", () => {
     buildOutline(text);
   expect(performance.now() - started).toBeLessThan(2000);
 });
+
+// --- apply_edit batches --------------------------------------------------------
+
+test("apply_edit edits: a wrapper's braces go in as two edits, in one commit", () => {
+  let commits = 0;
+  const ctx = ctxOf("#a { type: rect; }\n#b { type: circle; }");
+  const commit = ctx.commit;
+  ctx.commit = (s) => {
+    commits++;
+    commit(s);
+  };
+  const out = executeTool(
+    "apply_edit",
+    {
+      edits: [
+        { search: "#a {", replace: "#g {\n> #a {" },
+        {
+          search: "#b { type: circle; }",
+          replace: "> #b { type: circle; }\n}",
+        },
+      ],
+    },
+    ctx,
+  );
+  expect(out).toContain("2 edits applied");
+  expect(commits).toBe(1);
+  expect(parse(ctx.source).rules[0].children.length).toBe(2);
+});
+
+test("apply_edit edits: one miss applies none and names the edit", () => {
+  const ctx = ctxOf(SCENE);
+  const out = executeTool(
+    "apply_edit",
+    {
+      edits: [
+        { search: "#f00", replace: "#0f0" },
+        { search: "#f00", replace: "#00f" },
+      ],
+    },
+    ctx,
+  );
+  expect(out).toContain("Edit block 2 of 2 failed, so none were applied");
+  expect(isToolError(out)).toBe(true);
+  expect(ctx.source).toBe(SCENE);
+});
+
+test("apply_edit edits: malformed or mixed arguments are refused", () => {
+  const ctx = ctxOf(SCENE);
+  const edit = { search: "#f00", replace: "#0f0" };
+  for (const args of [
+    { edits: [] },
+    { edits: "x" },
+    { edits: [null] },
+    { edits: [{ search: "#f00" }] },
+    { edits: [edit], ...edit },
+    {},
+  ])
+    expect(executeTool("apply_edit", args, ctx)).toStartWith("Error: ");
+  expect(ctx.source).toBe(SCENE);
+});
+
+test("placementWarning reports a repeat family once and caps the list", () => {
+  const dots = (x: number) =>
+    parse(
+      `#dot { repeat: 200; type: circle; r: 2px; cx: calc(sibling-index() * 2px + ${x}px); }`,
+    );
+  const family = placementWarning(dots(0), dots(50));
+  expect(family).toContain("#dot-* ×200, e.g. #dot-1 (2,0)->(52,0)");
+  expect(family.length).toBeLessThan(250);
+
+  const names = [..."abcdefghijkl"];
+  const many = (x: number) =>
+    parse(names.map((n) => `#${n} { type: circle; cx: ${x}px; }`).join(" "));
+  expect(placementWarning(many(0), many(9))).toContain("…4 more");
+});

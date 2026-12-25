@@ -1341,6 +1341,8 @@ function extractCanvas(
             ? v.value
             : -1;
       if (ms > 0) cfg().duration = ms;
+    } else if (property === "random-seed" && v.type === "number") {
+      cfg().randomSeed = v.value;
     }
   }
   return config;

@@ -34,6 +34,8 @@ export interface CanvasConfig {
   overflow?: "hidden" | "visible";
   // `duration: <time>` in ms: the scene's clip length, overriding the latest animation end.
   duration?: number;
+  // `random-seed: <number>`: seeds random() in place of the source hash, so edits don't reroll it.
+  randomSeed?: number;
 }
 
 export type PseudoState = "hover" | "active";

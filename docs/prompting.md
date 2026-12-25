@@ -89,7 +89,7 @@ misplaced shapes or paint-order bugs before telling you it is done.
 
 Because the imported scene is readable Popkorn text, your agent starts with
 `get_outline` (which lists every rule and the scene's color palette), reads
-only the rules it needs, and applies surgical `apply_edit` replacements. Edit
+only the rules it needs, and applies surgical `apply_edit` replacements, several at once when they belong together. Edit
 results also report if a shape accidentally shifted position or introduced a
 Lottie warning, so the agent can correct itself on the spot.
 

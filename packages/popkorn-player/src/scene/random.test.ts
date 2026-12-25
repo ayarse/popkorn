@@ -170,3 +170,18 @@ test("random(): keyframe path resolves static var() operands", () => {
   const stop = build(src).children[0].animations[0].tracks[0].stops[0];
   expect(stop.value).toBe(5);
 });
+
+test("random-seed: an unrelated edit keeps the rolls; another seed changes them", () => {
+  const roll = (root: string, extra = "") =>
+    buildSceneGraph(
+      parse(
+        `:root { ${root} } #p { type: circle; repeat: 5; r: random(per-element, 1, 1000); } ${extra}`,
+      ),
+    )
+      .children.slice(0, 5)
+      .map((n) => (n.shapeData as { r: number }).r);
+  const edit = "#z { type: rect; }";
+  expect(roll("random-seed: 1;", edit)).toEqual(roll("random-seed: 1;"));
+  expect(roll("random-seed: 2;")).not.toEqual(roll("random-seed: 1;"));
+  expect(roll("", edit)).not.toEqual(roll(""));
+});

@@ -14,6 +14,7 @@ Canvas size and background go in the `:root` rule (the same rule that holds
   background: #1a1a2e;
   overflow: hidden; /* default: crop content to the stage box */
   duration: 3s;     /* optional clip length; default: latest animation end */
+  random-seed: 1;   /* optional; keeps random() rolls stable across edits */
 }
 ```
 
@@ -339,6 +340,9 @@ random([per-element || --ident]?, <min>, <max>[, by <step>])
   across declarations.
 - Rolls are deterministic. The seed comes from the scene source, so the same
   file always builds the same scene; editing the file can reroll values.
+  `:root { random-seed: <number>; }` seeds from that number instead, so an edit
+  rerolls only the calls whose own range, property or node id changed. Pick
+  another number for another arrangement.
 - It works anywhere a number or length does, including `@keyframes` (rolled per
   animated node) and inside `calc()`. It is static: the value doesn't change
   over the timeline.

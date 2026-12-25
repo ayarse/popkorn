@@ -84,7 +84,7 @@ const AGENT_GUIDE = [
   "- If you have render_frames, look before you finish: after rewrite_scene and after any motion or layout edit, render the key poses and fix what you see. Parsing clean says nothing about how it looks.",
   "- Keep the stage transparent: no `background` on :root and no full-stage backdrop shape, unless the user asks for a background or the subject is inherently a scene (a sky, a room). The gallery examples all have backgrounds; don't copy that. Popkorn animations are embedded on other pages, where a transparent stage composites cleanly.",
   "- read_example is a syntax reference, not a template: consult one only when read_docs doesn't settle how to express a feature, and never carry over its subject, palette, caption text, or structure.",
-  "- Changes to an existing scene: surgical apply_edit calls, each an exact, unique search string just long enough to be unique. Use replace_all for a repeated literal (a color across a palette swap; the outline's Palette line lists them). rewrite_scene is only for a brand-new scene or a full rewrite.",
+  "- Changes to an existing scene: surgical apply_edit calls, each an exact, unique search string just long enough to be unique. Put related changes in one call's `edits`: only the combined result has to parse, so a wrapper's opening and closing braces can go in as two short edits. Use replace_all for a repeated literal (a color across a palette swap; the outline's Palette line lists them). rewrite_scene is only for a brand-new scene or a full rewrite.",
   "- Swapping a node's shape type: first find what carries its placement. Geometry props (x/y/cx/cy) are type-gated, so a rect placed by `x` loses it when it becomes a path. If @keyframes animate the node's transform, wrap the replacement: an outer group with a static translate, the inner shape in local coords with its pivot at the origin and a numeric (px) transform-origin.",
   "- Keyword/percent transform-origin resolves to (0,0) on paths and groups (no intrinsic box); use numeric px there. Keep every animation-* property intact.",
   "- Never modify @keyframes unless the request is about motion; the existing pivots and distances depend on the old shape's bounds.",
@@ -101,7 +101,7 @@ export const MCP_INSTRUCTIONS = [
   "Popkorn is a CSS-shaped intermediate language for 2D vector animation that compiles to Lottie, MP4, GIF, or runs on the Popkorn player. It diverges from CSS where it matters (no box model or layout, `type:` picks the shape, fill/stroke default to none, unknown properties silently do nothing), so call read_docs with no arguments for the authoring guide before you write or edit a scene.",
   "- Call announce first with the user's request, and again with a one-line summary when you finish; the user sees both in their workspace panel.",
   '- Start with get_outline, then read only what you need with read_rules, search, or read_lines. If get_outline reports a Selected element, "this one" in the user\'s prompt refers to it.',
-  "- Change an existing scene (including an imported Lottie or SVG) with apply_edit; use rewrite_scene only for a new scene or a full rewrite.",
+  "- Change an existing scene (including an imported Lottie or SVG) with apply_edit (several changes at once: its `edits` list); use rewrite_scene only for a new scene or a full rewrite.",
   "- Edit results report parse errors, new diagnostics, nodes whose placement moved, and (when targeting Lottie) export warnings. Fix what they report.",
   "- Export target defaults to Lottie (shown in get_outline). Stay within features that export cleanly to Lottie unless the user asks for interactivity or the target is the Popkorn player.",
   "- After rewrite_scene or any motion or layout edit, call render_frames and fix what you see. Parsing clean says nothing about how it looks.",
@@ -283,7 +283,7 @@ export const TOOL_DEFS: ToolDef[] = [
     function: {
       name: "apply_edit",
       description:
-        "Replace an exact run of text in the scene. By default `search` must match the CURRENT scene verbatim and occur exactly once. Set replace_all to replace EVERY occurrence (needs ≥1 match) — use it for a repeated literal like a color across a palette swap. The result is parse-validated and only committed if it parses; it reports new diagnostics and moved nodes. Copy `search` from source you have seen.",
+        "Replace an exact run of text in the scene. By default `search` must match the CURRENT scene verbatim and occur exactly once. Set replace_all to replace EVERY occurrence (needs ≥1 match) — use it for a repeated literal like a color across a palette swap. The result is parse-validated and only committed if it parses; it reports new diagnostics and moved nodes. Copy `search` from source you have seen. To make several changes, or one that only parses once every part is in (wrapping a block means adding its opening and closing brace), pass `edits` instead: they apply in order as one all-or-nothing change, each matching the text the previous ones left.",
       parameters: {
         type: "object",
         properties: {
@@ -297,8 +297,28 @@ export const TOOL_DEFS: ToolDef[] = [
             description:
               "Replace every occurrence of `search` instead of requiring a single unique match.",
           },
+          edits: {
+            type: "array",
+            description:
+              "Several edits applied as one, instead of the top-level search/replace.",
+            items: {
+              type: "object",
+              properties: {
+                search: {
+                  type: "string",
+                  description: "Exact text to replace.",
+                },
+                replace: { type: "string", description: "Replacement text." },
+                replace_all: {
+                  type: "boolean",
+                  description: "Replace every occurrence of this `search`.",
+                },
+              },
+              required: ["search", "replace"],
+              additionalProperties: false,
+            },
+          },
         },
-        required: ["search", "replace"],
         additionalProperties: false,
       },
     },

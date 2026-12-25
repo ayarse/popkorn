@@ -104,6 +104,7 @@ export const KNOWN_PROPERTIES = new Set<string>([
   "time-offset",
   "time-scale",
   "time-remap",
+  "random-seed",
   "duration",
   // animation
   "animation",

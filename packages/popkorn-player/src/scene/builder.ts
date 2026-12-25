@@ -269,7 +269,7 @@ class SceneBuilder {
   // Authored `mask:` refs, resolved once the whole tree exists.
   private pendingMasks: PendingMask[] = [];
   private maskComposites = new Map<SceneNode, MaskComposite[]>();
-  // Document seed for random(), hashed lazily from the canonical serialization.
+  // Document seed for random(): `random-seed`, else hashed lazily from the canonical serialization.
   private sheet: StyleSheet | null = null;
   private docSeed: number | null = null;
   // Gates the post-build id-uniqueness check to scenes that instanced.
@@ -521,7 +521,10 @@ class SceneBuilder {
   }
 
   private documentSeed(): number {
-    this.docSeed ??= hashString(serialize(this.sheet!));
+    const seed = this.sheet!.canvas?.randomSeed;
+    this.docSeed ??= hashString(
+      seed === undefined ? serialize(this.sheet!) : String(seed),
+    );
     return this.docSeed;
   }
 

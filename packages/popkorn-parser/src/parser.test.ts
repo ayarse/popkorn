@@ -1355,3 +1355,11 @@ test("stage config resolves var()s", () => {
   expect(bg("oklch(0.7 0.1 200 / 50%)")).toBe("oklch(0.7 0.1 200 / 50%)");
   expect(bg("var(--loop)")).toBeUndefined();
 });
+
+test("random-seed is hoisted from :root and survives serializing", () => {
+  const src = ":root { width: 10px; height: 10px; random-seed: 7; }";
+  const sheet = parse(src);
+  expect(sheet.canvas?.randomSeed).toBe(7);
+  expect(sheet.diagnostics).toEqual([]);
+  expect(parse(serialize(sheet)).canvas).toEqual(sheet.canvas);
+});

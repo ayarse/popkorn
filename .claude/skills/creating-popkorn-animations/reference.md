@@ -37,6 +37,7 @@ A document is a flat list of three constructs, in any order:
   background: #0f0f23; /* only a hex/color VALUE is captured here */
   overflow: hidden; /* default — crop content to the stage box */
   duration: 3s; /* optional scene length (loop point); default: latest animation end */
+  random-seed: 1; /* optional; keeps random() rolls stable across edits (§3) */
   --brand: #e94560; /* custom properties live here too */
   --cursor-x: input(cursor.x);
 }
@@ -231,8 +232,10 @@ random( [ per-element || <dashed-ident> ]? , <min> , <max> [ , by <step> ]? )
 **Deterministic, not wall-clock:** the roll is seeded from a hash of the source
 plus a call-site key (and the node id for `per-element`). Re-parsing the
 identical source yields the identical frame, so hot-reloading an unchanged file
-never reshuffles. Editing an unrelated part of the file *may* reshuffle every
-roll — that's expected; only same-source stability is guaranteed. (Crushing or
+never reshuffles. Without a seed, editing an unrelated part of the file *may*
+reshuffle every roll. `:root { random-seed: <number> }` replaces the source hash:
+edits then reroll only calls whose own range, property or node `#id` changed, and a
+different number gives a different arrangement. (Crushing or
 minifying counts as an edit here: it renames ids and rewrites the text, so
 random rolls — `per-element` ones especially, since they key on the `#id` — can
 land differently than in the un-crushed source.)
