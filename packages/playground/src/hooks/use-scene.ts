@@ -1,6 +1,12 @@
 import { parse, serialize } from "@popkorn/parser";
-import { useMatch, useNavigate, useParams } from "@tanstack/react-router";
+import {
+  useLocation,
+  useMatch,
+  useNavigate,
+  useParams,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { findExample } from "@/examples";
 import { track } from "@/lib/analytics";
 import {
@@ -15,6 +21,12 @@ import {
   type ImportResult,
   type SizeDelta,
 } from "@/lib/import-size";
+import {
+  drafts,
+  markOpening,
+  type SceneDraft,
+  unopenedDraft,
+} from "@/lib/scene-draft";
 import { SourceHistory } from "@/lib/source-history";
 import { loadChunk } from "@/lib/stale";
 import { PENDING_LOTTIE_KEY } from "@/routes/-landing";
@@ -29,6 +41,38 @@ const TYPING_DEBOUNCE_MS = 150;
 
 /** How long typing must pause before it becomes one undo entry. */
 const TYPING_HISTORY_MS = 1000;
+
+/** How long a restored draft must stay up before it counts as safe to open again. */
+const DRAFT_SETTLE_MS = 2000;
+
+// One id per scene: sonner dismisses a frame late, which would take down the next scene's toast.
+const draftToast = (slot: string) => `scene-draft:${slot}`;
+
+/** The scene the URL opens; `slot` keys its unsaved draft. */
+interface RouteScene {
+  slot: string;
+  css: string;
+  example: string | null;
+  community: CommunityScene | null;
+}
+
+interface OpenedScene {
+  route: RouteScene;
+  /** Unsaved work to show in place of the route's scene. */
+  draft: SceneDraft | null;
+  /** A draft left closed because the workspace went down while opening it. */
+  held: SceneDraft | null;
+}
+
+/** The scene `route` opens, with this browser's unsaved work on it. */
+function openRoute(route: RouteScene): OpenedScene {
+  const draft = drafts.read(route.slot);
+  if (!draft || (draft.own && draft.css === route.css))
+    return { route, draft: null, held: null };
+  if (unopenedDraft() !== route.slot) return { route, draft, held: null };
+  drafts.release(route.slot);
+  return { route, draft: null, held: draft };
+}
 
 /** A community submission opened in the editor, for the header's byline and
  *  report button. Null for examples and for scratch scenes. */
@@ -57,12 +101,49 @@ export function useScene() {
     shouldThrow: false,
   })?.loaderData;
   const home = index ?? workspace;
+  const route: RouteScene | null = loaded
+    ? {
+        slot: `community:${loaded.id}`,
+        css: loaded.css,
+        example: null,
+        community: toCommunity(loaded),
+      }
+    : routeKey && exampleSource !== undefined
+      ? {
+          slot: `example:${routeKey}`,
+          css: exampleSource,
+          example: routeKey,
+          community: null,
+        }
+      : home
+        ? {
+            slot: "workspace",
+            css: home.source,
+            example: home.key,
+            community: null,
+          }
+        : null;
+  // The landing page frames the workspace before anyone has entered it.
+  const landing = useLocation({
+    select: (l) =>
+      l.pathname === "/" && l.maskedLocation?.pathname !== "/workspace",
+  });
 
+  // The app is client-only (see -playground.tsx), so storage is readable on the first render.
+  const [opened, setOpened] = useState<OpenedScene>(() =>
+    openRoute(
+      route ?? { slot: "workspace", css: "", example: null, community: null },
+    ),
+  );
   const [initial] = useState(() => {
-    if (loaded) return { css: loaded.css, example: null };
-    if (routeKey && exampleSource !== undefined)
-      return { css: exampleSource, example: routeKey };
-    return { css: home?.source ?? "", example: home?.key ?? null };
+    const { route, draft } = opened;
+    const own = !draft || draft.own;
+    return {
+      css: draft?.css ?? route.css,
+      example: own ? route.example : null,
+      community: own ? route.community : null,
+      importedFrom: draft?.importedFrom ?? null,
+    };
   });
   const [currentExample, setCurrentExample] = useState<string | null>(
     initial.example,
@@ -72,11 +153,13 @@ export function useScene() {
   const [playerSource, setPlayerSource] = useState(initial.css);
   const [error, setError] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
-  const [importedFrom, setImportedFrom] = useState<string | null>(null);
+  const [importedFrom, setImportedFrom] = useState<string | null>(
+    initial.importedFrom,
+  );
   const [minified, setMinified] = useState(false);
   const [sizeDelta, setSizeDelta] = useState<SizeDelta | null>(null);
   const [community, setCommunity] = useState<CommunityScene | null>(
-    loaded ? toCommunity(loaded) : null,
+    initial.community,
   );
   const [exportTarget, setExportTargetState] = useState<ExportTarget>("lottie");
   const typingTimer = useRef<number | undefined>(undefined);
@@ -165,6 +248,7 @@ export function useScene() {
     setCurrentExample(example);
     setCommunity(null);
     setSizeDelta(null);
+    toast.dismiss(draftToast(opened.route.slot));
   }
 
   function loadExample(key: string, css: string) {
@@ -175,22 +259,76 @@ export function useScene() {
     setError(null);
   }
 
-  // `/s/$id` opens a community submission in this same editor.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the scene id alone
-  useEffect(() => {
-    if (!loaded || loaded.id === community?.id) return;
-    loadScene(loaded.css, null);
-    resetHistory(loaded.css);
-    setImportedFrom(null);
-    setCommunity(toCommunity(loaded));
-  }, [loaded?.id]);
+  /** Show the route's scene, or `draft` over it. */
+  function showRoute(r: RouteScene, draft: SceneDraft | null) {
+    const own = !draft || draft.own;
+    loadScene(draft?.css ?? r.css, own ? r.example : null);
+    setCommunity(own ? r.community : null);
+    setImportedFrom(draft?.importedFrom ?? null);
+    setImportResult(null);
+    setError(null);
+  }
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the URL alone
+  // Keep the working scene in this browser; the route's own scene, untouched, needs no copy.
+  // Declared before the effect that opens another scene, so a last edit is saved under its own.
+  const own = community !== null || currentExample !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a save per change of the scene
   useEffect(() => {
-    if (!routeKey || routeKey === currentExample || exampleSource === undefined)
-      return;
-    loadExample(routeKey, exampleSource);
-  }, [routeKey]);
+    const { slot, css } = opened.route;
+    drafts.schedule(
+      slot,
+      own && source === css ? null : { css: source, own, importedFrom },
+    );
+  }, [source, own, importedFrom]);
+
+  useEffect(() => {
+    const flush = () => drafts.flush();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
+  // Every playground route shares this editor, so a new URL swaps the scene in place.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the URL's scene alone
+  useEffect(() => {
+    if (!route || route.slot === opened.route.slot) return;
+    drafts.flush();
+    const next = openRoute(route);
+    setOpened(next);
+    showRoute(route, next.draft);
+    resetHistory(next.draft?.css ?? route.css);
+  }, [route?.slot]);
+
+  // A draft that takes the workspace down must not reopen on every reload.
+  useEffect(() => {
+    if (opened.held) markOpening(null);
+    if (!opened.draft) return;
+    markOpening(opened.route.slot);
+    const t = setTimeout(() => markOpening(null), DRAFT_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [opened]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per opened scene, after the landing page
+  useEffect(() => {
+    const { route: r, draft, held } = opened;
+    if (landing || !(draft || held)) return;
+    if (source !== (draft ?? r).css) return;
+    if (held)
+      toast.warning("Your last edits were not opened", {
+        id: draftToast(r.slot),
+        duration: Number.POSITIVE_INFINITY,
+        description: "The workspace closed while it was opening them.",
+        action: { label: "Open them", onClick: () => showRoute(r, held) },
+      });
+    else
+      toast("Your last edits are back", {
+        id: draftToast(r.slot),
+        duration: 10_000,
+        action: { label: "Open original", onClick: () => showRoute(r, null) },
+      });
+  }, [opened, landing]);
 
   // A file handed over by /svg-to-lottie or /ai-lottie-editor opens through the normal importer.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, on mount
