@@ -88,7 +88,7 @@
     },
     "packages/popkorn-converters": {
       "name": "@popkorn/converters",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "popkorn-convert": "./src/cli.ts",
       },
@@ -113,7 +113,7 @@
     },
     "packages/popkorn-parser": {
       "name": "@popkorn/parser",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "popkorn-minify": "./src/minify-cli.ts",
       },
@@ -124,7 +124,7 @@
     },
     "packages/popkorn-player": {
       "name": "@popkorn/player",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@popkorn/parser": "workspace:*",
       },
@@ -134,7 +134,7 @@
     },
     "packages/popkorn-react-native": {
       "name": "@popkorn/react-native",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@popkorn/player": "workspace:*",
       },

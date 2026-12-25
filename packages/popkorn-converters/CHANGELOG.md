@@ -1,5 +1,16 @@
 # @popkorn/converters
 
+## 0.4.0
+
+### Minor Changes
+
+- 6848dff: Lottie repeaters import as `repeat:` nodes instead of being dropped, and `--symbols` now also covers parts that hold their own mask.
+
+### Patch Changes
+
+- @popkorn/parser@0.4.0
+  - @popkorn/player@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
