@@ -93,8 +93,8 @@ interface RenderOpts {
   skipMask?: boolean;
 }
 
-/** Group-composite decision: undecided, decided to draw inline, or inside its own isolated composite. */
-type GroupPass = "auto" | "inline" | "isolated";
+/** A group or filter wrapper's state: undecided, decided to draw inline, or inside its own composite. */
+type WrapperPass = "auto" | "inline" | "isolated";
 
 /** Mask content pass flags (constant, so the composite path doesn't allocate them). */
 const MASK_CONTENT: RenderOpts = { paintSource: true, skipMask: true };
@@ -785,8 +785,8 @@ export class RenderLoop {
     node: SceneNode,
     opts: RenderOpts = {},
     inheritedAlpha: number = 1,
-    skipFilter: boolean = false,
-    group: GroupPass = "auto",
+    filter: WrapperPass = "auto",
+    group: WrapperPass = "auto",
   ): void {
     const paintSource = opts.paintSource ?? false;
     const skipMask = opts.skipMask ?? false;
@@ -804,8 +804,15 @@ export class RenderLoop {
       group = "inline";
     }
 
-    // Filter wraps the mask; outer no-spread box-shadows ride it.
-    const filterOps = skipFilter ? null : effectiveFilterOps(node);
+    // CSS order: the filter's output is clipped, then masked.
+    // A masked matte source is entered with skipMask=false so chained mattes composite.
+    if (!skipMask && node.mask) {
+      this.renderMask(node, inheritedAlpha, group);
+      return;
+    }
+
+    // Outer no-spread box-shadows ride the filter.
+    const filterOps = filter === "auto" ? effectiveFilterOps(node) : null;
     if (filterOps) {
       if (this.canFilter()) {
         this.renderFilter(node, opts, inheritedAlpha, filterOps, group);
@@ -817,12 +824,6 @@ export class RenderLoop {
           "[popkorn] filter: unsupported by this renderer; drawing unfiltered",
         );
       }
-    }
-
-    // A masked matte source is entered with skipMask=false so chained mattes composite.
-    if (!skipMask && node.mask) {
-      this.renderMask(node, inheritedAlpha, group);
-      return;
     }
 
     // Past the filter/mask redirects, so a composited node is bracketed exactly once.
@@ -839,7 +840,8 @@ export class RenderLoop {
     // Before the clip so a union clip-path uses the intended winding.
     this.renderer.setFillRule(node.fillRule);
 
-    const clip = resolveClip(node);
+    // A filtered node's clip goes around its filter composite instead.
+    const clip = filter === "isolated" ? null : resolveClip(node);
     if (clip) this.renderer.clip(clip);
 
     // Outer geometric shadows paint behind, before the node's paint state is set.
@@ -991,7 +993,7 @@ export class RenderLoop {
   private renderMask(
     node: SceneNode,
     contentAlpha: number,
-    group: GroupPass,
+    group: WrapperPass,
   ): void {
     const layers = node.maskLayers;
     const contentParent = this.deviceMatrix(node.parent);
@@ -1026,7 +1028,7 @@ export class RenderLoop {
 
     const drawContent = () => {
       this.renderer.setTransform(contentParent);
-      this.renderNode(node, MASK_CONTENT, contentAlpha, false, group);
+      this.renderNode(node, MASK_CONTENT, contentAlpha, "auto", group);
     };
     this.composite(
       node,
@@ -1156,7 +1158,7 @@ export class RenderLoop {
     const blend = node.mixBlendMode;
     const draw = () => {
       this.renderer.setTransform(parentWorld);
-      this.renderNode(node, opts, 1, false, "isolated");
+      this.renderNode(node, opts, 1, "auto", "isolated");
     };
     // Content token excludes the node's own opacity/blend, so a fade alone re-blits the raster.
     const token = this.renderer.cacheComposite
@@ -1180,7 +1182,7 @@ export class RenderLoop {
     opts: RenderOpts,
     inheritedAlpha: number,
     ops: FilterOp[],
-    group: GroupPass,
+    group: WrapperPass,
   ): void {
     const parentWorld = this.deviceMatrix(node.parent);
     const paintSource = opts.paintSource ?? false;
@@ -1196,10 +1198,20 @@ export class RenderLoop {
     // All ops identity at this scale: draw inline, skip the offscreen.
     const { css, region } = plan;
     if (css === null) {
-      this.renderNode(node, opts, inheritedAlpha, true /* skipFilter */, group);
+      this.renderNode(node, opts, inheritedAlpha, "inline", group);
       return;
     }
     if (!region) return;
+    const clip = resolveClip(node);
+    if (clip) {
+      // Its own bracket, so a retained backend clips a wrapper and not the parent.
+      this.renderer.beginNode?.(`${this.nodeKey(node)}$clip`);
+      this.renderer.save();
+      this.renderer.setTransform(this.deviceMatrix(node));
+      this.renderer.setFillRule(node.fillRule);
+      this.renderer.clip(clip);
+      this.renderer.setTransform(parentWorld);
+    }
     this.composite(
       node,
       // Variant in the key so mask-content and normal-walk rasters don't evict each other.
@@ -1212,17 +1224,15 @@ export class RenderLoop {
           css,
           () => {
             this.renderer.setTransform(parentWorld);
-            this.renderNode(
-              node,
-              opts,
-              inheritedAlpha,
-              true /* skipFilter */,
-              group,
-            );
+            this.renderNode(node, opts, inheritedAlpha, "isolated", group);
           },
           region,
         ),
     );
+    if (clip) {
+      this.renderer.restore();
+      this.renderer.endNode?.();
+    }
   }
 
   private planFilter(

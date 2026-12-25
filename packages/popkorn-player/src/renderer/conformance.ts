@@ -360,6 +360,45 @@ function walk(r: Renderer, source: string): void {
   loop.seek(0);
 }
 
+// CSS order: the filter's output is clipped, then masked, so neither edge gets blurred or leaks.
+function filterClipMaskCase(): ConformanceCase {
+  let opened: string[] = [];
+  let filters = false;
+  return {
+    name: "a filtered, clipped, masked node nests mask > clip > filter > node",
+    ops: (r) => {
+      opened = [];
+      const { clip, compositeMask, compositeFilter } = r;
+      // Skia has no CSS filter (pinned divergence).
+      filters = !!compositeFilter;
+      r.clip = (c) => {
+        opened.push("clip");
+        clip.call(r, c);
+      };
+      r.compositeMask = (mode, content, mask, region) => {
+        opened.push("mask");
+        compositeMask.call(r, mode, content, mask, region);
+      };
+      if (compositeFilter)
+        r.compositeFilter = (css, content, region) => {
+          opened.push("filter");
+          compositeFilter.call(r, css, content, region);
+        };
+      walk(
+        r,
+        `#m { type: rect; width: 10px; height: 10px; fill: #ffffff; }
+         #a { type: rect; width: 20px; height: 20px; fill: #ff0000;
+              filter: blur(2px); clip-path: circle(8px at 10px 10px); mask: #m; }`,
+      );
+    },
+    assert: (_t, expect) => {
+      expect(opened).toEqual(
+        filters ? ["mask", "clip", "filter"] : ["mask", "clip"],
+      );
+    },
+  };
+}
+
 export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
   // --- #3 paint order -------------------------------------------------------
   {
@@ -957,6 +996,8 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
       );
     },
   },
+
+  filterClipMaskCase(),
 
   // --- text: font-style reaches every backend ---------------------------------
   {

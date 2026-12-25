@@ -30,7 +30,9 @@ the renderer ones (paths relative to `src/`).
    run against all three); deliberate divergences (Skia luma·alpha limit,
    text/image no-ops, SVG text-measure approximation) are pinned there as
    expected-divergence tests — extend that table, don't silently change them.
-   The wrapper order is group → filter → mask → node. `Renderer.compositeGroup`
+   The wrapper order is group → mask → clip → filter → node, as in CSS: a
+   filtered node's own clip goes around its filter composite, any other clip
+   stays inline. `Renderer.compositeGroup`
    is optional (absent or `false` = draw inline) and the shared walk decides
    when a group composites (`needsGroup`: opacity strictly in (0,1) or a blend
    set, and the subtree has at least two paints); backends only realize the
