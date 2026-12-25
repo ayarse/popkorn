@@ -167,7 +167,7 @@ export class RenderLoop {
   private sceneDuration: number = 0;
   // Infinite animation, bindings or hover/active present; drives `isStatic`.
   private sceneDynamic: boolean = false;
-  // Some subtree remaps time, so `sceneDuration` (local-time ends) isn't a root-timeline bound.
+  // Some subtree remaps time: a play-once clock runs on until `sceneEnd`.
   private sceneTimeScoped: boolean = false;
   // No finite end (machine/`:state()` or only-infinite animations): clock free-runs, never wraps/clamps.
   private sceneUnbounded: boolean = false;

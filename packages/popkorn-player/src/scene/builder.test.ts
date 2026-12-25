@@ -1519,7 +1519,7 @@ test("box-shadow: outer shadow parses to a drop-shadow FilterOp", () => {
       type: "drop-shadow",
       dx: 4,
       dy: 6,
-      blur: 8,
+      blur: 4, // sigma: half the written blur
       spread: 0,
       color: "#ff0000",
       inset: false,
@@ -1536,7 +1536,7 @@ test("box-shadow: inset + spread + multi (comma-separated)", () => {
       type: "drop-shadow",
       dx: 1,
       dy: 2,
-      blur: 3,
+      blur: 1.5,
       spread: 4,
       color: "#000",
       inset: true,

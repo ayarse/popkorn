@@ -20,7 +20,7 @@ Canvas size and background go in the `:root` rule (the same rule that holds
 `duration: <time>` (positive; `s`, `ms`, or a bare number of ms) sets the scene's length: where a looping
 player wraps, where a play-once player holds and fires `complete`, and the
 length exporters render. Without it the length is the latest animation end
-(an `infinite` animation counts one iteration), so a static tail after the
+in scene time (an `infinite` animation counts one iteration), so a static tail after the
 last keyframe, or a scene timed only by `visible-from`/`visible-until`, needs
 an explicit `duration`. Setting it also makes an all-`infinite` scene wrap at
 `duration` instead of free-running, and bounds a time-scoped scene. In a
@@ -663,7 +663,8 @@ with `filter` rather than replacing it:
 
 The syntax is `<dx> <dy> <blur>? <spread>? <color>? inset?`, comma-separated
 for multiple shadows. `dx`/`dy` are required; `blur` and `spread` default to
-`0`, `color` to black. Unlike `filter: drop-shadow()`, `box-shadow` has a
+`0`, `color` to black. As in CSS, `blur` is twice the number the same softness
+takes in `filter: drop-shadow()`. Unlike `filter: drop-shadow()`, `box-shadow` has a
 `spread` that grows or shrinks the shadow's silhouette independent of blur,
 and an `inset` keyword that casts the shadow inward from the shape's own
 outline instead of outward behind it. `spread` interpolates smoothly in

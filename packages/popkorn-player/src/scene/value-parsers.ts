@@ -500,7 +500,7 @@ export function parseFilter(value: Value): FilterOp[] | null {
   return ops.length ? ops : null;
 }
 
-// box-shadow → drop-shadow FilterOps; source order = first paints on top.
+// box-shadow → drop-shadow FilterOps; source order = first paints on top. An op's blur is a sigma, half of CSS's box-shadow blur.
 export function parseBoxShadow(value: Value): FilterOp[] | null {
   if (isKeywordValue(value) && value.value === "none") return null;
   // Comma list of shadows, each a space list or a lone value.
@@ -518,7 +518,7 @@ export function parseBoxShadow(value: Value): FilterOp[] | null {
       type: "drop-shadow",
       dx: lengths[0],
       dy: lengths[1],
-      blur: lengths[2] ?? 0,
+      blur: (lengths[2] ?? 0) / 2,
       spread: lengths[3] ?? 0,
       color,
       inset,
