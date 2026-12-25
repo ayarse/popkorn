@@ -13,6 +13,8 @@ interface Program {
   rampFor: Paint | undefined;
   uniforms: { at: WebGLUniformLocation | null; read: () => number }[];
   at: Record<"m0" | "m1" | "view", WebGLUniformLocation | null>;
+  /** Largest grain in scene px; 0 when the formulas move it. */
+  largest: () => number;
   used: number;
 }
 
@@ -30,7 +32,11 @@ export class GrainGpu {
   /** Off forces the CPU path. */
   static enabled = true;
   private gl: WebGL2RenderingContext | null | undefined;
-  private programs = new Map<ParticleField, Program | null>();
+  private programs = new Map<ParticleField, Program>();
+  // Fields this GPU can't run.
+  private unfit = new WeakSet<ParticleField>();
+  // Biggest point it draws whole (px).
+  private maxPoint = 0;
   private clock = 0;
 
   /** Null when this field or browser needs the CPU path. */
@@ -46,15 +52,22 @@ export class GrainGpu {
     if (!paint && !field.source) return null;
     if (this.gl === undefined) this.gl = this.open();
     const { gl } = this;
-    if (!gl || gl.isContextLost()) return null;
+    if (!gl || gl.isContextLost() || this.unfit.has(field)) return null;
     let p = this.programs.get(field);
-    if (p === undefined) {
-      p = this.build(gl, field);
+    if (!p) {
+      const built = this.build(gl, field);
+      if (!built) {
+        this.unfit.add(field);
+        return null;
+      }
+      p = built;
       this.programs.set(field, p);
       this.trim(gl);
     }
-    if (!p) return null;
     p.used = ++this.clock;
+    const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+    // NOTE: a size that changes per frame isn't checked; bounding its formula would catch it.
+    if (p.largest() * scale + 2 > this.maxPoint) return null;
 
     const canvas = gl.canvas as HTMLCanvasElement;
     if (canvas.width !== w || canvas.height !== h) {
@@ -73,7 +86,7 @@ export class GrainGpu {
     for (const u of p.uniforms) gl.uniform1f(u.at, u.read());
     gl.uniform3f(p.at.m0, m.a, m.c, m.e);
     gl.uniform3f(p.at.m1, m.b, m.d, m.f);
-    gl.uniform3f(p.at.view, w, h, Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)));
+    gl.uniform3f(p.at.view, w, h, scale);
     gl.blendFunc(gl.ONE, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.POINTS, 0, field.count);
     return canvas;
@@ -84,9 +97,15 @@ export class GrainGpu {
     const gl = canvas?.getContext("webgl2", { antialias: false, depth: false });
     if (!canvas || !gl) return null;
     gl.enable(gl.BLEND);
+    // Past twice the margin, a grain still on screen can have its centre dropped.
+    this.maxPoint = Math.min(
+      gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1],
+      2 * MARGIN,
+    );
     canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
       this.programs.clear();
+      this.unfit = new WeakSet();
     });
     canvas.addEventListener("webglcontextrestored", () => gl.enable(gl.BLEND));
     return gl;
@@ -166,6 +185,9 @@ void main() {
       gl.vertexAttribPointer(at, n, type, type !== gl.FLOAT, 0, 0);
     };
     const columns = s.columns();
+    const uniformSize = s.uniforms.find((u) => u.name === s.roots.size);
+    const sizes = columns[s.fixed.indexOf(s.roots.size)];
+    const largest = sizes?.reduce((a, b) => Math.max(a, b), 0) ?? 0;
     const pack = new Float32Array(field.count * 4);
     for (let i = 0; i < packs; i++) {
       for (let j = 0; j < 4; j++) {
@@ -190,6 +212,7 @@ void main() {
         .map((u) => ({ at: at(u.name), read: u.read }))
         .filter((u) => u.at),
       at: { m0: at("m0"), m1: at("m1"), view: at("view") },
+      largest: uniformSize?.read ?? (() => largest),
       used: this.clock,
     };
   }
@@ -222,12 +245,10 @@ void main() {
     const live = this.clock - this.programs.size;
     let held = 0;
     for (const f of this.programs.keys()) held += f.count;
-    const oldest = [...this.programs].sort(
-      (a, b) => (a[1]?.used ?? 0) - (b[1]?.used ?? 0),
-    );
+    const oldest = [...this.programs].sort((a, b) => a[1].used - b[1].used);
     for (const [f, p] of oldest) {
       if (held <= MAX_HELD && this.programs.size <= MAX_FIELDS) return;
-      if (!p || p.used >= live) continue;
+      if (p.used >= live) continue;
       held -= f.count;
       this.programs.delete(f);
       for (const b of p.buffers) gl.deleteBuffer(b);

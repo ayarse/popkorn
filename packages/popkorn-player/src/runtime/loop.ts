@@ -1117,7 +1117,7 @@ export class RenderLoop {
       {
         time,
         input: (path) => this.variableResolver.resolveInput(path),
-        variable: this.resolveNumeric,
+        variable: (v) => this.variableResolver.resolveNumericAt(v, time),
       },
       node.mixBlendMode === "plus-lighter",
     );

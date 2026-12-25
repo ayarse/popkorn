@@ -344,9 +344,9 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
       const c = colors[i];
       let d = size[i];
       let a = Math.min(1, alpha[i]) * this.opacity;
-      if (!(a > 0) || !(d > 0)) {
+      if (!(a > 0) || !(d > 0) || !Number.isFinite(d + x[i] + y[i])) {
         c[3] = 0;
-        // One stamp of no size makes Skia drop the whole draw.
+        // One stamp with no size or no place makes Skia drop the whole draw.
         xforms[i].set(1 / DOT, 0, 0, 0);
         continue;
       }
@@ -436,7 +436,7 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     });
     if (!data) return null;
     return {
-      data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
+      data: new Uint8ClampedArray(data),
       width: w,
       height: h,
     };

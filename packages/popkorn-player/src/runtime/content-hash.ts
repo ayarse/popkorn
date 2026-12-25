@@ -129,6 +129,9 @@ function hashNodeState(
   // Must mirror renderNode's early return: hashing less than the walk paints is a false hit.
   if (node.hidden || node.displayNone) return;
 
+  // Its grains can move with the pointer while every hashed field stays the same.
+  if (node.particles?.readsOutside) h.poisoned = true;
+
   hashTransform(h, node.transform);
   const pv = node.previewTransform;
   h.flag(pv !== null);

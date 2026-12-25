@@ -90,7 +90,8 @@ export class ParticleField {
   private ready = false;
   private columns = false;
   private allocated = false;
-  private fused: ((n: number, out: object) => void) | null = null;
+  // Undefined until tried; null where the page forbids generated code.
+  private fused: ((n: number, out: object) => void) | null | undefined;
   static useFused = true;
   /** Grains worked out; fewer than `total` once thinned. */
   count: number;
@@ -98,6 +99,8 @@ export class ParticleField {
   readonly formulas: Value[];
   /** Paths the formulas read through input(). */
   readonly inputs = new Set<string>();
+  /** Whether a formula reads anything that can change besides the clock. */
+  readsOutside = false;
 
   constructor(
     readonly total: number,
@@ -199,6 +202,7 @@ export class ParticleField {
           fill: (i) => this.source?.[axis][i] ?? 0,
         });
       }
+      this.readsOutside = true;
       return this.term(`v${v.name}`, UNIFORM, "leaf", [], "", {
         read: (env) => env.variable(v),
       });
@@ -206,6 +210,7 @@ export class ParticleField {
     const path = inputPathOf(v);
     if (path !== null) {
       this.inputs.add(path);
+      if (path !== "time") this.readsOutside = true;
       return this.term(`i${path}`, UNIFORM, "leaf", [], "", {
         read: (env) => (path === "time" ? env.time : env.input(path)),
       });
@@ -269,6 +274,8 @@ export class ParticleField {
           : args[0];
       return this.node(e.name, [rad], "");
     }
+    if (e.name === "hypot" && args.length === 1)
+      return this.node("abs", args, shared);
     // Folded pairwise so every kernel takes at most two inputs.
     if (e.name === "min" || e.name === "max" || e.name === "hypot")
       return args.reduce((a, b) => this.node(e.name, [a, b], shared));
@@ -317,7 +324,8 @@ export class ParticleField {
         if (r.col) dst.set(r.col);
       });
     }
-    if (ParticleField.useFused) this.fused ??= this.fuse();
+    if (ParticleField.useFused && this.fused === undefined)
+      this.fused = this.fuse();
     if (this.fused) this.fused(this.count, this.out);
     else {
       const live = this.terms.filter((t) => t.kind === LIVE);
@@ -399,7 +407,7 @@ export class ParticleField {
         // The GPU has its own copy; the CPU path rebuilds them if it is ever needed.
         for (const t of fixed) t.col = null;
         this.columns = false;
-        this.fused = null;
+        this.fused = undefined;
         this.allocated = false;
         return cols;
       },

@@ -299,3 +299,50 @@ test("percentages are fractions in grain-opacity and fill-position", () => {
   expect(rolled).toBeGreaterThanOrEqual(0.2);
   expect(rolled).toBeLessThan(0.4);
 });
+
+test("hypot() of one negative length is positive", () => {
+  const f = field("count: 1; x: hypot(calc(sibling-index() * -3px));");
+  f.update(env(0));
+  expect(f.out.x[0]).toBe(3);
+});
+
+test("a page that forbids generated code is asked once per field", () => {
+  const f = field("count: 2; x: calc(input(time) * 1px);");
+  const real = globalThis.Function;
+  let asked = 0;
+  globalThis.Function = (() => {
+    asked++;
+    throw new EvalError("blocked");
+  }) as unknown as FunctionConstructor;
+  try {
+    for (const t of [1, 2, 3]) f.update(env(t));
+  } finally {
+    globalThis.Function = real;
+  }
+  expect(asked).toBe(1);
+  expect([...f.out.x]).toEqual([3, 3]);
+});
+
+test("a :root variable reading the clock follows the node's time-offset", () => {
+  const ast = parse(
+    ":root { --t: calc(input(time) * 1px); } #p { type: particles; count: 1; x: var(--t); time-offset: 400ms; }",
+  );
+  const root = buildSceneGraph(ast);
+  const renderer = new Proxy(
+    {
+      getWidth: () => 10,
+      getHeight: () => 10,
+      drawParticles: (f: ParticleField, e: Parameters<typeof f.update>[0]) =>
+        f.update(e),
+    } as unknown as Renderer,
+    { get: (t, k) => Reflect.get(t, k) ?? (() => {}) },
+  );
+  const loop = new RenderLoop(renderer);
+  loop.setScene(root);
+  loop.getVariableResolver().setVariables(ast.variables);
+  loop.seek(1000);
+  expect(find(root)!.out.x[0]).toBe(600);
+  loop.getVariableResolver().setVariable("--t", 7);
+  loop.seek(1000);
+  expect(find(root)!.out.x[0]).toBe(7);
+});

@@ -591,7 +591,7 @@ test('particles are one atlas draw: a stamp per grain, tinted, sized and faded',
   renderer.setCanvas(canvas);
   const rl = new RenderLoop(renderer);
   rl.setScene(buildSceneGraph(parse(`
-    #p { type: particles; count: 3; x: calc(sibling-index() * 10px); y: 20px; size: 8px;
+    #p { type: particles; count: 4; x: calc(sibling-index() * 10px); y: calc(20px / min(1, 4 - sibling-index())); size: 8px;
          grain-opacity: calc(sibling-index() - 2); fill: #f00; mix-blend-mode: plus-lighter; }
   `)));
   rl.setSceneSize(100, 100);
@@ -599,7 +599,7 @@ test('particles are one atlas draw: a stamp per grain, tinted, sized and faded',
 
   expect(atlas).toHaveLength(1);
   const [, srcs, xforms, paint, , colors] = atlas[0];
-  expect(srcs).toHaveLength(3);
+  expect(srcs).toHaveLength(4);
   expect(paint.__blend).toBe(12);
   // Grain 3 is centred on (30, 20), 8px wide from a 64px dot.
   expect(xforms[2].v).toEqual([8 / 64, 0, 26, 16]);
@@ -607,4 +607,7 @@ test('particles are one atlas draw: a stamp per grain, tinted, sized and faded',
   // Hidden grains still need a stamp with a size, or Skia drops the draw.
   expect(colors[0][3]).toBe(0);
   expect(xforms[0].v[0]).toBeGreaterThan(0);
+  // Grain 4 is at an infinite y, which drops the draw the same way.
+  expect(colors[3][3]).toBe(0);
+  expect(xforms[3].v.every(Number.isFinite)).toBe(true);
 });
