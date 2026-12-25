@@ -337,6 +337,36 @@ test("a throwing frame is logged once and playback goes on", () => {
   }
 });
 
+test("values an easing overshoots stay in CSS range", () => {
+  const { loop, calls, root } = load(`
+    #c { type: circle; r: 40px; fill: #f00; stroke: #000; stroke-width: 4px; clip-path: circle(-4px at 0px 0px); animation: a 1s cubic-bezier(0.3, 0, 0.3, 2) forwards; }
+    #e { type: ellipse; rx: 40px; ry: 30px; fill: #f00; animation: b 1s cubic-bezier(0.3, 0, 0.3, 2) forwards; }
+    #r { type: rect; width: 50px; height: 50px; rx: 9px; fill: #f00; animation: b 1s cubic-bezier(0.3, 0, 0.3, 2) forwards; }
+    #k { type: rect; width: 50px; height: 50px; border-radius: 1px 9px 9px 9px; fill: #f00; animation: d 1s cubic-bezier(0.3, 0, 0.3, 2) forwards; }
+    #s { type: circle; r: -5px; fill: #f00; }
+    @keyframes a { to { r: 0px; opacity: 0; stroke-width: 0px; } }
+    @keyframes b { to { rx: 0px; ry: 0px; } }
+    @keyframes d { to { border-top-left-radius: 0px; } }`);
+  loop.pause();
+  loop.seek(700);
+  const circle = calls.find(([k]) => k === "drawCircle")!;
+  expect(circle[1][2]).toBe(0);
+  expect(root.children[0].opacity).toBe(0);
+  expect(root.children[0].strokeWidth).toBe(0);
+  const args = calls
+    .filter(([k]) => /^draw(Circle|Ellipse)$/.test(k))
+    .flatMap(([, a]) => a.slice(2));
+  for (const [k, a] of calls)
+    if (k === "drawRect") args.push(a[4], a[5], ...((a[6] as number[]) ?? []));
+  const clip = calls.find(([k]) => k === "clip" || k === "drawCircle");
+  expect(clip).toBeDefined();
+  for (const [k, a] of calls)
+    if (k === "clip" && (a[0] as { r?: number }).r !== undefined)
+      args.push((a[0] as { r: number }).r);
+  expect(args.length).toBeGreaterThan(8);
+  expect(args.every((v) => (v as number) >= 0)).toBe(true);
+});
+
 test("masks nested through many shared sources stay bounded", () => {
   let src = `#n40 { ${BOX} }`;
   for (let i = 39; i >= 0; i--)

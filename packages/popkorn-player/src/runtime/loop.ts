@@ -595,6 +595,7 @@ export class RenderLoop {
       this.scheduler.sampleNode(node, local);
     }
     this.interactionManager.applyOverrides(node, now);
+    clampToRange(node);
 
     for (const child of node.children) {
       this.resolveNode(child, local, now, machineTime);
@@ -1433,6 +1434,30 @@ export class RenderLoop {
 }
 
 const EMPTY_DASH: number[] = [];
+
+/** Clamps what an overshooting easing pushes out of CSS range; canvas throws on a negative radius and ignores other bad values. */
+function clampToRange(node: SceneNode): void {
+  node.opacity = clamp01(node.opacity);
+  if (node.strokeWidth < 0) node.strokeWidth = 0;
+  const sd = node.shapeData;
+  if (sd.type === "circle") {
+    if (sd.r < 0) sd.r = 0;
+  } else if (sd.type === "rect" || sd.type === "ellipse") {
+    if (sd.rx < 0) sd.rx = 0;
+    if (sd.ry < 0) sd.ry = 0;
+    if (sd.type === "rect" && sd.cornerRadii?.some((r) => r < 0)) {
+      const [tl, tr, br, bl] = sd.cornerRadii;
+      sd.cornerRadii = [
+        Math.max(0, tl),
+        Math.max(0, tr),
+        Math.max(0, br),
+        Math.max(0, bl),
+      ];
+    }
+  } else if (sd.type === "text" && sd.fontSize < 0) sd.fontSize = 0;
+  if (node.clipPath?.type === "circle" && node.clipPath.r < 0)
+    node.clipPath.r = 0;
+}
 
 /** Page events that change what a frame reads: `media.*` inputs and web fonts. Empty outside a browser. */
 function pageTargets(): [EventTarget, string][] {

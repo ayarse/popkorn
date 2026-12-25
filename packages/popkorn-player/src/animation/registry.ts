@@ -402,14 +402,17 @@ function interpolateFilter(
   return a.map((fa, i) => {
     const fb = b[i];
     if (fa.type === "blur" && fb.type === "blur") {
-      return { type: "blur", radius: lerp(fa.radius, fb.radius, t) };
+      return {
+        type: "blur",
+        radius: Math.max(0, lerp(fa.radius, fb.radius, t)),
+      };
     }
     if (fa.type === "drop-shadow" && fb.type === "drop-shadow") {
       const out: Extract<FilterOp, { type: "drop-shadow" }> = {
         type: "drop-shadow",
         dx: lerp(fa.dx, fb.dx, t),
         dy: lerp(fa.dy, fb.dy, t),
-        blur: lerp(fa.blur, fb.blur, t),
+        blur: Math.max(0, lerp(fa.blur, fb.blur, t)),
         color: interpolateColor(fa.color, fb.color, t),
       };
       // spread lerps; inset is discrete (holds the departing state).
@@ -419,13 +422,14 @@ function interpolateFilter(
         out.inset = fa.inset;
       return out;
     }
+    const amount = lerp(
+      (fa as { amount: number }).amount,
+      (fb as { amount: number }).amount,
+      t,
+    );
     return {
       type: fa.type,
-      amount: lerp(
-        (fa as { amount: number }).amount,
-        (fb as { amount: number }).amount,
-        t,
-      ),
+      amount: fa.type === "hue-rotate" ? amount : Math.max(0, amount),
     } as FilterOp;
   });
 }
@@ -518,7 +522,7 @@ export function interpolateGradient(
     stops,
     radius:
       ra.radius != null && rb.radius != null
-        ? lerp(ra.radius, rb.radius, t)
+        ? Math.max(0, lerp(ra.radius, rb.radius, t))
         : undefined,
     size: ra.size,
     at: ra.at && rb.at ? lerpPt(ra.at, rb.at, t) : undefined,
