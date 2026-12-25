@@ -11,7 +11,8 @@
     "db:migrate": "wrangler d1 migrations apply popkorn --remote",
     "db:migrate:local": "wrangler d1 migrations apply popkorn --local",
     "db:console": "wrangler d1 execute popkorn --remote --command",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@clerk/tanstack-react-start": "^1.4.25",

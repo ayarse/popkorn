@@ -21,6 +21,7 @@ jobs:
       # Dependabot rewrites the manifests but not bun.lock in a workspace repo,
       # so this step is what catches a bump before it reaches the deploy.
       - run: bun install --frozen-lockfile
+      - run: bun audit --audit-level=critical
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test

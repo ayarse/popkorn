@@ -9,7 +9,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "dev": "bun --filter @popkorn/playground dev",
     "build": "bun --filter @popkorn/playground build",
-    "test": "bun --filter @popkorn/parser --filter @popkorn/player --filter @popkorn/react-native --filter @popkorn/converters test && bun test tools/",
+    "test": "bun --filter @popkorn/parser --filter @popkorn/player --filter @popkorn/react-native --filter @popkorn/converters --filter @popkorn/playground test && bun test tools/",
     "build:packages": "bun --filter @popkorn/parser --filter @popkorn/player --filter @popkorn/react-native --filter @popkorn/converters build",
     "changeset": "changeset",
     "version-packages": "changeset version && bun install",
