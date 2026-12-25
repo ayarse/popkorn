@@ -2,7 +2,8 @@ import type { PopkornPlayer } from "@popkorn/player";
 import { toast } from "sonner";
 import type { SourceEditResult } from "@/lib/source-edits";
 
-export type OnEdit = (next: string, coalesceKey?: string) => void;
+/** Applies an edit; true when it restores the playhead itself. */
+export type OnEdit = (next: string, coalesceKey?: string) => boolean | void;
 
 /** Keep the play position across the rebuild an edit causes. */
 function holdPlayback(player: PopkornPlayer | null) {
@@ -35,7 +36,6 @@ export function commitEdit(
     return false;
   }
   if (r.source === opts.current) return false;
-  holdPlayback(opts.player);
-  opts.onEdit(r.source, opts.coalesceKey);
+  if (!opts.onEdit(r.source, opts.coalesceKey)) holdPlayback(opts.player);
   return true;
 }

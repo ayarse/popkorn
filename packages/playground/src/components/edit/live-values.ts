@@ -1,4 +1,8 @@
-import { getPropHandler, type SceneNode } from "@popkorn/player";
+import {
+  getPropHandler,
+  type PathCommand,
+  type SceneNode,
+} from "@popkorn/player";
 import { parseNumber } from "@/components/edit/values";
 import {
   type Channel,
@@ -9,8 +13,19 @@ import type { Pose } from "@/lib/timeline-edits";
 
 const round = (n: number) => Number(n.toFixed(3));
 
+// Argument order per command, as SVG writes them.
+const PATH_ARGS = "rx ry angle largeArc sweep x1 y1 x2 y2 x y".split(" ");
+const pathText = (commands: PathCommand[]): string =>
+  commands
+    .map((c) => {
+      const v = c as unknown as Record<string, number | boolean>;
+      const args = PATH_ARGS.filter((k) => k in v).map((k) => round(+v[k]));
+      return c.type + args.join(" ");
+    })
+    .join(" ");
+
 /** `node`'s current animated values as source text, shaped like the static value. */
-// NOTE: gradients, paths, var() and units other than px/deg are not read; sampling the keyframes in source units is the upgrade.
+// NOTE: gradients, var() and units other than px/deg are not read; sampling the keyframes in source units is the upgrade.
 export const livePose =
   (node: SceneNode): Pose =>
   (property, staticValue) => {
@@ -37,6 +52,10 @@ export const livePose =
       return !gradient && color && !/var\(|gradient/.test(staticValue)
         ? color
         : null;
+    }
+    if (property === "d") {
+      const shape = node.shapeData;
+      return shape.type === "path" ? `'${pathText(shape.commands)}'` : null;
     }
     const p = parseNumber(staticValue);
     const n = getPropHandler(property)?.readLive?.(node);

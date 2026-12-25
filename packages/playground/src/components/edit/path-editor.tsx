@@ -1,10 +1,11 @@
 // In-canvas path point editor: anchors and bezier handles over a `type: path` node, written back to its `d`.
 
-import type { PopkornPlayer } from "@popkorn/player";
+import type { PopkornPlayer, SceneNode } from "@popkorn/player";
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { commitEdit, type OnEdit } from "@/components/edit/commit";
 import { snapAngle } from "@/components/edit/create";
+import { livePose } from "@/components/edit/live-values";
 import {
   type Affine,
   affineFrom3,
@@ -30,13 +31,17 @@ import { lastValue, nextGesture } from "@/components/edit/values";
 import { isTyping } from "@/components/ui/tool-dock";
 import type { Pt } from "@/lib/source-edits";
 import { getDeclarations, setDeclarations } from "@/lib/source-edits";
-import { findAnimationFor } from "@/lib/timeline-edits";
+import { declarationsAt, findAnimationFor } from "@/lib/timeline-edits";
 
 export interface CanvasEditorProps {
   player: PopkornPlayer;
   source: string;
   selection: Selection;
   area: HTMLElement;
+  /** Playhead time (ms) edits are keyed at; null when they are static. */
+  keyTime?: number | null;
+  /** The built node being edited. */
+  node?: SceneNode | null;
   onEdit: OnEdit;
   onExit: () => void;
 }
@@ -45,8 +50,8 @@ type Parsed =
   | { model: PathModel; quote: string }
   | { error: string; model?: undefined };
 
-function readD(source: string, selector: string): Parsed {
-  const v = lastValue(getDeclarations(source, selector) ?? [], "d")?.trim();
+function readD(decls: { property: string; value: string }[] | null): Parsed {
+  const v = lastValue(decls ?? [], "d")?.trim();
   const q = v?.[0];
   if (!v || (q !== "'" && q !== '"') || v[v.length - 1] !== q)
     return { error: "This path's d isn't a plain quoted string." };
@@ -82,12 +87,28 @@ export function PathEditor({
   source,
   selection,
   area,
+  keyTime = null,
+  node = null,
   onEdit,
   onExit,
 }: CanvasEditorProps): JSX.Element {
   const { selector } = selection;
   const ref = selection.key ?? selection.id;
-  const parsed = useMemo(() => readD(source, selector), [source, selector]);
+  // Keyed, the points start from the shape at the playhead, which earlier keyed edits made.
+  const parsed = useMemo(
+    () =>
+      readD(
+        keyTime === null
+          ? getDeclarations(source, selector)
+          : declarationsAt(
+              source,
+              selector,
+              keyTime,
+              node ? livePose(node) : undefined,
+            ),
+      ),
+    [source, selector, keyTime, node],
+  );
   const animated = useMemo(
     () => !!findAnimationFor(source, selector, "d"),
     [source, selector],
@@ -421,7 +442,8 @@ export function PathEditor({
   }, [player, area, ref, selector]);
 
   const notice = parsed.model ? (
-    animated && (
+    animated &&
+    keyTime === null && (
       <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-border bg-popover/95 px-2 py-1 text-[11px] text-muted-foreground shadow-md backdrop-blur-md">
         d is animated: editing the static shape
       </div>
