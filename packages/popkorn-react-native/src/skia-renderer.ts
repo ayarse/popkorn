@@ -416,7 +416,7 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     const h = Math.max(1, Math.round(height * scale));
     const surface = this.skia.Surface.Make(w, h);
     if (!surface) return null;
-    // Kept until it succeeds, so its image decodes carry over.
+    // Kept, so its image decodes carry over.
     this.sampler ??= new SkiaRenderer(this.skia, { width: w, height: h });
     const r = this.sampler;
     r.resize(w, h);
@@ -427,7 +427,6 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     r.endFrame();
     r.setCanvas(null);
     if (r.hasPendingImages()) return null;
-    this.sampler = null;
     surface.flush();
     const data = surface.makeImageSnapshot().readPixels(0, 0, {
       width: w,
@@ -525,13 +524,14 @@ export class SkiaRenderer extends PaintStateRenderer implements Renderer {
     return entry;
   }
 
-  whenImagesSettled(): Promise<void> {
-    return this.pendingImages.settled();
+  async whenImagesSettled(): Promise<void> {
+    await this.pendingImages.settled();
+    await this.sampler?.whenImagesSettled();
   }
 
   // True while an async (file/http) decode is in flight, so the loop keeps drawing until it lands.
   hasPendingImages(): boolean {
-    return this.pendingImages.size > 0;
+    return this.pendingImages.size > 0 || !!this.sampler?.hasPendingImages();
   }
 
   clip(clip: ResolvedClip): void {

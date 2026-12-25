@@ -554,6 +554,27 @@ test('hasPendingImages reports true while a non-data image decode is in flight',
   expect(renderer.hasPendingImages()).toBe(false);
 });
 
+test('whenImagesSettled also waits for the pictures rasterize draws', async () => {
+  const { Skia, canvas } = mockSkia();
+  Skia.Data = { fromBase64: () => ({}), fromURI: async () => ({}) };
+  (canvas as any).drawImageRect = () => {};
+  Skia.Image = { MakeImageFromEncoded: () => ({ width: () => 4, height: () => 4 }) };
+  Skia.Surface = {
+    Make: () => ({
+      getCanvas: () => canvas,
+      flush: () => {},
+      makeImageSnapshot: () => ({ readPixels: () => new Uint8Array(4) }),
+    }),
+  };
+  const renderer = new SkiaRenderer(Skia, { width: 100, height: 100 });
+  const read = (src: string) => renderer.rasterize(1, 1, 1, (r) => r.drawImage(src, 0, 0, 1, 1));
+  expect([read('file:///a.png'), read('file:///b.png')]).toEqual([null, null]);
+  expect(renderer.hasPendingImages()).toBe(true);
+  await renderer.whenImagesSettled();
+  expect(read('file:///a.png')).not.toBeNull();
+  expect(read('file:///b.png')).not.toBeNull();
+});
+
 test('particles are one atlas draw: a stamp per grain, tinted, sized and faded', () => {
   const { Skia, canvas } = mockSkia();
   const atlas: any[][] = [];

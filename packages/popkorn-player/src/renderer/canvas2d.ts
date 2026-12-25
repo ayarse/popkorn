@@ -300,9 +300,14 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     draw(r);
     r.endFrame();
     if (r.hasPendingImages()) return null;
+    // Dropped if the read throws: a canvas holding another site's picture stays unreadable.
     this.sampler = null;
     const { canvas } = r.ctx;
-    return r.ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = r.ctx.getImageData(0, 0, canvas.width, canvas.height);
+    // Free the canvas but keep the decoded images for the next source.
+    r.resize(1, 1);
+    this.sampler = r;
+    return pixels;
   }
 
   // Start a decode once per src: HTMLImageElement, or fetch -> createImageBitmap in a worker; null if neither exists.
@@ -356,12 +361,13 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     return entry;
   }
 
-  whenImagesSettled(): Promise<void> {
-    return this.pendingImages.settled();
+  async whenImagesSettled(): Promise<void> {
+    await this.pendingImages.settled();
+    await this.sampler?.whenImagesSettled();
   }
 
   hasPendingImages(): boolean {
-    return this.pendingImages.size > 0;
+    return this.pendingImages.size > 0 || !!this.sampler?.hasPendingImages();
   }
 
   compositeMask(

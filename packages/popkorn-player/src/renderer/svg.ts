@@ -615,8 +615,9 @@ export class SVGRenderer extends PaintStateRenderer implements Renderer {
     );
   }
 
-  whenImagesSettled(): Promise<void> {
-    return this.pendingImages.settled();
+  async whenImagesSettled(): Promise<void> {
+    await this.pendingImages.settled();
+    await this.sampler?.whenImagesSettled();
   }
 
   // --- clip ------------------------------------------------------------------
