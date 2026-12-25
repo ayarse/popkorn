@@ -11,6 +11,7 @@ import {
   computeWorldMatrix,
   type Matrix3x3,
   type SceneNode,
+  sceneExportLength,
   transformPoint,
 } from "@popkorn/player";
 import { readDocs, type ToolOutput } from "./agent-defs";
@@ -732,10 +733,15 @@ function tryParse(source: string): StyleSheet | null {
 
 // Lottie-target edits report what the exporter would drop.
 // NOTE: samples the whole scene inline, up to about 2s on heavy ones; move to a worker if agent edits feel slow.
-function lottieExportWarnings(next: string, target: ExportTarget): string {
-  if (target !== "lottie") return "";
+function lottieExportWarnings(
+  next: string,
+  scene: SceneNode,
+  { variables }: StyleSheet,
+): string {
   try {
-    const warnings = popkornExportWarnings(next);
+    // An open-ended scene is exported at a length the user picks, which captures input(time).
+    const timed = sceneExportLength(scene, variables)?.fixed === false;
+    const warnings = popkornExportWarnings(next, { timed });
     if (warnings.length === 0) return "";
     const shown = warnings.slice(0, DIAGNOSTIC_CAP).map((w) => `- ${w}`);
     if (warnings.length > shown.length) {
@@ -806,9 +812,10 @@ function commitValidated(
   );
   const { scene, text: built } = buildReport(before, sheet);
   const moved = before && scene ? placementWarning(before, sheet, scene) : "";
-  const exportWarns = scene
-    ? lottieExportWarnings(next, ctx.getExportTarget?.() ?? "lottie")
-    : "";
+  const exportWarns =
+    scene && (ctx.getExportTarget?.() ?? "lottie") === "lottie"
+      ? lottieExportWarnings(next, scene, sheet)
+      : "";
   return `${verb}. Scene is now ${lines} lines.${diags}${built}${moved}${exportWarns}`;
 }
 

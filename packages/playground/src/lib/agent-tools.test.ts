@@ -631,6 +631,19 @@ test("apply_edit appends Lottie export warnings when target is Lottie (default)"
   expect(out).toContain("interactive states not exported: #ball");
 });
 
+test("a scene driven by time gets no frozen-binding warning, a pointer-driven one does", () => {
+  const rewrite = (input: string) =>
+    executeTool(
+      "rewrite_scene",
+      {
+        css: `#a { type: rect; width: 9px; height: 9px; fill: #f00; opacity: calc(input(${input}) / 9); }`,
+      },
+      ctxOf(SCENE),
+    );
+  expect(rewrite("time")).not.toContain("Lottie export warnings");
+  expect(rewrite("cursor.x")).toContain("input() bindings frozen");
+});
+
 test("apply_edit omits Lottie export warnings when target is Popkorn player", () => {
   const ctx = { ...ctxOf(SCENE), getExportTarget: () => "popkorn" as const };
   const out = executeTool(
