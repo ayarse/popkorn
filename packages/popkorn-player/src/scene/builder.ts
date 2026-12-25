@@ -532,7 +532,7 @@ class SceneBuilder {
           break;
 
         case "opacity":
-          styles.opacity = getNumericValue(value);
+          styles.opacity = normalizeFraction(value);
           break;
 
         case "transform": {
@@ -851,7 +851,7 @@ class SceneBuilder {
         break;
 
       case "opacity":
-        node.opacity = getNumericValue(value);
+        node.opacity = normalizeFraction(value);
         break;
 
       // Per-subtree time scoping of the inherited timeline.
@@ -1002,7 +1002,6 @@ class SceneBuilder {
   ): PropValue | undefined {
     switch (property) {
       case "opacity":
-        return getNumericValue(value);
       case "trim-start":
       case "trim-end":
       case "trim-offset":

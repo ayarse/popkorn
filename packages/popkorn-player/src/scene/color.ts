@@ -1,6 +1,8 @@
 import type { FunctionValue, Value } from "@popkorn/parser";
 import {
+  evalCalcStatic,
   getNumericValue,
+  isCalcValue,
   isColorValue,
   isFunctionValue,
   isKeywordValue,
@@ -12,7 +14,10 @@ import { oklabToString, tryParseOklabColor } from "../renderer/oklab.js";
 // Canonical hex/rgba or null; folds hsl()/named colors at build time so the hot path only parses hex/rgb.
 export function canonicalColor(raw: string): string | null {
   const c = tryParseColor(raw);
-  if (!c) return null;
+  if (!c)
+    return raw.trim().toLowerCase() === "transparent"
+      ? "rgba(0, 0, 0, 0)"
+      : null;
   if (c.a >= 1) {
     const hex = (n: number) => n.toString(16).padStart(2, "0");
     return `#${hex(c.r)}${hex(c.g)}${hex(c.b)}`;
@@ -20,8 +25,9 @@ export function canonicalColor(raw: string): string | null {
   return `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a})`;
 }
 
-// Back to a CSS token so tryParseOklabColor owns component rules; alpha arrives as the 4th arg.
+// Back to a CSS token so the color parsers own component rules; alpha arrives as the 4th arg.
 function colorArgToken(v: Value): string {
+  if (isCalcValue(v)) v = evalCalcStatic(v) ?? v;
   if (v.type === "number") return String(v.value);
   if (v.type === "length") return `${v.value}${v.unit}`;
   if (v.type === "keyword") return v.value;
@@ -30,9 +36,8 @@ function colorArgToken(v: Value): string {
 
 function buildColorString(func: FunctionValue): string {
   if (func.name === "rgb" || func.name === "rgba") {
-    // One component per letter: rgb() drops a 4th arg, rgba() requires it.
-    const parts = [...func.name].map((_, i) => getNumericValue(func.args[i]));
-    return `${func.name}(${parts.join(", ")})`;
+    const tokens = func.args.map(colorArgToken);
+    return canonicalColor(`rgb(${tokens.join(", ")})`) ?? "#000000";
   }
   if (func.name === "oklab" || func.name === "oklch") {
     // Kept as oklab(), not hex: the spelling tells interpolateColor to skip sRGB.
@@ -45,13 +50,10 @@ function buildColorString(func: FunctionValue): string {
     return ok ? oklabToString(ok) : "#000000";
   }
   if (func.name === "hsl" || func.name === "hsla") {
-    // s/l carry `%`, which getNumericValue strips to 0..100.
-    const h = getNumericValue(func.args[0]);
-    const s = getNumericValue(func.args[1]);
-    const l = getNumericValue(func.args[2]);
-    const a = func.args[3] != null ? getNumericValue(func.args[3]) : 1;
-    const suffix = a >= 1 ? "" : `, ${a}`;
-    return canonicalColor(`hsla(${h}, ${s}%, ${l}%${suffix})`) ?? "#000000";
+    const [h, ...rest] = func.args;
+    // The hue may carry any angle unit; getNumericValue makes it degrees.
+    const tokens = [h ? getNumericValue(h) : 0, ...rest.map(colorArgToken)];
+    return canonicalColor(`hsl(${tokens.join(", ")})`) ?? "#000000";
   }
   return "#000000";
 }

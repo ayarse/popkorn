@@ -92,7 +92,10 @@ export function tryParseColor(value: string): RGBAColor | null {
   return null;
 }
 
-// Total (never null) for hot paths: unknown input is opaque black.
+// Total (never null) for hot paths: `transparent` is clear, unknown input opaque black.
 export function parseColor(value: string): RGBAColor {
-  return tryParseColor(value) ?? { r: 0, g: 0, b: 0, a: 1 };
+  const c = tryParseColor(value);
+  if (c) return c;
+  const clear = value.trim().toLowerCase() === "transparent";
+  return { r: 0, g: 0, b: 0, a: clear ? 0 : 1 };
 }

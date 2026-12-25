@@ -14,6 +14,7 @@ import {
   isNumberValue,
   isStringValue,
 } from "@popkorn/parser";
+import { tryParseColor } from "../renderer/color.js";
 import type { HueMethod } from "../renderer/oklab.js";
 import type {
   GradientData,
@@ -305,6 +306,7 @@ function parseGradient(func: FunctionValue): GradientData | null {
   eatInterpolation();
 
   const stops: GradientStop[] = [];
+  const clear = new Set<GradientStop>(); // the `transparent` ones
   while (i < args.length) {
     const arg = args[i++];
     const color = colorStringFromValue(arg);
@@ -326,10 +328,21 @@ function parseGradient(func: FunctionValue): GradientData | null {
       offset = getNumericValue(next) / 360;
       i++;
     }
-    stops.push({ color, offset: offset ?? -1 });
+    const stop = { color, offset: offset ?? -1 };
+    stops.push(stop);
+    if (isKeywordValue(arg) && arg.value.toLowerCase() === "transparent")
+      clear.add(stop);
   }
 
   if (stops.length === 0) return null;
+
+  // Backends mix unpremultiplied, so a `transparent` stop borrows its neighbour's hue to fade cleanly.
+  // NOTE: between two hues only the previous one is matched; splitting the stop in two would fix both.
+  stops.forEach((stop, k) => {
+    const near = stops[k - 1] ?? stops[k + 1];
+    const c = clear.has(stop) && near && tryParseColor(near.color);
+    if (c) stop.color = `rgba(${c.r}, ${c.g}, ${c.b}, 0)`;
+  });
 
   // Fill in any omitted stop offsets by even distribution.
   const n = stops.length;

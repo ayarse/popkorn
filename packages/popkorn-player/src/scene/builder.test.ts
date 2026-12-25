@@ -1701,3 +1701,34 @@ test("box-shadow: `inset` is never read as the color, wherever it sits", () => {
   expect(color("inset 1px 2px")).toBe("#000000");
   expect(color("1px 2px blue inset")).toBe("#0000ff");
 });
+
+test("opacity takes a percentage in rules, states and keyframes", () => {
+  const [a] = build(
+    "@keyframes k { to { opacity: 25%; } } #a { type: rect; opacity: 50%; animation: k 1s; &:hover { opacity: 75%; } }",
+  ).children;
+  expect(a.opacity).toBe(0.5);
+  expect(a.hoverStyles?.opacity).toBe(0.75);
+  expect(a.animations[0].tracks[0].stops.at(-1)?.value).toBe(0.25);
+});
+
+test("CSS color function spellings", () => {
+  const fill = (v: string) =>
+    build(`#a { type: rect; fill: ${v}; }`).children[0].fill;
+  expect(fill("rgb(0 0 0 / 0.2)")).toBe("rgba(0, 0, 0, 0.2)");
+  expect(fill("rgb(100% 0% 0% / 20%)")).toBe("rgba(255, 0, 0, 0.2)");
+  expect(fill("rgba(255, 0, 0)")).toBe("#ff0000");
+  expect(fill("rgb(255, 0, 0, 0.5)")).toBe("rgba(255, 0, 0, 0.5)");
+  expect(fill("hsl(0.5turn 100% 50% / 50%)")).toBe("rgba(0, 255, 255, 0.5)");
+  expect(fill("rgb(calc(200 + 55), 0, 0)")).toBe("#ff0000");
+  expect(fill("transparent")).toBe("rgba(0, 0, 0, 0)");
+});
+
+test("a transparent gradient stop fades its neighbour's hue", () => {
+  const [a] = build(
+    "#a { type: rect; fill: linear-gradient(#ff0000, transparent); }",
+  ).children;
+  expect(a.fillGradient?.stops).toEqual([
+    { color: "#ff0000", offset: 0 },
+    { color: "rgba(255, 0, 0, 0)", offset: 1 },
+  ]);
+});
