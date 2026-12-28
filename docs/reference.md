@@ -14,6 +14,7 @@ Canvas size and background go in the `:root` rule (the same rule that holds
   background: #1a1a2e;
   overflow: hidden; /* default: crop content to the stage box */
   duration: 3s;     /* optional clip length; default: latest animation end */
+  random-seed: 1;   /* optional; keeps random() rolls stable across edits */
 }
 ```
 
@@ -265,6 +266,20 @@ Symbols are expanded at build time by deep-cloning; each instance gets its own
 animation state, and cloned children get namespaced ids (`spark1.tail`) so
 instances never collide.
 
+A symbol's children may use [`repeat:`](#repeat--sibling-math), and a [scoped
+property](#scoped-custom-properties) can set the count per instance. `repeat:` on
+the `@define` body itself is a build error; put it on the node that `use:`s it.
+
+```css
+@define burst {
+  --n: 8;
+  > #ray { type: rect; width: 4px; height: 20px; fill: #fbbf24; repeat: var(--n);
+           rotate: calc(sibling-index() / sibling-count() * 360deg); }
+}
+#small { use: burst; }
+#big   { use: burst; --n: 16; }             /* #big.ray-1 … #big.ray-16 */
+```
+
 ## Repeat & sibling math
 
 `repeat: <positive-integer>` on any node rule stamps it N times as consecutive
@@ -309,6 +324,9 @@ or number is (including `@keyframes` bound to the copies).
 /* re-stack */ z-index: calc(0 - sibling-index());
 ```
 
+To read a copy's index from its children, store it in a
+[scoped custom property](#scoped-custom-properties): `--i: sibling-index()`.
+
 ## Random values
 
 `random()` is the CSS Values 5 function: a value picked from a range, rolled
@@ -337,6 +355,9 @@ random([per-element || --ident]?, <min>, <max>[, by <step>])
   across declarations.
 - Rolls are deterministic. The seed comes from the scene source, so the same
   file always builds the same scene; editing the file can reroll values.
+  `:root { random-seed: <number>; }` seeds from that number instead, so an edit
+  rerolls only the calls whose own range, property or node id changed. Pick
+  another number for another arrangement.
 - It works anywhere a number or length does, including `@keyframes` (rolled per
   animated node) and inside `calc()`. It is static: the value doesn't change
   over the timeline.
@@ -550,6 +571,9 @@ painted on its own, only sampled as the matte:
 }
 ```
 
+Inside a repeated element or a symbol, `#id` means that copy's own node when it has
+one, else the node of that name elsewhere in the scene.
+
 - `alpha` keeps the node where the source is opaque; `alpha-invert` where it's
   transparent.
 - `luminance` keeps it where the source is bright; `luminance-invert` where it's dark.
@@ -722,6 +746,80 @@ then `player.setVariable('--frame', 3)` shows column 3. A zero/negative crop siz
 draws nothing; an out-of-bounds crop draws only the overlapping region. Only the
 `xywh()` form is supported (its offsets map straight onto frames); `inset()` is
 not.
+
+## Particles (experimental)
+
+`type: particles` draws thousands of dots ("grains") from one node. You write one
+formula per property and every grain works it out for itself. The property names
+may still change.
+
+```css
+#embers {
+  type: particles;
+  count: 12000;
+  mix-blend-mode: plus-lighter;                  /* overlapping grains add up to a glow */
+
+  --offset: random(per-element, 0, 1);           /* one roll per grain */
+  --life: calc(mod(input(time) / 3000 + var(--offset), 1));  /* 0 → 1, on repeat */
+
+  x: calc(400px + random(per-element, -200px, 200px));
+  y: calc(340px - var(--life) * 300px);
+  size: random(per-element, 1px, 4px);
+  grain-opacity: calc(1 - var(--life));
+  fill: linear-gradient(90deg, #ffe9a8, #ff7a1a, #5a1000);
+  fill-position: var(--life);                    /* where on the gradient this grain is */
+}
+```
+
+| Property | Per grain | Default |
+| --- | --- | --- |
+| `count` | no: how many grains | 0 |
+| `x`, `y` | center of the grain | 0 |
+| `size` | diameter | 1 |
+| `grain-opacity` | 0 to 1, or a percentage | 1 |
+| `fill-position` | 0 to 1, or a percentage, along a gradient `fill` | 0 |
+| `emit-from` | no: `#id` of a node to break into grains | none |
+
+- Inside these formulas `sibling-index()` is the grain's number (from 1),
+  `sibling-count()` is `count`, and `random(per-element, …)` rolls once per grain
+  and keeps that value. A `random()` without `per-element` is one roll for the
+  whole field.
+- `input(time)` is the node's own clock in milliseconds. A grain's place depends
+  only on the time, so seeking and looping are exact, and there is no simulation:
+  grains can't collide or remember where they were. Without `input(time)` (or
+  another input) in a formula, the grains stand still.
+- `fill` is a color, or a gradient that `fill-position` reads from start to end;
+  the gradient's angle and shape don't matter. `opacity`, `transform`, `mask`,
+  `filter`, `clip-path` and `@keyframes` on the node apply to the field as a
+  whole. The grain properties themselves can't go in `@keyframes`.
+- `emit-from: #id` spreads the grains over that node's opaque pixels and stops
+  drawing the node itself. The node is read once, at rest: its own animation,
+  visibility window and `opacity` don't change the grains. Each grain gets its
+  spot as `var(--source-x)` and `var(--source-y)`. Leave out `fill` and each
+  grain keeps the color of the pixel it came from.
+- `:root` variables in a formula are read when the scene loads, so `setVariable`
+  doesn't change them. `input(pointer.x)` and other inputs are live.
+
+```css
+#word { type: text; content: "POPKORN"; x: 400px; y: 210px; text-anchor: middle; font-size: 120px; fill: #ffc14d; }
+#dust {
+  type: particles;
+  count: 40000;
+  emit-from: #word;
+  --t: calc(clamp(0, input(time) / 2000 - var(--source-x) / 800px, 1));
+  x: calc(var(--source-x) + var(--t) * random(per-element, 20px, 160px));
+  y: calc(var(--source-y) - var(--t) * random(per-element, 0px, 120px));
+  size: 1.5px;
+  grain-opacity: calc(1 - var(--t));
+}
+```
+
+**How many grains?** That is your call; nothing lowers `count` for you. The
+ceiling is 2,000,000 for the whole scene, `repeat:` copies included. In a browser the graphics card does
+the work where it can, and the CPU takes over where it can't. React Native works out every grain in
+JavaScript, so use far fewer there. MP4 and GIF exports contain every grain. A
+Lottie file gets each grain as its own shape, at most 1,000 per field, so a dense
+field comes out thin; see [Exporting to Lottie](exporting-to-lottie.md).
 
 ## Trim Paths
 
@@ -1133,6 +1231,61 @@ Notes on bindings:
   comma-separated fallback *list* (`var(--x, a, b)`) is not supported; give a
   single fallback value.
 
+### Scoped custom properties
+
+A `--name` declared on an element instead of `:root` is **scoped**: that element
+and its descendants see it, and the nearest declaration wins. This is how a child
+reads its parent's index, and how a symbol takes parameters:
+
+```css
+#craft {
+  repeat: 8;
+  --i: sibling-index();                     /* this copy's index, for every child */
+  --size: calc(0.14 + 0.015 * var(--i));
+  > #hull { type: rect; width: calc(var(--size) * 100px); height: 4px; fill: #1a0c16; }
+}
+
+@define petal { --len: 40px; > #leaf { type: rect; width: var(--len); height: 8px; fill: #e94560; } }
+#a { use: petal; }
+#b { use: petal; --len: 90px; }             /* overrides the default */
+```
+
+- **Computed once, on the element that declares it.** Children get the resulting
+  value, so `var(--i)` above is the craft's index, not the hull's, and one
+  `random()` roll is shared by every use. (Plain CSS would re-evaluate
+  `sibling-index()` in each child unless the property is registered with
+  `@property`.)
+- Works in any property, `calc()`, `@keyframes` run by the element or its
+  descendants, timings, state blocks, and a child's `repeat:` count (not the count
+  of the element that declares it).
+- Fixed at build time: `setVariable()` changes only `:root` properties. A scoped
+  value that reads a live `:root` one (`--half: calc(var(--mx) / 2)`) stays live.
+- Can't be animated in `@keyframes` or set in a state block.
+
+### `@function` — reusable formulas
+
+`@function` (CSS Functions and Mixins) names a formula once so several
+properties can call it. Its value is `result:`:
+
+```css
+@function --ring(--i, --r <length>: 80px) returns <length> {
+  --turn: calc(var(--i) / 12 * 6.2832);     /* a local, private to the call */
+  result: calc(200px + cos(var(--turn)) * var(--r));
+}
+#dot { type: circle; r: 4px; repeat: 12; cx: --ring(sibling-index()); cy: --ring(calc(sibling-index() - 3)); }
+```
+
+- Works anywhere a value does (`:root`, `calc()`, `@keyframes`, timings), before
+  or after its definition, and may call other functions but not itself.
+- Parameters take defaults (`--r: 80px`); one without a default is required.
+  Types and `returns` are accepted but not checked. Write arithmetic in an
+  argument as `calc(…)`, except a bare math function like `sibling-index()`.
+- A `var()` that names no parameter or local reads the calling element's.
+- Calls are replaced by their result when the scene is parsed, so formatting,
+  minifying or crushing a scene leaves the formulas in place of the calls.
+- Not supported: conditional rules (`@media`, `if()`) in the body and `{…}`
+  arguments that contain commas.
+
 ## States, Transitions & Hit-Testing
 
 Nodes respond to pointer state with `&:hover` / `&:active` blocks inside the
@@ -1364,6 +1517,8 @@ that names no color, suggested against the named-color subset),
 provided; add a fallback to silence), `unterminated-string` (a string with no
 closing quote before a newline/EOF), `unit-has-no-effect` (a font-relative unit
 like `em`/`rem` on a length, since Popkorn lengths are scene units with no font
-context), and `invalid-random` (a malformed `random()` call: an unrecognized
+context), `unknown-function`/`invalid-function`/`invalid-call` (a `--name()` call
+to no `@function`, one without `result:`, or a call with the wrong arguments or
+that reaches itself), and `invalid-random` (a malformed `random()` call: an unrecognized
 keyword argument, a `by <step>` clause missing its keyword, mismatched units
 between `min`/`max`/`step`, or a `min` greater than `max`).

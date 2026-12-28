@@ -126,3 +126,22 @@ test("only the author can delete, and an old scene goes at once", async () => {
   await deleteScene({ data: id });
   expect(count("scenes")).toBe(0);
 });
+
+test("scenes sent all at once still stop at the hourly limit", async () => {
+  const sent = await Promise.allSettled(
+    Array.from({ length: 30 }, (_, i) => submit(i + 1)),
+  );
+  expect(sent.filter((r) => r.status === "fulfilled")).toHaveLength(10);
+  expect(String(sent.find((r) => r.status === "rejected")?.reason)).toContain(
+    "Too many submissions",
+  );
+  expect(count("scenes")).toBe(10);
+});
+
+test("saving a copy of another scene says so in plain words", async () => {
+  await submit(1);
+  const { id } = await submit(2);
+  await expect(
+    updateScene({ data: { id, css: scene(1), tags: "" } }),
+  ).rejects.toThrow("already been published");
+});

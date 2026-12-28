@@ -1,5 +1,42 @@
 # @popkorn/react-native
 
+## 0.5.1
+
+### Patch Changes
+
+- @popkorn/player@0.5.1
+
+## 0.5.0
+
+### Minor Changes
+
+- 6c29c23: Experimental `type: particles`: one node that draws thousands of grains from per-grain formulas (`count`, `x`, `y`, `size`, `grain-opacity`, `fill-position`, `emit-from`). Draws on the GPU in browsers with a CPU fallback, and also in the SVG and React Native renderers. Lottie export turns grains into keyframed dots, up to 1,000 per field.
+
+### Patch Changes
+
+- Updated dependencies [0b9e24c]
+- Updated dependencies [6c29c23]
+  - @popkorn/player@0.5.0
+
+## 0.4.0
+
+### Patch Changes
+
+- @popkorn/player@0.4.0
+
+## 0.3.0
+
+### Patch Changes
+
+- 1d0b505: Custom properties now work on any element, not just `:root`. The element and its descendants see the value, so `--i: sibling-index()` gives a repeated copy's children its index, and a symbol can take parameters: `#b { use: petal; --len: 90px; }`. Out-of-scope and self-referencing properties are reported.
+- Updated dependencies [7e4edeb]
+- Updated dependencies [7e4edeb]
+- Updated dependencies [5a0cde7]
+- Updated dependencies [1ab6a3a]
+- Updated dependencies [7e4edeb]
+- Updated dependencies [1d0b505]
+  - @popkorn/player@0.3.0
+
 ## 0.2.13
 
 ### Patch Changes

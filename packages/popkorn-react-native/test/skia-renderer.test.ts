@@ -553,3 +553,61 @@ test('hasPendingImages reports true while a non-data image decode is in flight',
   await renderer.whenImagesSettled();
   expect(renderer.hasPendingImages()).toBe(false);
 });
+
+test('whenImagesSettled also waits for the pictures rasterize draws', async () => {
+  const { Skia, canvas } = mockSkia();
+  Skia.Data = { fromBase64: () => ({}), fromURI: async () => ({}) };
+  (canvas as any).drawImageRect = () => {};
+  Skia.Image = { MakeImageFromEncoded: () => ({ width: () => 4, height: () => 4 }) };
+  Skia.Surface = {
+    Make: () => ({
+      getCanvas: () => canvas,
+      flush: () => {},
+      makeImageSnapshot: () => ({ readPixels: () => new Uint8Array(4) }),
+    }),
+  };
+  const renderer = new SkiaRenderer(Skia, { width: 100, height: 100 });
+  const read = (src: string) => renderer.rasterize(1, 1, 1, (r) => r.drawImage(src, 0, 0, 1, 1));
+  expect([read('file:///a.png'), read('file:///b.png')]).toEqual([null, null]);
+  expect(renderer.hasPendingImages()).toBe(true);
+  await renderer.whenImagesSettled();
+  expect(read('file:///a.png')).not.toBeNull();
+  expect(read('file:///b.png')).not.toBeNull();
+});
+
+test('particles are one atlas draw: a stamp per grain, tinted, sized and faded', () => {
+  const { Skia, canvas } = mockSkia();
+  const atlas: any[][] = [];
+  canvas.drawAtlas = (...a: any[]) => atlas.push(a);
+  Skia.RSXform = (scos: number, ssin: number, tx: number, ty: number) => ({
+    v: [scos, ssin, tx, ty],
+    set(...v: number[]) { this.v = v; },
+  });
+  Skia.Color = () => new Float32Array([1, 0, 0, 0.5]);
+  Skia.Surface = {
+    Make: () => ({ getCanvas: () => canvas, flush: () => {}, makeImageSnapshot: () => ({}) }),
+  };
+  const renderer = new SkiaRenderer(Skia, { width: 100, height: 100 });
+  renderer.setCanvas(canvas);
+  const rl = new RenderLoop(renderer);
+  rl.setScene(buildSceneGraph(parse(`
+    #p { type: particles; count: 4; x: calc(sibling-index() * 10px); y: calc(20px / min(1, 4 - sibling-index())); size: 8px;
+         grain-opacity: calc(sibling-index() - 2); fill: #f00; mix-blend-mode: plus-lighter; }
+  `)));
+  rl.setSceneSize(100, 100);
+  rl.seek(0);
+
+  expect(atlas).toHaveLength(1);
+  const [, srcs, xforms, paint, , colors] = atlas[0];
+  expect(srcs).toHaveLength(4);
+  expect(paint.__blend).toBe(12);
+  // Grain 3 is centred on (30, 20), 8px wide from a 64px dot.
+  expect(xforms[2].v).toEqual([8 / 64, 0, 26, 16]);
+  expect([...colors[2]]).toEqual([1, 0, 0, 0.5]);
+  // Hidden grains still need a stamp with a size, or Skia drops the draw.
+  expect(colors[0][3]).toBe(0);
+  expect(xforms[0].v[0]).toBeGreaterThan(0);
+  // Grain 4 is at an infinite y, which drops the draw the same way.
+  expect(colors[3][3]).toBe(0);
+  expect(xforms[3].v.every(Number.isFinite)).toBe(true);
+});

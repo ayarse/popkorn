@@ -999,6 +999,17 @@ test("sceneExportLength: fixed, open (time / perpetual loop LCM) and none", () =
     fixed: true,
     ms: 2000,
   });
+  // Grain formulas read the time without being bindings.
+  for (const x of ["calc(input(time) * 1px)", "var(--t)"])
+    expect(
+      len(
+        `:root { --t: input(time); } #p { type: particles; count: 2; x: ${x}; }`,
+      ),
+    ).toEqual({ fixed: false, suggestedMs: 5000 });
+  expect(len("#p { type: particles; count: 2; x: 4px; }")).toEqual({
+    fixed: true,
+    ms: 0,
+  });
   expect(
     len(`:root { --t: input(time); } #a { type: rect; x: var(--t); }`),
   ).toEqual({ fixed: false, suggestedMs: 5000 });

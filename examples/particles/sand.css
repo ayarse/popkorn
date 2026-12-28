@@ -1,0 +1,50 @@
+/* Dust and ground cover. Same grain formula as "The Weight of Sand"; move the pointer to push it. */
+:root { width: 800px; height: 336px; duration: 30s; random-seed: 7; }
+
+@function --wave(--a) {
+  --f: calc(mod(var(--a) + 0.5, 1) - 0.5);
+  result: calc(8 * var(--f) * (1 - 2 * abs(var(--f))));
+}
+@function --peak(--x) { result: calc(1 / (1 + var(--x) * var(--x))); }
+@function --ridge(--u, --k, --q, --shot) {
+  --a: calc(var(--u) * (1.1 - 0.13 * var(--k)) + 0.273 * var(--k) + 0.247 * var(--shot) + var(--q) * var(--k) * 0.12);
+  result: calc(0.47 + 0.146 * var(--k) + --wave(calc(var(--a) + 0.052 * --wave(calc(2.73 * var(--a))))) * (0.058 + 0.017 * var(--k)));
+}
+
+#sky { type: rect; width: 800px; height: 336px; fill: linear-gradient(180deg, #1b0f1c, #7a3420 55%, #e08a3c); }
+#sun { type: circle; cx: 560px; cy: 128px; r: 46px; fill: #ffd9a0; filter: blur(1.5px); }
+
+#sand {
+  type: particles;
+  count: 120000;
+
+  /* the clock: a 7.5s shot, four shots */
+  --t: calc(input(time) / 1000);
+  --shot: calc(round(down, mod(var(--t) / 30, 1) * 4));
+  --q: calc(mod(var(--t) / 7.5, 1));
+
+  /* who this grain is: its dune, depth in the dune, and whether the wind has it */
+  --k: calc(mod(sibling-index(), 4));
+  --s: random(per-element, 0, 1);
+  --blown: calc(round(down, random(per-element, 0, 1) + 0.04));
+  --u: calc(mod(random(per-element, 0, 1) + var(--q) * (0.024 + 0.84 * var(--blown)), 1));
+
+  --top: --ridge(var(--u), var(--k), var(--q), var(--shot));
+  --bottom: calc(max(--ridge(var(--u), calc(var(--k) + 1), var(--q), var(--shot)), var(--top) + 0.014) + 0.1 * round(down, var(--k) / 3));
+  --storm: --peak(calc((var(--u) - var(--q)) * 7));
+  --y: calc(var(--top) + var(--s) * (var(--bottom) - var(--top)) - var(--blown) * (0.16 + var(--storm) * 1.1) * var(--s) * var(--s));
+
+  /* pointer push */
+  --dx: calc(var(--u) - input(cursor.x) / 800);
+  --dy: calc(var(--y) - input(cursor.y) / 336);
+  --push: calc(0.085 / (1 + pow((var(--dx) * var(--dx) + var(--dy) * var(--dy)) * 72, 2)));
+
+  --light: calc(0.51 + 0.49 * --wave(calc(var(--u) * (1.15 - 0.13 * var(--k)) + 0.273 * var(--k) + var(--shot) * 0.247 + var(--q) * var(--k) * 0.12 + 0.24)));
+
+  x: calc(800px * (var(--u) + var(--push)));
+  y: calc(336px * (var(--y) - 1.35 * var(--push)));
+  size: 1.7px;
+  grain-opacity: calc(0.75 - var(--blown) * (0.55 - 0.4 * var(--storm)));
+  fill: linear-gradient(90deg, #1c0d12, #6b2f1d 35%, #c8743a 70%, #ffd08a);
+  fill-position: calc((var(--light) * 0.75 + --peak(calc(19 * var(--s))) * 0.4) * (1.14 - 0.24 * var(--k)));
+}

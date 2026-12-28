@@ -6,18 +6,11 @@ import {
   sceneExportLength,
 } from "@popkorn/player";
 
-export type CompatRequest = { id: number; source: string };
-export type CompatReply = {
-  id: number;
-  warnings: string[];
-  lottieBytes: number | null;
-};
-
-self.onmessage = (e: MessageEvent<CompatRequest>) => {
-  const { id, source } = e.data;
-  let reply: CompatReply = { id, warnings: [], lottieBytes: null };
+/** Replies with the scene's size as Lottie JSON, or null when it can't be worked out. */
+self.onmessage = (e: MessageEvent<string>) => {
+  let size: number | null = null;
   try {
-    const ast = parse(source);
+    const ast = parse(e.data);
     const scene = buildSceneGraph(ast);
     const length = sceneExportLength(scene, ast.variables);
     // A scene driven only by input(time) is exported at a chosen length.
@@ -25,12 +18,8 @@ self.onmessage = (e: MessageEvent<CompatRequest>) => {
       length && !length.fixed && computeSceneDuration(scene) === 0
         ? length.suggestedMs
         : undefined;
-    const { lottie, warnings } = convertPopkorn(source, { durationMs });
-    reply = {
-      id,
-      warnings,
-      lottieBytes: new TextEncoder().encode(JSON.stringify(lottie)).length,
-    };
+    const { lottie } = convertPopkorn(e.data, { check: true, durationMs });
+    size = new TextEncoder().encode(JSON.stringify(lottie)).length;
   } catch {}
-  self.postMessage(reply);
+  self.postMessage(size);
 };

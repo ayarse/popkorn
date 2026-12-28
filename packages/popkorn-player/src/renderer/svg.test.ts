@@ -761,3 +761,17 @@ test("multi-layer mask: each source keeps its own world inside the shared <mask>
   expect(place("5")).toEqual([10, 0]);
   expect(place("6")).toEqual([0, 30]);
 });
+
+test("a node's blend reaches an image", () => {
+  const svg = installFakeDom();
+  const { r } = makeRenderer(svg);
+  const draw = (blend: "screen" | "normal") => {
+    r.beginFrame();
+    r.setBlendMode(blend);
+    r.drawImage("a.png", 0, 0, 10, 10);
+    r.endFrame();
+    return findEl(svg, (e) => e.tagName === "image")!.getAttribute("style");
+  };
+  expect(draw("screen")).toBe("mix-blend-mode:screen");
+  expect(draw("normal")).toBeNull();
+});

@@ -34,6 +34,8 @@ export interface CanvasConfig {
   overflow?: "hidden" | "visible";
   // `duration: <time>` in ms: the scene's clip length, overriding the latest animation end.
   duration?: number;
+  // `random-seed: <number>`: seeds random() in place of the source hash, so edits don't reroll it.
+  randomSeed?: number;
 }
 
 export type PseudoState = "hover" | "active";
@@ -397,6 +399,56 @@ export function mapValue(
     default:
       return v;
   }
+}
+
+/** A call to an `@function`, which parse() replaces with its result. */
+export const isFunctionCall = (v: Value): v is FunctionValue =>
+  v.type === "function" && v.name.startsWith("--");
+
+/** {@link mapValue} where lists and function args splice in what a var() or a `--name()` call brings. */
+export function substituteValue(
+  value: Value,
+  leaf: (v: Value) => Value | undefined,
+): Value {
+  return mapValue(value, (v) => {
+    const hit = leaf(v);
+    if (hit) return hit;
+    if (v.type === "function" && v.name === "input") return v; // reactive; args left alone
+    if (v.type === "function") {
+      const args = resolveItems(v.args, leaf, () => true);
+      return args === v.args ? v : { ...v, args };
+    }
+    if (v.type === "list") {
+      const { separator } = v;
+      const values = resolveItems(
+        v.values,
+        leaf,
+        (list) => list.separator === separator,
+      );
+      return values === v.values ? v : { ...v, values };
+    }
+    return undefined;
+  });
+}
+
+// A var() holding a list splices in where `splices` allows: `rgb(var(--rgb))`, `1s var(--rest)`.
+function resolveItems(
+  items: Value[],
+  leaf: (v: Value) => Value | undefined,
+  splices: (list: ListValue) => boolean,
+): Value[] {
+  const out = items.flatMap((item) => {
+    const r = substituteValue(item, leaf);
+    const brought = item.type === "variable" || isFunctionCall(item);
+    if (!brought || r.type !== "list" || !splices(r)) return r;
+    // Function args are flat, so a comma list's groups flatten too.
+    return r.values.flatMap((x) =>
+      x.type === "list" && splices(x) ? x.values : x,
+    );
+  });
+  return out.length === items.length && out.every((x, i) => x === items[i])
+    ? items
+    : out;
 }
 
 function mapCalc(

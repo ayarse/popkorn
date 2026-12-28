@@ -88,16 +88,16 @@ mapping facts and per-format gates are in its own `CLAUDE.md`.
 clean/warn/blocked counts are the scoreboard (baseline: 144/9/7/0 as of
 2026-12-23). The 7 blocked files hit only the rare shape modifiers
 pb/op/zz/rd (deliberate — shipping players skip them too); the code also
-blocks repeater `rp` and merge modes 3/4/5, which no corpus file uses.
+blocks a repeater `rp` with an animated copy count and merge modes 3/4/5, which
+no corpus file uses.
 Real-file smoke checks live in the sticker/demo files under `examples/lottie/`.
 
 ## Deliberate skips (don't "helpfully" add these)
 
 JS expressions, text animators, merge-path subtract/intersect (union is
-supported), offset/zig-zag/pucker/round-corner modifiers, the repeater, 3D/camera, effects
+supported), offset/zig-zag/pucker/round-corner modifiers, animated repeater copy counts, 3D/camera, effects
 beyond what Canvas2D gives nearly free. Most match what shipping Lottie
-players support (the repeater is the exception: no corpus or example file
-uses it); revisit only with real files that need them. Trim
+players support; revisit only with real files that need them. Trim
 stays stroke-only with `trim-offset` clamped to 0..100% (owner decision; don't
 "fix" it).
 

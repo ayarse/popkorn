@@ -1,4 +1,6 @@
 import { convertPopkorn, popkornExportWarnings } from "@popkorn/converters";
+import { parse } from "@popkorn/parser";
+import { buildSceneGraph, sceneExportLength } from "@popkorn/player";
 import { type ExportOptions, runExportWorker } from "@/lib/export-common";
 
 const jsonBytes = (value: unknown): Uint8Array =>
@@ -17,9 +19,12 @@ export async function checkLottie(
   source: string,
   { durationMs }: ExportOptions = {},
 ): Promise<Uint8Array> {
-  return jsonBytes(
-    popkornExportWarnings(source, { timed: durationMs !== undefined }),
-  );
+  const ast = parse(source);
+  // An open-ended scene is exported at a length the user picks, which captures input(time).
+  const timed =
+    durationMs !== undefined ||
+    sceneExportLength(buildSceneGraph(ast), ast.variables)?.fixed === false;
+  return jsonBytes(popkornExportWarnings(source, { timed }));
 }
 
 /** {@link exportLottie} in a Web Worker, falling back to inline where unsupported. */

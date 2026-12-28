@@ -20,6 +20,7 @@ import {
   isStringValue,
   mapValue,
   serialize,
+  someValue,
 } from "@popkorn/parser";
 import { buildKeyframeTracks } from "../animation/keyframes.js";
 import type { PropValue } from "../animation/registry.js";
@@ -28,6 +29,12 @@ import { isGradientData } from "../renderer/types.js";
 import { clamp01 } from "./matrix.js";
 import { matchNodePaths } from "./morph.js";
 import { createSceneNode, snapshotNode } from "./node.js";
+import {
+  MAX_PARTICLES,
+  PARTICLE_PROPS,
+  ParticleField,
+  tagRandom,
+} from "./particles.js";
 import { buildMotionPath, parsePath } from "./path-parser.js";
 import type { PendingMask } from "./post-build.js";
 import {
@@ -38,21 +45,25 @@ import {
 } from "./post-build.js";
 import { freezeRandom, hashString, valueHasRandom } from "./random.js";
 import {
-  assertNoRepeatInDefinition,
+  assertSymbolNotRepeated,
   expandUse,
   idMatches,
   isPureOverride,
   mapRuleDecls,
   mergeStates,
+  repeatCopies,
   repeatCount,
   stripRepeatDecl,
-  suffixRuleIds,
 } from "./rule-expand.js";
 import type { SiblingContext } from "./sibling.js";
 import { foldSiblingFns, valueHasSiblingFn } from "./sibling.js";
+import type { VarScope } from "./static-vars.js";
 import {
+  extendScope,
   foldVariables,
   hasVariableReference,
+  inlineScoped,
+  isCustomProperty,
   resolveStaticVars,
 } from "./static-vars.js";
 import {
@@ -93,6 +104,7 @@ import {
 } from "./types.js";
 import {
   applyPaint,
+  commaValues,
   imageSrc,
   normalizeFraction,
   oneOf,
@@ -251,6 +263,9 @@ function warnIncompatibleGradients(
 // Total nodes a scene may expand to; nested `repeat:` and `use:` multiply past any per-rule cap.
 const NODE_CAP = 100_000;
 
+const isGrainProp = (p: string): boolean =>
+  (PARTICLE_PROPS as readonly string[]).includes(p);
+
 const countRules = (rule: Rule): number =>
   rule.children.reduce((n, c) => n + countRules(c), 1);
 
@@ -259,15 +274,19 @@ class SceneBuilder {
   private definitionsMap: Map<string, DefinitionRule> = new Map();
   // :root custom properties, folded, for build-time var() substitution.
   private variablesMap: Map<string, Value> = new Map();
+  // Names declared on nodes, to tell an out-of-scope var() from a host-provided one.
+  private nodeVars = new Set<string>();
   // Authored `mask:` refs, resolved once the whole tree exists.
   private pendingMasks: PendingMask[] = [];
+  private pendingSources: [SceneNode, string][] = [];
   private maskComposites = new Map<SceneNode, MaskComposite[]>();
-  // Document seed for random(), hashed lazily from the canonical serialization.
+  // Document seed for random(): `random-seed`, else hashed lazily from the canonical serialization.
   private sheet: StyleSheet | null = null;
   private docSeed: number | null = null;
   // Gates the post-build id-uniqueness check to scenes that instanced.
   private usedRepeat = false;
   private nodeCount = 0;
+  private grainCount = 0;
   private warned = new Set<string>();
 
   constructor(private readonly onWarning: (message: string) => void) {}
@@ -295,17 +314,35 @@ class SceneBuilder {
       this.definitionsMap.set(def.name, def);
     }
     this.variablesMap = foldVariables(stylesheet.variables);
+    for (const { name, value } of stylesheet.variables)
+      if (valueHasSiblingFn(value) || valueHasRandom(value))
+        this.warn(
+          `${name} on :root uses sibling-index(), sibling-count() or random(), which need a node; declare it on the element instead.`,
+        );
+    for (const r of [...stylesheet.rules, ...stylesheet.definitions])
+      this.collectNodeVars(r);
     for (const def of stylesheet.definitions) {
-      assertNoRepeatInDefinition(def);
+      assertSymbolNotRepeated(def);
     }
 
     const root = createSceneNode("root", "group");
 
-    this.buildSiblings(stylesheet.rules, root);
+    this.buildSiblings(stylesheet.rules, root, new Map());
 
     if (this.usedRepeat) assertUniqueIds(root);
 
     resolveMasks(root, this.pendingMasks, this.maskComposites);
+    for (const [node, name] of this.pendingSources) {
+      const source = findNode(root, name);
+      if (!source)
+        throw new Error(
+          `emit-from on '${node.id}' references unknown node '#${name}'`,
+        );
+      // Painted only as grains.
+      source.isMaskSource = true;
+      node.particles!.sourceNode = source;
+    }
+    this.pendingSources = [];
     this.pendingMasks = [];
     this.maskComposites = new Map();
     unTrapMaskedContent(root);
@@ -320,24 +357,92 @@ class SceneBuilder {
     return root;
   }
 
-  private buildNode(rule: Rule, sib: SiblingContext): SceneNode {
+  private collectNodeVars(rule: Rule | DefinitionRule): void {
+    for (const d of rule.declarations)
+      if (isCustomProperty(d)) this.nodeVars.add(d.property);
+    for (const c of rule.children) this.collectNodeVars(c);
+  }
+
+  // A var() left over after inlining, whose name only some other node declares.
+  private warnOutOfScope(value: Value, nodeId: string): void {
+    if (this.nodeVars.size === 0) return;
+    someValue(value, (v) => {
+      if (
+        v.type === "variable" &&
+        !v.fallback &&
+        this.nodeVars.has(v.name) &&
+        !this.variablesMap.has(v.name)
+      )
+        this.warn(
+          `var(${v.name}) on '#${nodeId}' is out of scope: a custom property reaches only the element that declares it and its descendants.`,
+        );
+      return false;
+    });
+  }
+
+  private buildNode(
+    rule: Rule,
+    sib: SiblingContext,
+    inherited: VarScope,
+  ): SceneNode {
     rule = expandUse(rule, this.definitionsMap);
 
     const id = rule.selector.name;
     this.assertRoom(1, id);
     this.nodeCount++;
-    // Fold sibling fns, then freeze random() over static-resolved operands (as buildKeyframes).
-    // NOTE: `&:hover > #c` blocks freeze/fold against the parent, not #c.
-    rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
-      foldSiblingFns(d.value, sib),
+    // Fold sibling fns, inline scoped vars, then freeze random() over static-resolved operands (as buildKeyframes).
+    // NOTE: `&:hover > #c` blocks freeze/fold/inline against the parent, not #c.
+    const isParticles = rule.declarations.some(
+      (d) => d.property === "type" && getStringValue(d.value) === "particles",
     );
-    rule = mapRuleDecls(rule, valueHasRandom, (d) =>
-      freezeRandom(this.resolveRandomOperands(d.value), {
+    // In these, sibling-index() and random(per-element) mean each grain, so they stay in the formula.
+    const perGrain = (d: Declaration): boolean =>
+      isParticles && (isCustomProperty(d) || isGrainProp(d.property));
+    rule = mapRuleDecls(rule, valueHasSiblingFn, (d) =>
+      perGrain(d) ? d.value : foldSiblingFns(d.value, sib),
+    );
+    const roll = (value: Value, property: string): Value =>
+      freezeRandom(value, {
         documentSeed: this.documentSeed(),
         nodeId: id,
-        property: d.property,
-      }),
+        property,
+      });
+    const freeze = (d: Declaration): Value => {
+      if (!valueHasRandom(d.value)) return d.value;
+      const value = this.resolveRandomOperands(d.value);
+      return perGrain(d)
+        ? tagRandom(value, d.property, roll)
+        : roll(value, d.property);
+    };
+    const grainScope = extendScope(
+      inherited,
+      rule.declarations,
+      freeze,
+      (name) =>
+        this.warn(
+          `${name} on '#${id}' refers to itself, so it has no value; an inherited value can't be reused under the same name.`,
+        ),
     );
+    // The same properties read by anything but a grain formula: one value for the node.
+    const scope: VarScope = isParticles
+      ? new Map(
+          [...grainScope].map(([name, v]) => [
+            name,
+            roll(foldSiblingFns(v, sib), name),
+          ]),
+        )
+      : grainScope;
+    if (scope.size > 0)
+      rule = mapRuleDecls(
+        rule,
+        (v) => someValue(v, (x) => x.type === "variable" && scope.has(x.name)),
+        (d) => inlineScoped(d.value, perGrain(d) ? grainScope : scope),
+      );
+    rule = mapRuleDecls(rule, valueHasRandom, freeze);
+    const field = isParticles ? this.buildParticles(rule, id) : null;
+    if (field) rule = field.rest;
+    for (const d of rule.declarations)
+      if (!isCustomProperty(d)) this.warnOutOfScope(d.value, id);
 
     const typeDecl = rule.declarations.find((d) => d.property === "type");
     const shapeType = (
@@ -346,6 +451,8 @@ class SceneBuilder {
     const node = createSceneNode(id, shapeType);
     // Materialize shapeData first so declaration order doesn't matter.
     node.shapeData = defaultShapeData(shapeType);
+    node.particles = field?.particles ?? null;
+    if (field?.from) this.pendingSources.push([node, field.from]);
 
     if (rule.selector.type === "class") {
       node.className = id;
@@ -365,7 +472,7 @@ class SceneBuilder {
         sib,
         this.keyframesMap,
         this.variablesMap,
-        (r, id, s) => this.buildKeyframes(r, id, s),
+        (r, id, s) => this.buildKeyframes(r, id, s, scope),
       ),
     );
 
@@ -393,7 +500,7 @@ class SceneBuilder {
               sib,
               this.keyframesMap,
               this.variablesMap,
-              (r, id, s) => this.buildKeyframes(r, id, s),
+              (r, id, s) => this.buildKeyframes(r, id, s, scope),
             ),
           });
           for (const childRule of stateRule.children) {
@@ -415,7 +522,7 @@ class SceneBuilder {
       }
     }
 
-    this.buildSiblings(rule.children, node);
+    this.buildSiblings(rule.children, node, scope);
 
     // The parent's state flip drives each target child (interaction.ts).
     for (const { rule: childRule, state } of stateChildRules) {
@@ -446,7 +553,7 @@ class SceneBuilder {
           sib,
           this.keyframesMap,
           this.variablesMap,
-          (r, id, s) => this.buildKeyframes(r, id, s),
+          (r, id, s) => this.buildKeyframes(r, id, s, scope),
         ),
       });
     }
@@ -464,16 +571,71 @@ class SceneBuilder {
     );
   }
 
+  /** Take the per-grain formulas off the rule; everything else applies to the field as a whole. */
+  private buildParticles(
+    rule: Rule,
+    id: string,
+  ): { particles: ParticleField; from: string | null; rest: Rule } {
+    const last = (p: string) =>
+      rule.declarations.reduce<Value | undefined>(
+        (v, d) => (d.property === p ? d.value : v),
+        undefined,
+      );
+    const read = (p: string): Value | undefined => {
+      const v = last(p);
+      return v && resolveStaticVars(v, this.variablesMap);
+    };
+    const count = Math.round(
+      getNumericValue(read("count") ?? { type: "number", value: 0 }),
+    );
+    if (count > MAX_PARTICLES)
+      this.warn(`#${id}: count is capped at ${MAX_PARTICLES}`);
+    // `|| 0`: a NaN count would switch the scene-wide check off.
+    const total = Math.max(0, Math.min(MAX_PARTICLES, count || 0));
+    this.grainCount += total;
+    if (this.grainCount > MAX_PARTICLES)
+      throw new Error(
+        `scene has more than ${MAX_PARTICLES} particles in all at '#${id}'; lower count: or repeat:`,
+      );
+    const formulas = Object.fromEntries(
+      PARTICLE_PROPS.map((p) => [p, read(p)]),
+    );
+    const from = last("emit-from");
+    const own = new Set<string>([...PARTICLE_PROPS, "count", "emit-from"]);
+    return {
+      particles: new ParticleField(
+        total,
+        (this.documentSeed() ^ hashString(id)) >>> 0,
+        formulas,
+      ),
+      from:
+        from && (from.type === "color" || from.type === "keyword")
+          ? from.value.replace(/^#/, "")
+          : null,
+      rest: {
+        ...rule,
+        declarations: rule.declarations.filter((d) => !own.has(d.property)),
+      },
+    };
+  }
+
   private documentSeed(): number {
-    this.docSeed ??= hashString(serialize(this.sheet!));
+    const seed = this.sheet!.canvas?.randomSeed;
+    this.docSeed ??= hashString(
+      seed === undefined ? serialize(this.sheet!) : String(seed),
+    );
     return this.docSeed;
   }
 
   // Expand `repeat:`, then build siblings indexed against the expanded list.
-  private buildSiblings(rules: Rule[], parent: SceneNode): void {
+  private buildSiblings(
+    rules: Rule[],
+    parent: SceneNode,
+    scope: VarScope,
+  ): void {
     const expanded: Rule[] = [];
     const derived = new Set<string>();
-    for (const rule of rules) this.expandRepeat(rule, expanded, derived);
+    for (const rule of rules) this.expandRepeat(rule, expanded, derived, scope);
 
     // A pure-property rule naming a copy (`#field-3 {…}`) folds onto it.
     const slot = new Map<string, Rule>();
@@ -497,15 +659,20 @@ class SceneBuilder {
 
     const count = finalRules.length;
     finalRules.forEach((rule, i) => {
-      const node = this.buildNode(rule, { index: i + 1, count });
+      const node = this.buildNode(rule, { index: i + 1, count }, scope);
       node.parent = parent;
       parent.children.push(node);
     });
   }
 
   // `repeat: <n>` → N copies with `-1`…`-N` suffixed ids (descendants too).
-  private expandRepeat(rule: Rule, out: Rule[], derived: Set<string>): void {
-    const n = repeatCount(rule, this.variablesMap);
+  private expandRepeat(
+    rule: Rule,
+    out: Rule[],
+    derived: Set<string>,
+    scope: VarScope,
+  ): void {
+    const n = repeatCount(rule, this.variablesMap, scope);
     if (n === null) {
       out.push(rule);
       return;
@@ -517,8 +684,7 @@ class SceneBuilder {
     }
     this.assertRoom(n * countRules(base), base.selector.name);
     this.usedRepeat = true;
-    for (let i = 1; i <= n; i++) {
-      const copy = suffixRuleIds(base, `-${i}`);
+    for (const copy of repeatCopies(base, n)) {
       if (copy.selector.type === "id") derived.add(copy.selector.name);
       out.push(copy);
     }
@@ -671,9 +837,9 @@ class SceneBuilder {
       case "font-family":
         if (node.shapeData.type === "text") {
           // Rejoin fallback stacks; an empty family invalidates ctx.font.
-          node.shapeData.fontFamily = isListValue(value)
-            ? value.values.map(getStringValue).join(", ")
-            : getStringValue(value);
+          node.shapeData.fontFamily = commaValues(value)
+            .map(familyName)
+            .join(", ");
         }
         break;
       case "font-weight":
@@ -938,11 +1104,17 @@ class SceneBuilder {
     rule: KeyframeRule,
     nodeId: string,
     sib: SiblingContext,
+    scope: VarScope,
   ): KeyframeTrack[] {
     const frames = rule.blocks.flatMap((block) => {
-      const properties = this.buildKeyframeProperties(block, nodeId, sib);
+      const properties = this.buildKeyframeProperties(
+        block,
+        nodeId,
+        sib,
+        scope,
+      );
       const easing = block.easing
-        ? timingFromValue(block.easing, this.variablesMap)
+        ? timingFromValue(inlineScoped(block.easing, scope), this.variablesMap)
         : undefined;
       // `0%, 100% { … }` expands to one keyframe per offset.
       return block.selectors.map((selector) => {
@@ -964,16 +1136,23 @@ class SceneBuilder {
     block: KeyframeBlock,
     nodeId: string,
     sib: SiblingContext,
+    scope: VarScope,
   ): Record<string, AnimatableValue> {
     const props: Record<string, AnimatableValue> = {};
 
     for (const decl of block.declarations) {
       const { property } = decl;
-      // Fold sibling fns, then static var()s, then freeze random() per node.
+      if (isCustomProperty(decl)) {
+        this.warn(`${property} can't be animated in @keyframes; ignored.`);
+        continue;
+      }
+      // Fold sibling fns, then scoped and static var()s, then freeze random() per node.
       const withSibling = valueHasSiblingFn(decl.value)
         ? foldSiblingFns(decl.value, sib)
         : decl.value;
-      const resolved = resolveStaticVars(withSibling, this.variablesMap);
+      const scoped = inlineScoped(withSibling, scope);
+      this.warnOutOfScope(scoped, nodeId);
+      const resolved = resolveStaticVars(scoped, this.variablesMap);
       const value = valueHasRandom(resolved)
         ? freezeRandom(resolved, {
             documentSeed: this.documentSeed(),
@@ -1120,6 +1299,23 @@ function resolveCircleEllipseBoxPosition(node: SceneNode): void {
   delete d.__cySet;
 }
 
+// Unquoted names may be several words, digits included (`Source Sans 3`).
+const familyName = (v: Value): string =>
+  isListValue(v)
+    ? v.values.map(familyName).join(" ")
+    : isNumberValue(v)
+      ? String(v.value)
+      : getStringValue(v);
+
+function findNode(n: SceneNode, id: string): SceneNode | null {
+  if (n.id === id) return n;
+  for (const c of n.children) {
+    const hit = findNode(c, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 // Fresh default geometry for a shape type; unknown types are groups.
 function defaultShapeData(type: ShapeType): ShapeData {
   switch (type) {
@@ -1161,6 +1357,8 @@ function defaultShapeData(type: ShapeType): ShapeData {
       };
     case "image":
       return { type, x: 0, y: 0, width: 0, height: 0, src: "", viewBox: null };
+    case "particles":
+      return { type, time: 0 };
     default:
       return { type: "group" };
   }

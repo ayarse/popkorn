@@ -1,5 +1,7 @@
 // The converter's warning features, worded for someone exporting a scene.
 const PLAIN: Record<string, string> = {
+  "scene too large to check for Lottie":
+    "Not checked: the scene is very large, so the export may be slow or run out of memory",
   "state machine with no timeline animation exported as its initial frame":
     "Animation driven by states (exports as a still image)",
   "interactive states not exported": "Hover, pressed and interactive states",
@@ -7,8 +9,16 @@ const PLAIN: Record<string, string> = {
   "input() bindings frozen at their initial value":
     "Reactions to the cursor or other input",
   "text not exported": "Text",
+  "emoji exported as one-color shapes": "Emoji (drawn in one flat color)",
   "image not exported": "Images",
   "filter/box-shadow not exported": "Some shadows and filters",
+  "dense particles exported with only some grains":
+    "Dense particles (only 1,000 grains of each are kept)",
+  "overlapping particles don't add up to a glow":
+    "Glow where particles overlap",
+  "particles made from an image not exported": "Particles made from an image",
+  "particles with emit-from need a browser to export":
+    "Particles made from another shape",
   "conic gradient not exported":
     "Conic gradients (that fill or stroke is left out)",
   "clip-path with several contours exported as their union":

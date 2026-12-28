@@ -1,5 +1,6 @@
 import type { DeviceRect } from "../scene/bounds.js";
 import type { Matrix3x3 } from "../scene/matrix.js";
+import type { ParticleEnv, ParticleField } from "../scene/particles.js";
 import type {
   BlendMode,
   FillRule,
@@ -20,6 +21,9 @@ import type {
 } from "./types.js";
 
 /** Primitive-level paint interface implemented by the Canvas2D, SVG and Skia backends. */
+/** Straight-alpha RGBA bytes. */
+export type RasterImage = Pick<ImageData, "data" | "width" | "height">;
+
 export interface Renderer {
   // Frame lifecycle
   beginFrame(): void;
@@ -66,6 +70,19 @@ export interface Renderer {
     sw?: number,
     sh?: number,
   ): void;
+  // Splat a particle field's current grains; `additive` sums their light instead of layering.
+  drawParticles?(
+    field: ParticleField,
+    env: ParticleEnv,
+    additive: boolean,
+  ): void;
+  // Paint `draw` on a throwaway buffer and read it back; null until its images decode.
+  rasterize?(
+    width: number,
+    height: number,
+    scale: number,
+    draw: (r: Renderer) => void,
+  ): RasterImage | null;
   // Resolves once no image decodes are in flight; offline export awaits it between seek and render.
   whenImagesSettled?(): Promise<void>;
   // True while a decode is in flight; the loop keeps drawing until it lands.

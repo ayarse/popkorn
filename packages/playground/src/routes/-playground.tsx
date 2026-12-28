@@ -184,7 +184,8 @@ export function Playground() {
                   importOpen={importOpen}
                   onImportClose={(imported) => {
                     setImportOpen(false);
-                    if (imported) enter();
+                    // Elsewhere enter() would remount the editor and drop the import.
+                    if (imported && intro) enter();
                   }}
                 />
               </Suspense>

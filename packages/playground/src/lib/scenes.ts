@@ -11,8 +11,16 @@ export const MAX_CSS_BYTES = 100_000;
 const MAX_PER_USER_PER_HOUR = 10;
 const RATE_WINDOW_MS = 3_600_000;
 const REPORTS_TO_HIDE = 3;
-/** Trigram-overlap ratio at or above which a submission counts as a rehash. */
+/** Share of the source in common at or above which a submission counts as a rehash. */
 const NEAR_DUPLICATE = 0.95;
+const TOO_MANY = "Too many submissions. Try again in an hour.";
+
+/** Turns the UNIQUE index's refusal into a message for people. */
+function alreadyPublished(e: unknown): never {
+  if (String(e).includes("UNIQUE"))
+    throw new Error("That scene has already been published.");
+  throw e;
+}
 
 export const MAX_TAGS = 5;
 
@@ -128,8 +136,7 @@ export const submitScene = createServerFn({ method: "POST" })
       )
       .bind(userId, since)
       .first<{ count: number }>()) ?? { count: 0 };
-    if (count >= MAX_PER_USER_PER_HOUR)
-      throw new Error("Too many submissions. Try again in an hour.");
+    if (count >= MAX_PER_USER_PER_HOUR) throw new Error(TOO_MANY);
 
     // Dedupe. Exact match is the UNIQUE index below; this catches the nudged
     // resubmission — a built-in example (or your own last upload) with a colour
@@ -153,29 +160,29 @@ export const submitScene = createServerFn({ method: "POST" })
     }
 
     const id = newId();
-    try {
-      await db()
-        .prepare(
-          "INSERT INTO scenes (id, title, css, ip_hash, created_at, content_hash, user_id, author, tags, aspect) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(
-          id,
-          data.title,
-          data.css,
-          await hashIp(),
-          Date.now(),
-          await sha256(normal),
-          userId,
-          await displayName(userId),
-          data.tags,
-          sceneAspect(data.css),
-        )
-        .run();
-    } catch (e: unknown) {
-      if (String(e).includes("UNIQUE"))
-        throw new Error("That scene has already been published.");
-      throw e;
-    }
+    // Counted again inside the insert, so submissions sent at once can't all slip past the check above.
+    const { meta } = await db()
+      .prepare(
+        "INSERT INTO scenes (id, title, css, ip_hash, created_at, content_hash, user_id, author, tags, aspect) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM scenes WHERE user_id = ? AND created_at > ?) < ?",
+      )
+      .bind(
+        id,
+        data.title,
+        data.css,
+        await hashIp(),
+        Date.now(),
+        await sha256(normal),
+        userId,
+        await displayName(userId),
+        data.tags,
+        sceneAspect(data.css),
+        userId,
+        since,
+        MAX_PER_USER_PER_HOUR,
+      )
+      .run()
+      .catch(alreadyPublished);
+    if (!meta.changes) throw new Error(TOO_MANY);
     return { id };
   });
 
@@ -226,7 +233,8 @@ export const updateScene = createServerFn({ method: "POST" })
         data.id,
         userId,
       )
-      .run();
+      .run()
+      .catch(alreadyPublished);
     if (!meta.changes) throw new Error("That scene isn't yours to edit.");
     return { ok: true };
   });

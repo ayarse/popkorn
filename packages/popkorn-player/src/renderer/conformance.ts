@@ -975,6 +975,29 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
     },
   },
 
+  {
+    name: "a particle field carries the node's blend on every backend",
+    ops: (r) => {
+      const { particles } = buildSceneGraph(
+        parse("#p { type: particles; count: 3; size: 4px; }"),
+      ).children[0];
+      const env = { time: 0, input: () => 0, variable: () => 0 };
+      r.setFill("#00ff00");
+      r.setStroke(null, 0);
+      for (const blend of ["multiply", "plus-lighter", "normal"] as const) {
+        r.setBlendMode(blend);
+        r.drawParticles!(particles!, env, blend === "plus-lighter");
+      }
+    },
+    assert: (t, expect) => {
+      expect(t.paints.map((p) => p.blend ?? "normal")).toEqual([
+        "multiply",
+        "plus-lighter",
+        "normal",
+      ]);
+    },
+  },
+
   // --- mask-composite: layers fold through nested compositeMask -----------------
   {
     // `#a, #b luminance-invert` + subtract: b's coverage is a luminance-invert cut of an opaque fill,

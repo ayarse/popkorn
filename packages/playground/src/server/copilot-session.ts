@@ -24,10 +24,9 @@ export function localToolResult(
 // compiles against (see vite-env.d.ts), so these stay hand-rolled, same as
 // lib/scenes.ts does for D1.
 type SessionSocket = {
-  /** 1 is open; a socket this class closed stays listed until its handshake ends. */
-  readyState: number;
   send(data: string): void;
   close(code?: number, reason?: string): void;
+  readyState: number;
 };
 type DurableCtx = {
   acceptWebSocket(ws: SessionSocket): void;
@@ -47,6 +46,9 @@ export function isToolImage(v: unknown): v is ToolImage {
 const NOT_CONNECTED =
   "Playground tab not connected. Open usepopkorn.dev, click Connect in the Copilot panel, and keep the tab open.";
 
+// WebSocket.OPEN
+const OPEN = 1;
+
 const CALL_TIMEOUT_MS = 30_000;
 
 const MCP_TOOLS = toMcpTools(TOOL_DEFS, READ_ONLY_TOOLS);
@@ -62,6 +64,7 @@ export class PendingCalls {
   private pending = new Map<
     number,
     {
+      ws: SessionSocket;
       settle: (r: ToolCallResult) => void;
       timer: ReturnType<typeof setTimeout>;
     }
@@ -69,7 +72,8 @@ export class PendingCalls {
 
   constructor(private timeoutMs = CALL_TIMEOUT_MS) {}
 
-  create(): { id: number; promise: Promise<ToolCallResult> } {
+  /** `ws` is the tab the call goes to. */
+  create(ws: SessionSocket): { id: number; promise: Promise<ToolCallResult> } {
     const id = this.nextId++;
     const promise = new Promise<ToolCallResult>((resolve) => {
       const timer = setTimeout(() => {
@@ -79,7 +83,7 @@ export class PendingCalls {
           isError: true,
         });
       }, this.timeoutMs);
-      this.pending.set(id, { settle: resolve, timer });
+      this.pending.set(id, { ws, settle: resolve, timer });
     });
     return { id, promise };
   }
@@ -92,8 +96,10 @@ export class PendingCalls {
     entry.settle(result);
   }
 
-  failAll(text: string): void {
-    for (const [id] of this.pending) this.resolve(id, { text, isError: true });
+  /** Settles every call sent to a tab that is gone. */
+  failFor(ws: SessionSocket, text: string): void {
+    for (const [id, call] of this.pending)
+      if (call.ws === ws) this.resolve(id, { text, isError: true });
   }
 }
 
@@ -156,7 +162,6 @@ export class CopilotSession {
     }
     // One tab per session — a reconnect replaces the previous socket.
     for (const ws of this.ctx.getWebSockets()) ws.close(1000, "replaced");
-    this.calls.failAll("The playground tab reconnected; run the tool again.");
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     if (this.clientName) {
@@ -168,17 +173,16 @@ export class CopilotSession {
     } as ResponseInit & { webSocket: SessionSocket });
   }
 
+  /** The connected tab; one it replaced is still listed until its close completes. */
   private tab(): SessionSocket | undefined {
-    return this.ctx.getWebSockets().find((ws) => ws.readyState === 1);
+    return this.ctx.getWebSockets().find((ws) => ws.readyState === OPEN);
   }
 
   private sendToTab(frame: object): void {
-    for (const ws of this.ctx.getWebSockets()) {
-      try {
-        ws.send(JSON.stringify(frame));
-      } catch {
-        // Closing socket; the tab's reconnect handles it.
-      }
+    try {
+      this.tab()?.send(JSON.stringify(frame));
+    } catch {
+      // Closing socket; the tab's reconnect handles it.
     }
   }
 
@@ -188,7 +192,7 @@ export class CopilotSession {
   ): Promise<ToolCallResult> {
     const ws = this.tab();
     if (!ws) return Promise.resolve({ text: NOT_CONNECTED, isError: true });
-    const { id, promise } = this.calls.create();
+    const { id, promise } = this.calls.create(ws);
     try {
       ws.send(JSON.stringify({ id, name, args }));
     } catch {
@@ -221,8 +225,7 @@ export class CopilotSession {
     });
   }
 
-  webSocketClose(): void {
-    // A replaced tab's close leaves the calls sent to the new one alone.
-    if (!this.tab()) this.calls.failAll(NOT_CONNECTED);
+  webSocketClose(ws: SessionSocket): void {
+    this.calls.failFor(ws, NOT_CONNECTED);
   }
 }

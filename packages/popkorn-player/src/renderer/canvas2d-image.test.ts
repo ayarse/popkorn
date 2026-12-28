@@ -85,3 +85,47 @@ test("source-crop paints via the 9-arg drawImage form", async () => {
     (globalThis as any).createImageBitmap = origCIB;
   }
 });
+
+test("whenImagesSettled also waits for the pictures rasterize draws, for every source", async () => {
+  if (typeof Image !== "undefined") return; // worker branch only
+
+  const g = globalThis as any;
+  const saved = [g.fetch, g.createImageBitmap, g.OffscreenCanvas, g.document];
+  g.document = undefined;
+  g.fetch = async () => ({ blob: async () => ({}) });
+  g.createImageBitmap = async () => ({ width: 4, height: 4 });
+  g.OffscreenCanvas = class {
+    constructor(
+      public width: number,
+      public height: number,
+    ) {}
+    getContext() {
+      return {
+        canvas: this,
+        setTransform() {},
+        clearRect() {},
+        drawImage() {},
+        getImageData: (
+          _x: number,
+          _y: number,
+          width: number,
+          height: number,
+        ) => ({ width, height }),
+      };
+    }
+  };
+  try {
+    const r = new Canvas2DRenderer(mockImageCanvas());
+    const read = (src: string) =>
+      r.rasterize(8, 8, 2, (to) => to.drawImage(src, 0, 0, 8, 8));
+    expect([read("a.png"), read("b.png")]).toEqual([null, null]);
+    expect(r.hasPendingImages()).toBe(true);
+    await r.whenImagesSettled();
+    expect(r.hasPendingImages()).toBe(false);
+    // An export gets no second chance: both must be ready on the next frame.
+    expect(read("a.png")?.width).toBe(16);
+    expect(read("b.png")?.width).toBe(16);
+  } finally {
+    [g.fetch, g.createImageBitmap, g.OffscreenCanvas, g.document] = saved;
+  }
+});

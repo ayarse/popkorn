@@ -232,6 +232,19 @@ export class VariableResolver {
     return 0;
   }
 
+  /** `resolveNumeric` with input(time) reading `time`, a node's own clock. */
+  resolveNumericAt(value: Value, time: number): number {
+    const { inputState } = this;
+    const global = inputState.time;
+    if (time === global) return this.resolveNumeric(value);
+    inputState.time = time;
+    this.frameEpoch++;
+    const n = this.resolveNumeric(value);
+    inputState.time = global;
+    this.frameEpoch++;
+    return n;
+  }
+
   /** Unknown paths resolve to 0. */
   resolveInput(path: string): number {
     // Switch, not split(): runs per binding per frame.

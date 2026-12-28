@@ -233,6 +233,10 @@ function rootBlock(
       decls.push(
         decl("duration", { type: "length", value: cfg.duration, unit: "ms" }),
       );
+    if (cfg.randomSeed !== undefined)
+      decls.push(
+        decl("random-seed", { type: "number", value: cfg.randomSeed }),
+      );
   }
   for (const v of vars) decls.push(decl(v.name, v.value));
   return block(":root", { declarations: decls, children: [] }, min, 0);

@@ -15,6 +15,7 @@ import {
   Converter,
   convertPopkorn,
   popkornExportWarnings,
+  TOO_LARGE_TO_CHECK,
 } from "./popkorn2lottie.js";
 
 const GALLERY = join(import.meta.dir, "..", "..", "..", "examples", "popkorn");
@@ -843,7 +844,7 @@ describe("popkorn2lottie input(time) with an export length", () => {
     );
   };
   const field = readFileSync(
-    join(GALLERY, "17-procedural--particle-field.css"),
+    join(import.meta.dir, "../../popkorn-player/test/repeat-field.css"),
     "utf8",
   );
 
@@ -1413,6 +1414,21 @@ test("popkornExportWarnings gives the export's warnings", () => {
   expect(popkornExportWarnings(src)).toEqual(warnings);
 });
 
+test("a check refuses a scene too large to sample", () => {
+  const rects = Array.from(
+    { length: 150 },
+    (_, i) => `#r${i} { type: rect; width: 9px; height: 9px; fill: #f00; }`,
+  ).join("\n");
+  const src = `:root { width: 100px; height: 100px; duration: 300s; } ${rects}`;
+  expect(popkornExportWarnings(src)).toEqual([TOO_LARGE_TO_CHECK]);
+  expect(() => convertPopkorn(src, { check: true })).toThrow(
+    TOO_LARGE_TO_CHECK,
+  );
+  const small = `:root { width: 100px; height: 100px; duration: 1s; } ${rects}`;
+  expect(popkornExportWarnings(small)).toEqual([]);
+  expect(convertPopkorn(small, { check: true })).toEqual(convertPopkorn(small));
+});
+
 test("popkornExportWarnings with timed drops what a chosen length captures", () => {
   const src = `
     :root { width: 100px; height: 100px; }
@@ -1525,4 +1541,68 @@ test("a group's fade reaches its masked content once", () => {
     (l: any) => l.masksProperties,
   );
   expect(folded.masksProperties.map((m: any) => m.o.k)).toEqual([80, 80]);
+});
+
+test("particles export as keyframed dots, in masks too", () => {
+  const field = (count: number, mask = "") =>
+    `:root { width: 100px; height: 100px; duration: 1s; random-seed: 1; }
+     #m { type: rect; width: 50px; height: 50px; fill: #fff; }
+     #p { type: particles; count: ${count}; x: calc(sibling-index() * 10px + input(time) * 0.02px); y: 30px;
+          size: 4px; fill: linear-gradient(90deg, #f00, #00f); fill-position: calc((sibling-index() - 1) / 2); ${mask} }`;
+  const dots = (json: any): any[] => {
+    const found: any[] = [];
+    JSON.stringify(json, (_, v) => {
+      if (v?.ty === "gr" && v.it[0]?.ty === "el") found.push(v.it);
+      return v;
+    });
+    return found;
+  };
+  for (const mask of ["", "mask: #m alpha;"]) {
+    const { lottie, warnings } = convertPopkorn(field(3, mask), {
+      durationMs: 1000,
+    });
+    expect(warnings).toEqual([]);
+    const all = dots(lottie);
+    expect(all).toHaveLength(3);
+    // Topmost first, so the last is grain 1.
+    const [el, fl] = all[2];
+    expect(el.p.k.map((k: any) => [k.t, k.s])).toEqual([
+      [0, [10, 30]],
+      [30, [30, 30]],
+    ]);
+    expect(el.s.k).toEqual([4, 4]);
+    expect(fl.c.k).toEqual([1, 0, 0, 1]);
+    expect(all[0][1].c.k).toEqual([0, 0, 1, 1]);
+  }
+  const dense = convertPopkorn(field(5000), { durationMs: 100 });
+  expect(dots(dense.lottie)).toHaveLength(1000);
+  expect(dense.warnings).toEqual([
+    "dense particles exported with only some grains: #p",
+  ]);
+  expect(popkornExportWarnings(field(5000), { timed: true })).toEqual(
+    dense.warnings,
+  );
+  const glow = (count: number) =>
+    convertPopkorn(field(count, "mix-blend-mode: plus-lighter;"), {
+      durationMs: 100,
+    }).warnings;
+  expect(glow(3)).toEqual(["overlapping particles don't add up to a glow: #p"]);
+  expect(glow(1)).toEqual([]);
+});
+
+test("particles made from an image say so, in the list of losses too", () => {
+  const scene = (source: string) =>
+    `#s { ${source} } #p { type: particles; count: 3; emit-from: #s; x: var(--source-x); }`;
+  const image = scene(
+    "type: group; > #i { type: image; content: url('a.png'); width: 9px; height: 9px; }",
+  );
+  const loss = "particles made from an image not exported: #p";
+  expect(convertPopkorn(image).warnings).toContain(loss);
+  expect(popkornExportWarnings(image)).toContain(loss);
+  // Bun has no canvas to read a plain shape with.
+  const shape = scene("type: rect; width: 9px; height: 9px; fill: #f00;");
+  expect(convertPopkorn(shape).warnings).toEqual([
+    "particles with emit-from need a browser to export: #p",
+  ]);
+  expect(popkornExportWarnings(shape)).toEqual([]);
 });

@@ -76,15 +76,16 @@ larger copy of the path behind it with `filter: blur(...)`. For an inset ring
 on a group, nest a stroked shape inside it.
 
 For shape modifiers, merge-path union works. Subtract and intersect don't, and
-neither do the repeater, offset-path, zig-zag, pucker/bloat and round-corners
-modifiers (a Lottie file that uses them is imported without the modifier and
+neither do the offset-path, zig-zag, pucker/bloat and round-corners
+modifiers, or a repeater with an animated copy count (a Lottie file that uses them is imported without the modifier and
 reported as blocked). Bake the result into the `path` data instead, or express
 a subtract as an `evenodd` fill or an inverted mask.
 
 Trim paths affect the stroke only (the fill is always drawn in full), and
 `trim-offset` clamps to 0-100%, so an offset past one full turn doesn't wrap.
-When a scene exports to Lottie, text, images and conic gradients are left out
-with a warning, and so is interactivity; see
+When a scene exports to Lottie, images and conic gradients are left out with a
+warning, and so is interactivity. Text becomes shapes, so it can't be edited or
+re-typed in the Lottie file; see
 [Coming from Lottie or Rive](coming-from-lottie-and-rive.md#exporting-back-to-lottie).
 
 ## Colors
@@ -141,6 +142,17 @@ On the React Native/Skia backend, filters currently draw unfiltered. That
 includes outer `box-shadow`s without spread, which go through the same path.
 If a shadow has to show up on Skia, use a spread shadow on a basic shape, or a
 blurred copy of the shape.
+
+## Particles follow formulas
+
+`type: particles` draws large numbers of dots from per-grain formulas of time.
+There is no simulation, so grains don't collide, flock or bounce, and each one is
+a dot rather than a shape of your own. The property names are still experimental.
+See [Particles](reference.md#particles-experimental).
+
+The SVG backend draws the grains as pixels in a canvas inside the SVG. On React
+Native every grain is worked out in JavaScript, so counts that are fine in a
+browser are too many there. A Lottie export keeps at most 1,000 grains per field.
 
 ## No scripting, by design
 

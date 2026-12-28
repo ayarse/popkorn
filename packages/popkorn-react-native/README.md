@@ -91,6 +91,9 @@ per source and draw transparent until the decode finishes. Track mattes
 composite through nested `saveLayer` blends. Touch goes through React Native's
 responder system, so taps fire state-machine triggers.
 
+`type: particles` draws as one Skia `drawAtlas` call. The formulas run in
+JavaScript on every frame, so keep `count` far below what a browser can take.
+
 Still in progress:
 
 - **Custom fonts.** Text uses system fonts only; loading custom typefaces is

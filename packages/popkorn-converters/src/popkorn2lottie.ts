@@ -2,19 +2,25 @@
 import { parse, type Value, type VariableDefinition } from "@popkorn/parser";
 import {
   AnimationScheduler,
+  anchorX,
   applyCommandsToPath,
+  applyTextTransform,
   buildSceneGraph,
+  Canvas2DRenderer,
   computeLocalMatrix,
   computePathBounds,
   computeSceneDuration,
   computeWorldMatrix,
   effectiveFilterOps,
   type GradientData,
+  gradientRamp,
   isGeometricShadow,
   isIdentityOp,
   type MaskMode,
   type Matrix3x3,
   matrixScale,
+  newCanvas,
+  type ParticleField,
   type PathCommand,
   type PathSink,
   parseColor,
@@ -30,6 +36,7 @@ import {
   type SceneNode,
   type ShapeData,
 } from "@popkorn/player";
+import { canOutlineText, mapPoints, outlineLine } from "./text-outline.js";
 
 export type LottieJson = Record<string, unknown>;
 
@@ -58,7 +65,9 @@ interface Snap {
   trim: Vec; // [start, end, offset] fractions
   dashOffset: number;
   shape: ShapeData;
+  box?: ReturnType<typeof paintBox>; // gradient box, when it isn't the shape's own
   fx: Fx | null; // null when the filter has no AE effect equivalent
+  grains?: Float32Array | null; // x, y, size, opacity, fill position of each; null when the field is not drawn
 }
 
 /** Scene-space filter: Gaussian std-dev, then an optional shadow [r, g, b, a, dx, dy, blur]. */
@@ -374,6 +383,17 @@ function dropShadow(rec: Rec, ix: number): Item {
 }
 
 const MAX_FRAMES = 3600;
+/** Node samples a check may hold (about 1 KB each); past this it can exhaust a browser tab. */
+const MAX_CHECK_SAMPLES = 1_000_000;
+/** What a check says of a scene over its limit. */
+export const TOO_LARGE_TO_CHECK = "scene too large to check for Lottie";
+/** Every exported grain is a shape with keyframes of its own, so a file can only hold so many. */
+const MAX_GRAINS = 1000;
+// Grains are small and many: looser fits, which a dot hides.
+const EPS_GRAIN: Tol = { eps: 0.25, bounds: [] };
+const EPS_GRAIN_SIZE: Tol = { eps: 0.1, bounds: [0] };
+const EPS_GRAIN_OPACITY: Tol = { eps: 1, bounds: [0] };
+const EPS_GRAIN_COLOR = 0.01;
 // Keyframe-reduction tolerances: px/deg/% channels, opacity (0-100), colors (0-1).
 const EPS = 0.05;
 const EPS_COLOR = 0.002;
@@ -393,17 +413,19 @@ const r3 = (x: number) => {
 };
 
 /** Headless renderer: the walk only needs to resolve state, not paint. */
-function nullRenderer(w: number, h: number): Renderer {
+function nullRenderer(w: number, h: number, own: Partial<Renderer>): Renderer {
   const noop = () => {};
-  return new Proxy({} as Renderer, {
-    get: (_, k) =>
-      k === "getWidth"
-        ? () => w
-        : k === "getHeight"
-          ? () => h
-          : k === "supportsFilter"
-            ? () => true
-            : noop,
+  return new Proxy(own as Renderer, {
+    get: (own, k) =>
+      k in own
+        ? own[k as keyof Renderer]
+        : k === "getWidth"
+          ? () => w
+          : k === "getHeight"
+            ? () => h
+            : k === "supportsFilter"
+              ? () => true
+              : noop,
   });
 }
 
@@ -595,6 +617,29 @@ const holds = (a: SceneNode, node: SceneNode): boolean => {
 /** Whether a state block declares anything. */
 const styled = (s: SceneNode["hoverStyles"]) =>
   !!s && Object.keys(s).length > 0;
+
+const GRAIN = 5;
+
+function packGrains(field: ParticleField): Float32Array {
+  const { x, y, size } = field.out;
+  const cols = [
+    x,
+    y,
+    size,
+    field.out["grain-opacity"],
+    field.out["fill-position"],
+  ];
+  const out = new Float32Array(field.count * GRAIN);
+  cols.forEach((col, k) => {
+    for (let i = 0; i < field.count; i++)
+      out[i * GRAIN + k] = Number.isFinite(col[i]) ? col[i] : 0;
+  });
+  return out;
+}
+
+const hasImage = (n: SceneNode): boolean =>
+  (n.shapeData.type === "image" && !!n.shapeData.src) ||
+  n.children.some(hasImage);
 
 /** Whether a text or image node ever puts anything on screen. */
 function draws(n: SceneNode): boolean {
@@ -1232,9 +1277,13 @@ const CAP = { butt: 1, round: 2, square: 3 } as const;
 const JOIN = { miter: 1, round: 2, bevel: 3 } as const;
 
 /** Gradient channels (start, end, highlight, packed stops) per frame, or null when inactive. */
-function gradientFrame(g: GradientData | null, sd: ShapeData) {
+function gradientFrame(
+  g: GradientData | null,
+  sd: ShapeData,
+  box = paintBox(sd),
+) {
   if (!g || g.type === "conic-gradient") return null;
-  const r = resolveGradient(g, paintBox(sd));
+  const r = resolveGradient(g, box);
   if (r.type === "conic") return null;
   const colors: number[] = [];
   const alphas: number[] = [];
@@ -1275,10 +1324,15 @@ export class Converter {
   private assets: Item[] = [];
   private timeSampled = false;
   private size = [0, 0];
+  private drawn = new Map<ParticleField, Float32Array>();
   /** False keys every sampled frame linearly (fidelity tests). */
   reduce = true;
   /** Report warnings as if a `durationMs` was given. */
   timed = false;
+  /** False only lists what a particle field would lose. */
+  grains = true;
+  /** Throws `TOO_LARGE_TO_CHECK` rather than sample more than this. */
+  maxSamples = Number.POSITIVE_INFINITY;
 
   /** Whether a value reads an input() the per-frame sampling can't capture. */
   private isLive(value: Value): boolean {
@@ -1307,7 +1361,29 @@ export class Converter {
     this.size = [w, h];
     this.variables = ast.variables;
     this.timeSampled = this.timed || durationMs !== undefined;
-    const loop = new RenderLoop(nullRenderer(w, h), new AnimationScheduler());
+    const headless = nullRenderer(w, h, {
+      drawParticles: (field, env) => {
+        if (!this.grains) return;
+        field.update(env);
+        this.drawn.set(field, packGrains(field));
+      },
+      rasterize: (...args) => {
+        const canvas = newCanvas(1, 1);
+        return canvas && new Canvas2DRenderer(canvas).rasterize(...args);
+      },
+      // Grains are read as they are drawn, so walk into every composite.
+      cacheComposite: undefined,
+      compositeMask: (_mode, content, mask) => {
+        content();
+        mask();
+      },
+      compositeFilter: (_filter, content) => content(),
+      compositeGroup: (_opacity, _blend, content) => {
+        content();
+        return true;
+      },
+    });
+    const loop = new RenderLoop(headless, new AnimationScheduler());
     loop.setScene(root);
     loop.setSceneSize(w, h);
     loop.getVariableResolver().setVariables(ast.variables);
@@ -1327,10 +1403,14 @@ export class Converter {
 
     const recs = new Map<SceneNode, Rec>();
     const collect = (node: SceneNode) => {
-      if (node.type === "text" || node.type === "image") {
+      if (
+        node.type === "image" ||
+        (node.type === "text" && !canOutlineText())
+      ) {
         if (draws(node)) this.skip(`${node.type} not exported`, node);
         return;
       }
+      node.particles?.thin(MAX_GRAINS);
       recs.set(node, {
         node,
         snaps: [],
@@ -1341,11 +1421,15 @@ export class Converter {
       for (const c of node.children) collect(c);
     };
     collect(root);
+    // Every node is sampled on each frame and half-frame.
+    if (recs.size * op * 2 > this.maxSamples)
+      throw new Error(TOO_LARGE_TO_CHECK);
 
     // The last frame samples just before the loop wraps to 0.
     const seek = (fi: number) => {
       // A hair late, so a step landing on the frame has already switched.
       const t = Math.min((fi * 1000) / fr + 1e-3, duration);
+      this.drawn.clear();
       loop.seek(duration > 0 && t >= duration ? duration - 1e-3 : t);
     };
     for (let f = 0; f <= op; f++) {
@@ -1358,6 +1442,7 @@ export class Converter {
       if (f === 0) for (const rec of recs.values()) rec.mids.push(rec.snaps[0]);
     }
     for (const rec of recs.values()) {
+      this.checkGrains(rec);
       const fx = rec.snaps.map((s) => s.fx);
       if (fx.some((x) => !x)) {
         this.skip("filter/box-shadow not exported", rec.node);
@@ -1733,6 +1818,7 @@ export class Converter {
       shape: { ...n.shapeData } as ShapeData,
       // Matches renderFilter: lengths scale with the node's world scale.
       fx: effectsOf(n, matrixScale(world)),
+      grains: n.particles && this.drawn.get(n.particles),
     };
   }
 
@@ -1756,7 +1842,8 @@ export class Converter {
       if (last?.ctx === s.ctx) last.items = [...s.items, ...last.items];
       else runs.push({ ctx: s.ctx, items: s.items });
     };
-    const shapes = this.shapeItems(rec);
+    const shapes =
+      node.type === "text" ? this.textItems(rec) : this.shapeItems(rec);
     if (shapes.length) push({ ctx: own, items: shapes });
     for (const child of rec.order)
       for (const s of this.segments(child, recs, own)) push(s);
@@ -1816,11 +1903,65 @@ export class Converter {
     });
   }
 
+  /** Text as one outlined group per line, topmost (last) line first; moving text moves its group. */
+  private textItems(rec: Rec): Item[] {
+    type Text = Extract<ShapeData, { type: "text" }>;
+    const text = (s: Snap) => s.shape as Text;
+    const lines = (s: Snap) =>
+      applyTextTransform(text(s).content, text(s).textTransform).split("\n");
+    // One layout size for the whole run, so animated font-size scales a single outline.
+    const size =
+      rec.snaps.map((s) => text(s).fontSize).find((px) => px > 0) ?? 16;
+    const count = Math.max(...rec.snaps.map((s) => lines(s).length));
+    if (rec.snaps.some((s) => /\p{Emoji_Presentation}/u.test(text(s).content)))
+      this.skip("emoji exported as one-color shapes", rec.node);
+    const items: Item[] = [];
+    for (let i = count - 1; i >= 0; i--) {
+      let last: { of: PathCommand[]; px: number; out: PathCommand[] } | null =
+        null;
+      const line = (s: Snap): Snap => {
+        const t = text(s);
+        const { commands, width } = outlineLine(lines(s)[i] ?? "", t, size);
+        const px = t.fontSize;
+        if (last?.of !== commands || last.px !== px)
+          last = {
+            of: commands,
+            px,
+            out: commands.map((c) => mapPoints(c, (x, y) => [x * px, y * px])),
+          };
+        const w = width * px;
+        return {
+          ...s,
+          shape: { type: "path", commands: last.out } as ShapeData,
+          box: { x: anchorX(0, w, t.anchor), y: -px, width: w, height: px },
+          trim: [0, 1, 0], // the player doesn't trim text
+        };
+      };
+      const at = (s: Snap): Vec => {
+        const { x, y, fontSize, lineHeight } = text(s);
+        return [x, y + i * (lineHeight > 0 ? lineHeight : fontSize * 1.2)];
+      };
+      const it = this.shapeItems({
+        ...rec,
+        snaps: rec.snaps.map(line),
+        mids: rec.mids.map(line),
+      });
+      if (it.length)
+        items.push({
+          ty: "gr",
+          nm: "line",
+          it: [...it, trItem({ p: prop(chan(rec, at), EPS) })],
+        });
+    }
+    return items;
+  }
+
   /** The node's own paint as groups: geometry + trim + stroke/fill. */
   private shapeItems(rec: Rec): Item[] {
     const snaps = rec.snaps;
-    const type = rec.node.shapeData.type;
+    const type = snaps[0].shape.type;
     if (type === "group" || type === "text" || type === "image") return [];
+    if (type === "particles") return this.grainItems(rec);
     const n = rec.node;
 
     const trimmed = snaps.some(
@@ -1918,6 +2059,86 @@ export class Converter {
       it: [...geom, ...fillItems, trItem()],
     };
     return strokeFirst ? [strokeGr, fillGr] : [fillGr, strokeGr];
+  }
+
+  private checkGrains({ node }: Rec) {
+    const field = node.particles;
+    if (!field) return;
+    if (field.count < field.total)
+      this.skip("dense particles exported with only some grains", node);
+    // Lottie blends a layer as a whole, so its dots cover each other.
+    if (node.mixBlendMode === "plus-lighter" && field.count > 1)
+      this.skip("overlapping particles don't add up to a glow", node);
+    // NOTE: images decode asynchronously and convert() is synchronous; an async convert could wait for them.
+    if (field.sourceNode && !field.source && hasImage(field.sourceNode))
+      this.skip("particles made from an image not exported", node);
+    // Listing the losses never reads the source, so only a real export can tell.
+    else if (this.grains && field.sourceNode && !field.source)
+      this.skip("particles with emit-from need a browser to export", node);
+    if ([...field.inputs].some((p) => p !== "time" || !this.timeSampled))
+      this.skip("input() bindings frozen at their initial value", node);
+  }
+
+  /** Each grain as an ordinary dot with its own keyframes. */
+  private grainItems(rec: Rec): Item[] {
+    const field = rec.node.particles;
+    if (!field) return [];
+    const out: Item[] = [];
+    const colorAt = (s: Snap, g: number): Vec => {
+      if (s.fillG) {
+        const v = clamp01(s.grains?.[g * GRAIN + 4] ?? 0);
+        const k = Math.round(v * 255) * 4;
+        return [...gradientRamp(s.fillG).subarray(k, k + 4)];
+      }
+      if (s.fill) {
+        const c = rgb(s.fill);
+        return [...c.v.slice(0, 3), c.a];
+      }
+      const own = field.source?.rgb;
+      const k = field.grainAt(g) * 3;
+      return own
+        ? [own[k] / 255, own[k + 1] / 255, own[k + 2] / 255, 1]
+        : [0, 0, 0, 0];
+    };
+    // Lottie lists topmost first.
+    for (let g = field.count - 1; g >= 0; g--) {
+      const at = (s: Snap, i: number) => s.grains?.[g * GRAIN + i] ?? 0;
+      const opacity = chan(rec, (s) => [
+        at(s, 2) > 0 ? clamp01(at(s, 3)) * colorAt(s, g)[3] * 100 : 0,
+      ]);
+      if (opacity.every((c) => c.every((v) => v[0] <= 0))) continue;
+      out.push({
+        ty: "gr",
+        it: [
+          {
+            ty: "el",
+            d: 1,
+            p: prop(
+              chan(rec, (s) => [at(s, 0), at(s, 1)]),
+              EPS_GRAIN,
+            ),
+            s: prop(
+              chan(rec, (s) => {
+                const d = Math.max(0, at(s, 2));
+                return [d, d];
+              }),
+              EPS_GRAIN_SIZE,
+            ),
+          },
+          {
+            ty: "fl",
+            c: prop(
+              chan(rec, (s) => [...colorAt(s, g).slice(0, 3), 1]),
+              EPS_GRAIN_COLOR,
+            ),
+            o: prop(opacity, EPS_GRAIN_OPACITY, true),
+            r: 1,
+          },
+          trItem(),
+        ],
+      });
+    }
+    return out;
   }
 
   private geometry(rec: Rec, trimmed: boolean): Item[] {
@@ -2056,7 +2277,7 @@ export class Converter {
     if (rec.snaps.some((s) => pick(s)?.type === "conic-gradient"))
       this.skip("conic gradient not exported", rec.node);
     const all = (list: Snap[]) =>
-      list.map((s) => gradientFrame(pick(s), s.shape));
+      list.map((s) => gradientFrame(pick(s), s.shape, s.box));
     const frames = all(rec.snaps);
     const mids = all(rec.mids);
     return [1, 2].flatMap((t) => {
@@ -2149,12 +2370,16 @@ function trItem(
   };
 }
 
-/** Convert Popkorn source to a Lottie animation object. No file I/O — safe for browser use. */
+/** Convert Popkorn source to a Lottie animation object. No file I/O — safe for browser use. `check`: throws on a scene too large to convert just to look at. */
 export function convertPopkorn(
   source: string,
-  opts: { fps?: number; durationMs?: number } = {},
+  {
+    check = false,
+    ...opts
+  }: { fps?: number; durationMs?: number; check?: boolean } = {},
 ): { lottie: LottieJson; warnings: string[] } {
   const c = new Converter();
+  if (check) c.maxSamples = MAX_CHECK_SAMPLES;
   const lottie = c.convert(source, opts);
   return { lottie, warnings: c.warnings };
 }
@@ -2167,6 +2392,14 @@ export function popkornExportWarnings(
   const c = new Converter();
   c.reduce = false;
   c.timed = timed;
-  c.convert(source);
+  c.grains = false;
+  c.maxSamples = MAX_CHECK_SAMPLES;
+  try {
+    c.convert(source);
+  } catch (e) {
+    if (e instanceof Error && e.message === TOO_LARGE_TO_CHECK)
+      return [TOO_LARGE_TO_CHECK];
+    throw e;
+  }
   return c.warnings;
 }

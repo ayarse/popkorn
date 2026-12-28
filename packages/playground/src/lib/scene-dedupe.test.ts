@@ -45,6 +45,28 @@ describe("similarity", () => {
     expect(similarity(normalize(SCENE), normalize(other))).toBeLessThan(0.95);
   });
 
+  test("a nudge inside one long path still reads as a near-duplicate", () => {
+    const path = (n: number) =>
+      `#p{type:path;d:"M0 0 ${Array.from({ length: 4000 }, (_, i) => `L${i} ${i === 2000 ? n : i % 97}`).join(" ")}"}`;
+    expect(similarity(path(1), path(2))).toBeGreaterThan(0.95);
+  });
+
+  test("two long unrelated drawings don't, though they share every trigram", () => {
+    const drawing = (seed: number) => {
+      let r = seed;
+      const next = () => {
+        r = (r * 48271) % 2147483647;
+        return r % 400;
+      };
+      return Array.from(
+        { length: 60 },
+        (_, i) =>
+          `#p${i}{type:path;d:"M${Array.from({ length: 50 }, () => `${next()} ${next()}`).join("L")}";fill:#000}`,
+      ).join("");
+    };
+    expect(similarity(drawing(1), drawing(2))).toBeLessThan(0.5);
+  });
+
   test("very different lengths short-circuit to 0", () => {
     expect(similarity("a".repeat(100), "a".repeat(1000))).toBe(0);
   });

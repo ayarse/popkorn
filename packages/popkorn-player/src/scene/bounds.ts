@@ -1,5 +1,10 @@
 import type { Matrix3x3 } from "./matrix.js";
-import { matrixScale, multiplyMatrices, transformPoint } from "./matrix.js";
+import {
+  IDENTITY_MATRIX,
+  matrixScale,
+  multiplyMatrices,
+  transformPoint,
+} from "./matrix.js";
 import { computePathBounds } from "./path-parser.js";
 import { getShapeBounds } from "./shape-bounds.js";
 import { computeLocalMatrix } from "./transform.js";
@@ -42,6 +47,9 @@ function localPaintBox(node: SceneNode, state: WalkState): Box | null {
     if (!commands || commands.length === 0) return null;
     b = computePathBounds(commands);
   } else if (node.shapeData.type === "group") {
+    return null;
+  } else if (node.shapeData.type === "particles") {
+    state.unbounded = true;
     return null;
   } else if (node.shapeData.type === "image") {
     const im = node.shapeData;
@@ -185,6 +193,13 @@ function subtreeBox(
     }
   }
   return box;
+}
+
+/** What `node` paints, in its parent's space, even when it is a mask source; "unbounded" when unknown. */
+export function subtreeLocalBounds(node: SceneNode): Box | "unbounded" | null {
+  const state: WalkState = { unbounded: false };
+  const box = subtreeBox(node, IDENTITY_MATRIX, true, state);
+  return state.unbounded ? "unbounded" : box;
 }
 
 // Snapped, buffer-clamped device region, or null to skip the composite; `parentWorld` includes the viewport.

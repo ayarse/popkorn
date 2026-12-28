@@ -1,0 +1,24 @@
+/* A grid that never dies: the tech-title backdrop. */
+:root { width: 800px; height: 336px; duration: 8s; }
+#bg { type: rect; width: 800px; height: 336px; fill: #050914; }
+
+#grid {
+  type: particles;
+  count: 40000;
+  mix-blend-mode: plus-lighter;
+
+  /* 200 rows of 200, with row 0 far away */
+  --i: calc(sibling-index() - 1);
+  --col: calc(mod(var(--i), 200) / 199 - 0.5);
+  --row: calc(round(down, var(--i) / 200) / 199);
+  --t: calc(input(time) / 8000 * 6.28319);
+  --z: calc(1 / (0.22 + (1 - var(--row)) * 1.6));
+  --h: calc(sin(var(--col) * 14 + var(--t)) * cos(var(--row) * 11 - var(--t)) + 0.5 * sin(var(--col) * 27 - var(--row) * 19 + var(--t) * 2));
+
+  x: calc(400px + var(--col) * var(--z) * 760px);
+  y: calc(110px + var(--z) * (58px - var(--h) * 20px));
+  size: calc(0.5px + var(--z) * 0.55px);
+  grain-opacity: calc(min(1, var(--z) * 0.42) * (0.35 + 0.65 * clamp(0, var(--h) * 0.5 + 0.5, 1)));
+  fill: linear-gradient(90deg, #1b3cff, #25c8ff 55%, #f4fbff);
+  fill-position: calc(var(--h) * 0.4 + 0.45);
+}

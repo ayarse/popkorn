@@ -1,5 +1,57 @@
 # @popkorn/converters
 
+## 0.5.1
+
+### Patch Changes
+
+- 19fd2b1: `popkornExportWarnings` no longer runs out of memory on very large scenes: it returns a single "scene too large to check for Lottie" warning instead.
+- @popkorn/parser@0.5.1
+  - @popkorn/player@0.5.1
+
+## 0.5.0
+
+### Minor Changes
+
+- 6c29c23: Experimental `type: particles`: one node that draws thousands of grains from per-grain formulas (`count`, `x`, `y`, `size`, `grain-opacity`, `fill-position`, `emit-from`). Draws on the GPU in browsers with a CPU fallback, and also in the SVG and React Native renderers. Lottie export turns grains into keyframed dots, up to 1,000 per field.
+
+### Patch Changes
+
+- 366204d: A quote or backslash in a Lottie or Figma image name no longer breaks the converted scene.
+- Updated dependencies [0b9e24c]
+- Updated dependencies [6c29c23]
+  - @popkorn/player@0.5.0
+  - @popkorn/parser@0.5.0
+
+## 0.4.0
+
+### Minor Changes
+
+- 6848dff: Lottie repeaters import as `repeat:` nodes instead of being dropped, and `--symbols` now also covers parts that hold their own mask.
+
+### Patch Changes
+
+- @popkorn/parser@0.4.0
+  - @popkorn/player@0.4.0
+
+## 0.3.0
+
+### Minor Changes
+
+- 7e4edeb: `@function --name(--arg: default) { result: …; }` names a formula that any value can call as `--name(…)`.
+- 7e4edeb: Text exports to Lottie as outlines in the browser. Without a canvas (Node, Bun) it is still dropped with a warning.
+
+### Patch Changes
+
+- 1d0b505: Custom properties now work on any element, not just `:root`. The element and its descendants see the value, so `--i: sibling-index()` gives a repeated copy's children its index, and a symbol can take parameters: `#b { use: petal; --len: 90px; }`. Out-of-scope and self-referencing properties are reported.
+- Updated dependencies [7e4edeb]
+- Updated dependencies [7e4edeb]
+- Updated dependencies [5a0cde7]
+- Updated dependencies [1ab6a3a]
+- Updated dependencies [7e4edeb]
+- Updated dependencies [1d0b505]
+  - @popkorn/parser@0.3.0
+  - @popkorn/player@0.3.0
+
 ## 0.2.13
 
 ### Patch Changes

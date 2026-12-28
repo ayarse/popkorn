@@ -616,46 +616,37 @@ test("rewrite_scene reports every diagnostic, with did-you-mean hints", () => {
   expect(out).toContain("Did you mean 'fill'?");
 });
 
-test("apply_edit appends Lottie export warnings when target is Lottie (default)", () => {
-  const ctx = ctxOf(SCENE);
-  const out = executeTool(
-    "apply_edit",
-    {
-      search: "  fill: #f00;\n}",
-      replace: "  fill: #f00;\n  &:hover { fill: #00f; }\n}",
-    },
-    ctx,
-  );
-  expect(out).toContain("Edit applied");
-  expect(out).toContain("Lottie export warnings");
-  expect(out).toContain("interactive states not exported: #ball");
-});
-
-test("a scene driven by time gets no frozen-binding warning, a pointer-driven one does", () => {
-  const rewrite = (input: string) =>
-    executeTool(
-      "rewrite_scene",
+describe("render_frames Lottie export warnings", () => {
+  const render = (extra: Partial<ToolContext>) =>
+    executeToolAsync(
+      "render_frames",
+      {},
       {
-        css: `#a { type: rect; width: 9px; height: 9px; fill: #f00; opacity: calc(input(${input}) / 9); }`,
+        ...ctxOf(SCENE),
+        renderFrames: async () => ({ text: "Rendered", images: [] }),
+        lottieWarnings: async () => ["interactive states not exported: #ball"],
+        ...extra,
       },
-      ctxOf(SCENE),
     );
-  expect(rewrite("time")).not.toContain("Lottie export warnings");
-  expect(rewrite("cursor.x")).toContain("input() bindings frozen");
-});
 
-test("apply_edit omits Lottie export warnings when target is Popkorn player", () => {
-  const ctx = { ...ctxOf(SCENE), getExportTarget: () => "popkorn" as const };
-  const out = executeTool(
-    "apply_edit",
-    {
-      search: "  fill: #f00;\n}",
-      replace: "  fill: #f00;\n  &:hover { fill: #00f; }\n}",
-    },
-    ctx,
-  );
-  expect(out).toContain("Edit applied");
-  expect(out).not.toContain("Lottie export warnings");
+  test("are listed when the target is Lottie (default)", async () => {
+    const { text } = await render({});
+    expect(text).toContain("Lottie export warnings");
+    expect(text).toContain("interactive states not exported: #ball");
+  });
+
+  test("are left out when the target is Popkorn player", async () => {
+    const { text } = await render({ getExportTarget: () => "popkorn" });
+    expect(text).toBe("Rendered");
+  });
+
+  test("a check that fails still returns the frames", async () => {
+    const out = await render({
+      lottieWarnings: () => Promise.reject(new Error("timed out")),
+    });
+    expect(out.images).toBeDefined();
+    expect(out.text).toContain("didn't finish");
+  });
 });
 
 test("get_outline reports the active export target", () => {
@@ -727,4 +718,79 @@ test("the outline stays quick on hostile text", () => {
   ])
     buildOutline(text);
   expect(performance.now() - started).toBeLessThan(2000);
+});
+
+// --- apply_edit batches --------------------------------------------------------
+
+test("apply_edit edits: a wrapper's braces go in as two edits, in one commit", () => {
+  let commits = 0;
+  const ctx = ctxOf("#a { type: rect; }\n#b { type: circle; }");
+  const commit = ctx.commit;
+  ctx.commit = (s) => {
+    commits++;
+    commit(s);
+  };
+  const out = executeTool(
+    "apply_edit",
+    {
+      edits: [
+        { search: "#a {", replace: "#g {\n> #a {" },
+        {
+          search: "#b { type: circle; }",
+          replace: "> #b { type: circle; }\n}",
+        },
+      ],
+    },
+    ctx,
+  );
+  expect(out).toContain("2 edits applied");
+  expect(commits).toBe(1);
+  expect(parse(ctx.source).rules[0].children.length).toBe(2);
+});
+
+test("apply_edit edits: one miss applies none and names the edit", () => {
+  const ctx = ctxOf(SCENE);
+  const out = executeTool(
+    "apply_edit",
+    {
+      edits: [
+        { search: "#f00", replace: "#0f0" },
+        { search: "#f00", replace: "#00f" },
+      ],
+    },
+    ctx,
+  );
+  expect(out).toContain("Edit block 2 of 2 failed, so none were applied");
+  expect(isToolError(out)).toBe(true);
+  expect(ctx.source).toBe(SCENE);
+});
+
+test("apply_edit edits: malformed or mixed arguments are refused", () => {
+  const ctx = ctxOf(SCENE);
+  const edit = { search: "#f00", replace: "#0f0" };
+  for (const args of [
+    { edits: [] },
+    { edits: "x" },
+    { edits: [null] },
+    { edits: [{ search: "#f00" }] },
+    { edits: [edit], ...edit },
+    {},
+  ])
+    expect(executeTool("apply_edit", args, ctx)).toStartWith("Error: ");
+  expect(ctx.source).toBe(SCENE);
+});
+
+test("placementWarning reports a repeat family once and caps the list", () => {
+  const dots = (x: number) =>
+    parse(
+      `#dot { repeat: 200; type: circle; r: 2px; cx: calc(sibling-index() * 2px + ${x}px); }`,
+    );
+  const family = placementWarning(dots(0), dots(50));
+  expect(family).toContain("#dot-* ×200, e.g. #dot-1 (2,0)->(52,0)");
+  expect(family.length).toBeLessThan(250);
+
+  const names = [..."abcdefghijkl"];
+  const many = (x: number) =>
+    parse(names.map((n) => `#${n} { type: circle; cx: ${x}px; }`).join(" "));
+  expect(placementWarning(many(0), many(9))).toContain("…4 more");
 });

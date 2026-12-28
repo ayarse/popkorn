@@ -36,6 +36,7 @@ export function planGhosts(timeMs: number, durationMs: number): Ghost[] {
 const moves = (n: SceneNode): boolean =>
   n.animations.length > 0 ||
   n.bindings.length > 0 ||
+  !!n.particles?.moves ||
   n.timeRemap !== null ||
   n.visibleFrom > 0 ||
   Number.isFinite(n.visibleUntil);

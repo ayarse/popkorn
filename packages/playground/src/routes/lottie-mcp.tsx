@@ -64,12 +64,13 @@ function LottieMcp() {
           </li>
           <li>
             <code>apply_edit</code> and <code>rewrite_scene</code>:
-            parse-validated edits that automatically report diagnostics, moved
-            nodes, and live Lottie export warnings.
+            parse-validated edits that automatically report diagnostics and
+            moved nodes.
           </li>
           <li>
             <code>render_frames</code>: returns a labeled contact sheet of
-            rendered poses so the agent can visually verify its own animation.
+            rendered poses so the agent can visually verify its own animation,
+            plus any Lottie export warnings.
           </li>
           <li>
             <code>read_docs</code> and <code>read_example</code>: on-demand

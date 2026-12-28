@@ -47,7 +47,7 @@ issues before finishing.
   [Edit Mode](edit-mode.md).
 - **Check Lottie compatibility:** the workspace defaults to the **Lottie**
   target. If a scene uses a feature Lottie cannot carry (such as `:hover` or
-  `text`), your agent is told in its edit results, and exporting to Lottie lists
+  images), your agent is told in its edit results, and exporting to Lottie lists
   it before you download.
 - **Inspect the code (optional):** click **Scene code** on the left rail any
   time to open the underlying Popkorn source and edit a color, coordinate, or

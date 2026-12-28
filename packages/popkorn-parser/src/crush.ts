@@ -103,6 +103,9 @@ export function crush(sheet: StyleSheet): StyleSheet {
   };
 
   keepAmbiguousNames(sheet, maps);
+  // Set by the player on a particle field, not by the author.
+  maps.vars.keep("--source-x");
+  maps.vars.keep("--source-y");
 
   // Var uses are registered too: they may name a var only the host declares.
   for (const def of sheet.definitions) maps.defines.add(def.name);
@@ -450,8 +453,8 @@ function renameDecl(d: Declaration, maps: Maps): Declaration {
   // Context-sensitive references: which token is a name depends on the property.
   if (d.property === "animation" || d.property === "animation-name")
     return { ...d, property, value: renameAnimationValue(d.value, maps) };
-  // A hex-shaped id (`#fade`) lexes as a color; mask takes no colors.
-  if (d.property === "mask")
+  // A hex-shaped id (`#fade`) lexes as a color; these take no colors.
+  if (d.property === "mask" || d.property === "emit-from")
     return {
       ...d,
       property,

@@ -1,4 +1,3 @@
-import { popkornExportWarnings } from "@popkorn/converters";
 import {
   type Diagnostic,
   NAMED_COLOR_RGB,
@@ -11,7 +10,6 @@ import {
   computeWorldMatrix,
   type Matrix3x3,
   type SceneNode,
-  sceneExportLength,
   transformPoint,
 } from "@popkorn/player";
 import { readDocs, type ToolOutput } from "./agent-defs";
@@ -25,6 +23,8 @@ export type ToolContext = {
   startTurn?: () => void;
   // Workspace export target; defaults to "lottie" when omitted.
   getExportTarget?: () => ExportTarget;
+  // What a Lottie export of the scene would drop; render_frames reports it.
+  lottieWarnings?: (source: string) => Promise<string[]>;
   // Currently selected element selector from canvas or timeline (e.g. "#ball").
   getSelection?: () => string | null;
   // Optional curated gallery scenes for the read_example tool. Absent (the
@@ -100,12 +100,12 @@ function declProp(buf: string): string {
 }
 
 // Scan the top level of `text`: emit declarations and balanced `{}` blocks in
-// document order. Line numbers are 1-indexed.
-function scanTop(text: string): TopItem[] {
+// document order. Line numbers are 1-indexed and offset by `baseLine`.
+function scanTop(text: string, baseLine = 1): TopItem[] {
   const items: TopItem[] = [];
   const n = text.length;
   let i = 0;
-  let line = 1;
+  let line = baseLine;
 
   const eatComment = () => {
     i = skipComment(text, i, () => line++);
@@ -472,7 +472,7 @@ function toolGetOutline(ctx: ToolContext): string {
   const target = ctx.getExportTarget?.() ?? "lottie";
   const targetLine =
     target === "lottie"
-      ? "Export target: Lottie (avoid interactive states, transition, input(), text, images, conic gradients, box-shadow, non-blur/drop-shadow filters)"
+      ? "Export target: Lottie (avoid interactive states, transition, input(), images, emoji, conic gradients, box-shadow, non-blur/drop-shadow filters)"
       : "Export target: Popkorn player (all features supported)";
   const selected = ctx.getSelection?.();
   const selLine = selected
@@ -658,6 +658,12 @@ function collectPlacements(root: SceneNode): Map<string, Pt> {
 }
 
 const MOVE_EPSILON = 0.5;
+const MOVED_CAP = 8;
+// A family of numbered ids larger than this is reported as one line.
+const MOVED_FAMILY_MAX = 3;
+
+/** `#dot-3`, `#dot-4` … share the family `dot-*`, as do their descendants' ids. */
+const idFamily = (id: string): string => id.replace(/(?:-\d+)+(?=\.|$)/g, "-*");
 
 // A warning line for same-id nodes whose base world placement moved, or "" when
 // nothing moved (or a scene can't be built). Appended to an apply_edit success.
@@ -675,18 +681,28 @@ export function placementWarning(
     return ""; // can't build one side — stay quiet rather than guess
   }
   const round = (n: number) => Math.round(n);
-  const moved: string[] = [];
+  const families = new Map<string, string[]>();
   for (const [id, pa] of a) {
     const pb = b.get(id);
     if (!pb) continue; // node removed by the edit — expected, not a move
     if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > MOVE_EPSILON) {
-      moved.push(
-        `#${id} (${round(pa.x)},${round(pa.y)})->(${round(pb.x)},${round(pb.y)})`,
-      );
+      const key = idFamily(id);
+      const line = `#${id} (${round(pa.x)},${round(pa.y)})->(${round(pb.x)},${round(pb.y)})`;
+      const family = families.get(key);
+      if (family) family.push(line);
+      else families.set(key, [line]);
     }
   }
-  if (moved.length === 0) return "";
-  return `\nWarning: nodes moved: ${moved.join(", ")}. If unintended, the edit broke placement — check type-gated geometry props and transform-origin.`;
+  if (families.size === 0) return "";
+  const entries = [...families].flatMap(([key, lines]) =>
+    lines.length > MOVED_FAMILY_MAX
+      ? [`#${key} ×${lines.length}, e.g. ${lines[0]}`]
+      : lines,
+  );
+  const moved = entries.slice(0, MOVED_CAP);
+  if (entries.length > MOVED_CAP)
+    moved.push(`…${entries.length - MOVED_CAP} more`);
+  return `\nWarning: nodes moved: ${moved.join("; ")}. If unintended, the edit broke placement — check type-gated geometry props and transform-origin.`;
 }
 
 const DIAGNOSTIC_CAP = 8;
@@ -731,17 +747,12 @@ function tryParse(source: string): StyleSheet | null {
   }
 }
 
-// Lottie-target edits report what the exporter would drop.
-// NOTE: samples the whole scene inline, up to about 2s on heavy ones; move to a worker if agent edits feel slow.
-function lottieExportWarnings(
-  next: string,
-  scene: SceneNode,
-  { variables }: StyleSheet,
-): string {
+/** What a Lottie export would drop, for a Lottie-target scene. */
+async function lottieExportWarnings(ctx: ToolContext): Promise<string> {
+  if (!ctx.lottieWarnings || (ctx.getExportTarget?.() ?? "lottie") !== "lottie")
+    return "";
   try {
-    // An open-ended scene is exported at a length the user picks, which captures input(time).
-    const timed = sceneExportLength(scene, variables)?.fixed === false;
-    const warnings = popkornExportWarnings(next, { timed });
+    const warnings = await ctx.lottieWarnings(ctx.getSource());
     if (warnings.length === 0) return "";
     const shown = warnings.slice(0, DIAGNOSTIC_CAP).map((w) => `- ${w}`);
     if (warnings.length > shown.length) {
@@ -749,7 +760,7 @@ function lottieExportWarnings(
     }
     return `\nLottie export warnings (target is Lottie; these features work as-is on the Popkorn player):\n${shown.join("\n")}`;
   } catch {
-    return "";
+    return "\nThe Lottie export check didn't finish, so export warnings are unknown.";
   }
 }
 
@@ -787,8 +798,7 @@ function buildReport(
   };
 }
 
-// Parses `next` once, commits it, and reports new diagnostics, moved nodes,
-// and (when targeting Lottie) export warnings.
+// Parses `next` once, commits it, and reports new diagnostics and moved nodes.
 function commitValidated(
   next: string,
   ctx: ToolContext,
@@ -812,11 +822,7 @@ function commitValidated(
   );
   const { scene, text: built } = buildReport(before, sheet);
   const moved = before && scene ? placementWarning(before, sheet, scene) : "";
-  const exportWarns =
-    scene && (ctx.getExportTarget?.() ?? "lottie") === "lottie"
-      ? lottieExportWarnings(next, scene, sheet)
-      : "";
-  return `${verb}. Scene is now ${lines} lines.${diags}${built}${moved}${exportWarns}`;
+  return `${verb}. Scene is now ${lines} lines.${diags}${built}${moved}`;
 }
 
 function closestRegion(srcLines: string[], idx: number, span: number): string {
@@ -890,20 +896,41 @@ function toolApplyEdit(
   args: Record<string, unknown>,
   ctx: ToolContext,
 ): string {
-  const search = args.search;
-  const replace = args.replace;
-  if (typeof search !== "string" || typeof replace !== "string") {
-    return "Error: apply_edit needs { search: string, replace: string }.";
-  }
-  const replaceAll = args.replace_all === true;
+  const batch = args.edits !== undefined;
+  if (batch && (args.search !== undefined || args.replace !== undefined))
+    return "Error: apply_edit takes either `edits` or a single search/replace, not both.";
+  const list: unknown = batch ? args.edits : [args];
+  const isEdit = (e: unknown): e is Record<string, unknown> =>
+    typeof (e as Record<string, unknown> | null)?.search === "string" &&
+    typeof (e as Record<string, unknown>).replace === "string";
+  if (!Array.isArray(list) || list.length === 0 || !list.every(isEdit))
+    return "Error: apply_edit needs { search: string, replace: string }, or { edits: [{ search, replace }, …] }.";
+
   const source = ctx.getSource();
-  const res = applyEdits(source, [{ search, replace, replaceAll }]);
-  if (!res.ok) return applyEditDiagnostic(search, source, replaceAll);
-  const n = res.counts[0];
-  const verb = replaceAll
-    ? `Edit applied (${n} occurrence${n === 1 ? "" : "s"})`
-    : "Edit applied";
-  return commitValidated(res.result, ctx, verb, tryParse(source));
+  let next = source;
+  let replaced = 0;
+  for (const [i, e] of list.entries()) {
+    const search = e.search as string;
+    const replaceAll = e.replace_all === true;
+    const res = applyEdits(next, [
+      { search, replace: e.replace as string, replaceAll },
+    ]);
+    if (!res.ok) {
+      const why = applyEditDiagnostic(search, next, replaceAll);
+      if (!batch) return why;
+      const shifted =
+        i > 0 ? " Line numbers below count the edits before it." : "";
+      return `Edit block ${i + 1} of ${list.length} failed, so none were applied.${shifted}\n${why}`;
+    }
+    next = res.result;
+    replaced += res.counts[0];
+  }
+  const verb = batch
+    ? `${list.length} edit${list.length === 1 ? "" : "s"} applied`
+    : args.replace_all === true
+      ? `Edit applied (${replaced} occurrence${replaced === 1 ? "" : "s"})`
+      : "Edit applied";
+  return commitValidated(next, ctx, verb, tryParse(source));
 }
 
 // Every gallery scene opens with an `/* Author: … */` line and then a header
@@ -1006,7 +1033,9 @@ export async function executeToolAsync(
   if (!ctx.renderFrames) {
     return { text: "Error: render_frames isn't available in this session." };
   }
-  return ctx.renderFrames(ctx.getSource(), args);
+  const out = await ctx.renderFrames(ctx.getSource(), args);
+  if (!out.images) return out;
+  return { ...out, text: out.text + (await lottieExportWarnings(ctx)) };
 }
 
 export { TOOL_DEFS } from "./agent-defs";

@@ -115,3 +115,10 @@ test("a preview transform moves the token so a cached raster can't go stale", ()
   root.children[0].children[0].previewTransform = null;
   expect(subtreeToken(root)).toBe(base);
 });
+
+test("grains that follow the pointer are never cached; ones that follow the clock are", () => {
+  const token = (x: string) =>
+    subtreeToken(scene(`#p { type: particles; count: 2; x: ${x}; }`));
+  expect(token("input(cursor.x)")).toBeNull();
+  expect(token("calc(input(time) * 1px)")).not.toBeNull();
+});

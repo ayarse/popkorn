@@ -7,8 +7,18 @@ import type {
   StateRule,
   Value,
 } from "@popkorn/parser";
-import { getStringValue, isNumberValue } from "@popkorn/parser";
-import { hasVariableReference, resolveStaticVars } from "./static-vars.js";
+import {
+  getStringValue,
+  isNumberValue,
+  mapValue,
+  someValue,
+} from "@popkorn/parser";
+import type { VarScope } from "./static-vars.js";
+import {
+  hasVariableReference,
+  inlineScoped,
+  resolveStaticVars,
+} from "./static-vars.js";
 
 // `repeat:` copy cap — a typo'd count must not OOM. Above this is a diagnostic.
 const REPEAT_CAP = 10000;
@@ -21,11 +31,15 @@ export const idMatches = (nodeId: string, name: string): boolean =>
 export function repeatCount(
   rule: Rule,
   variables: Map<string, Value>,
+  scope: VarScope,
 ): number | null {
   const decl = rule.declarations.find((d) => d.property === "repeat");
   if (!decl) return null;
   const id = rule.selector.name;
-  const resolved = resolveStaticVars(decl.value, variables);
+  const resolved = resolveStaticVars(
+    inlineScoped(decl.value, scope),
+    variables,
+  );
   if (hasVariableReference(resolved)) {
     throw new Error(
       `repeat on '#${id}' must be a static count, not a reactive input()/var() (node count is fixed over the timeline)`,
@@ -91,20 +105,28 @@ export function expandUse(
   inProgress.delete(name);
 
   const instanceId = rule.selector.name;
+  const paths = new Map<string, string>();
+  const note = (r: Rule, prefix: string): void => {
+    const path = `${prefix}.${r.selector.name}`;
+    paths.set(r.selector.name, path);
+    for (const c of r.children) note(c, path);
+  };
+  for (const c of resolvedDef.children) note(c, instanceId);
+  const scoped = renameRefs(resolvedDef, paths);
   return {
     type: "rule",
     selector: rule.selector,
     // Def first so use-site declarations win; `use` itself is dropped.
     declarations: [
-      ...resolvedDef.declarations.filter((d) => d.property !== "use"),
+      ...scoped.declarations.filter((d) => d.property !== "use"),
       ...rule.declarations.filter((d) => d.property !== "use"),
     ],
     // Cloned+namespaced def children, then the use-site's own children.
     children: [
-      ...resolvedDef.children.map((c) => namespaceChild(c, instanceId)),
+      ...scoped.children.map((c) => namespaceChild(c, instanceId)),
       ...rule.children,
     ],
-    states: mergeStates(resolvedDef.states, rule.states),
+    states: mergeStates(scoped.states, rule.states),
     span: rule.span,
     preludeSpan: rule.preludeSpan,
   };
@@ -118,8 +140,70 @@ export function stripRepeatDecl(rule: Rule): Rule {
   };
 }
 
+// `mask: #id` and the like; a hex-shaped id lexes as a color, so only properties that take no color read those as ids.
+const refName = (property: string, v: Value): string | null =>
+  (v.type === "keyword" && v.value.startsWith("#")) ||
+  (v.type === "color" && (property === "mask" || property === "emit-from"))
+    ? v.value.slice(1)
+    : null;
+
+/** Point `#id` references in a rule tree at the new names of the nodes that move with it. */
+function renameRefs(rule: Rule, names: ReadonlyMap<string, string>): Rule {
+  if (names.size === 0) return rule;
+  const map = (d: Declaration): Value =>
+    mapValue(d.value, (v) => {
+      const to = names.get(refName(d.property, v) ?? "");
+      return to === undefined
+        ? undefined
+        : { type: "keyword", value: `#${to}` };
+    });
+  const decls = (list: Declaration[]): Declaration[] =>
+    list.map((d) => {
+      const value = map(d);
+      return value === d.value ? d : { ...d, value };
+    });
+  return {
+    ...rule,
+    declarations: decls(rule.declarations),
+    children: rule.children.map((c) => renameRefs(c, names)),
+    states: rule.states.map((s) => ({
+      ...s,
+      declarations: decls(s.declarations),
+    })),
+  };
+}
+
+/** Ids in the tree that something in it refers to; usually none, which spares each copy the rewrite. */
+function ownRefs(rule: Rule): string[] {
+  const ids = new Set<string>();
+  const refs = new Set<string>();
+  const visit = (r: Rule): void => {
+    if (r.selector.type === "id") ids.add(r.selector.name);
+    for (const { declarations } of [r, ...r.states])
+      for (const d of declarations)
+        someValue(d.value, (v) => {
+          const name = refName(d.property, v);
+          if (name) refs.add(name);
+          return false;
+        });
+    r.children.forEach(visit);
+  };
+  visit(rule);
+  return [...refs].filter((name) => ids.has(name));
+}
+
+/** `n` copies of a rule with `-1`…`-n` on every id in it, and on its references to them. */
+export function repeatCopies(rule: Rule, n: number): Rule[] {
+  const refs = ownRefs(rule);
+  return Array.from({ length: n }, (_, i) => {
+    const suffix = `-${i + 1}`;
+    const names = new Map(refs.map((name) => [name, name + suffix]));
+    return suffixRuleIds(renameRefs(rule, names), suffix);
+  });
+}
+
 // Suffix every id in a rule tree, state-block children included.
-export function suffixRuleIds(rule: Rule, suffix: string): Rule {
+function suffixRuleIds(rule: Rule, suffix: string): Rule {
   const selector =
     rule.selector.type === "id"
       ? { ...rule.selector, name: rule.selector.name + suffix }
@@ -145,17 +229,12 @@ export function isPureOverride(rule: Rule): boolean {
   );
 }
 
-// `repeat:` is instance context; a @define body may not carry it anywhere.
-export function assertNoRepeatInDefinition(def: DefinitionRule): void {
-  const scan = (decls: Declaration[], children: Rule[]): void => {
-    if (decls.some((d) => d.property === "repeat")) {
-      throw new Error(
-        `repeat: is not allowed inside @define '${def.name}' — put it on the node that use:s the symbol`,
-      );
-    }
-    for (const c of children) scan(c.declarations, c.children);
-  };
-  scan(def.declarations, def.children);
+// A symbol's children may repeat; the symbol itself is one node per `use:`.
+export function assertSymbolNotRepeated(def: DefinitionRule): void {
+  if (def.declarations.some((d) => d.property === "repeat"))
+    throw new Error(
+      `repeat: on @define '${def.name}' itself is not allowed — put it on a child, or on the node that use:s the symbol`,
+    );
 }
 
 // Namespace a definition child's ids under the instance (`spark1.tail`).

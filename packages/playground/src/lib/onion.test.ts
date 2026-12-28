@@ -27,6 +27,8 @@ test("hideStill: only leaves that nothing moves are hidden", () => {
       #g { type: group; animation: m 1s; > #inside { type: rect; } }
       #still { type: group; > #ball { type: circle; animation: m 1s; } > #dot { type: circle; } }
       #hole { type: circle; }
+      #dust { type: particles; count: 2; x: calc(input(time) * 1px); }
+      #sand { type: particles; count: 2; x: 4px; }
       #cut { type: rect; mask: #hole; animation: m 1s; }
       @keyframes m { 100% { opacity: 0; } }
     `),
@@ -38,5 +40,5 @@ test("hideStill: only leaves that nothing moves are hidden", () => {
     n.children.forEach(walk);
   };
   walk(root);
-  expect(hidden).toEqual(["bg", "dot"]);
+  expect(hidden).toEqual(["bg", "dot", "sand"]);
 });

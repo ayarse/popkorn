@@ -37,6 +37,7 @@ A document is a flat list of three constructs, in any order:
   background: #0f0f23; /* only a hex/color VALUE is captured here */
   overflow: hidden; /* default — crop content to the stage box */
   duration: 3s; /* optional scene length (loop point); default: latest animation end */
+  random-seed: 1; /* optional; keeps random() rolls stable across edits (§3) */
   --brand: #e94560; /* custom properties live here too */
   --cursor-x: input(cursor.x);
 }
@@ -159,6 +160,86 @@ wherever it's used, not just on numeric props:
   instead of staying a live binding — those props need real geometry to
   build the scene graph, not a per-frame swap.
 
+### Scoped custom properties
+
+A `--name` declared on an element instead of `:root` is **scoped**: that element
+and its descendants see it, and the nearest declaration wins. This is how a child
+reads its parent's index, and how a symbol takes parameters:
+
+```css
+#craft {
+  repeat: 8;
+  --i: sibling-index();                     /* this copy's index, for every child */
+  --size: calc(0.14 + 0.015 * var(--i));
+  > #hull { type: rect; width: calc(var(--size) * 100px); height: 4px; fill: #1a0c16; }
+}
+
+@define petal { --len: 40px; > #leaf { type: rect; width: var(--len); height: 8px; fill: #e94560; } }
+#a { use: petal; }
+#b { use: petal; --len: 90px; }             /* overrides the default */
+```
+
+- **Computed once, on the element that declares it.** Children get the resulting
+  value, so `var(--i)` above is the craft's index, not the hull's, and one
+  `random()` roll is shared by every use. (Plain CSS would re-evaluate
+  `sibling-index()` in each child unless the property is registered with
+  `@property`.)
+- Works in any property, `calc()`, `@keyframes` run by the element or its
+  descendants, timings, state blocks, and a child's `repeat:` count (not the count
+  of the element that declares it).
+- Fixed at build time: `setVariable()` changes only `:root` properties. A scoped
+  value that reads a live `:root` one (`--half: calc(var(--mx) / 2)`) stays live.
+- Can't be animated in `@keyframes` or set in a state block.
+
+### `@function` — reusable formulas
+
+`@function` (CSS Functions and Mixins) names a formula once so several
+properties can call it. Its value is `result:`:
+
+```css
+@function --ring(--i, --r <length>: 80px) returns <length> {
+  --turn: calc(var(--i) / 12 * 6.2832);     /* a local, private to the call */
+  result: calc(200px + cos(var(--turn)) * var(--r));
+}
+#dot { type: circle; r: 4px; repeat: 12; cx: --ring(sibling-index()); cy: --ring(calc(sibling-index() - 3)); }
+```
+
+- Works anywhere a value does (`:root`, `calc()`, `@keyframes`, timings), before
+  or after its definition, and may call other functions but not itself.
+- Parameters take defaults (`--r: 80px`); one without a default is required.
+  Types and `returns` are accepted but not checked. Write arithmetic in an
+  argument as `calc(…)`, except a bare math function like `sibling-index()`.
+- A `var()` that names no parameter or local reads the calling element's.
+- Calls are replaced by their result when the scene is parsed, so formatting,
+  minifying or crushing a scene leaves the formulas in place of the calls.
+- Not supported: conditional rules (`@media`, `if()`) in the body and `{…}`
+  arguments that contain commas.
+
+### `type: particles` — thousands of dots from one node (experimental)
+
+```css
+#embers {
+  type: particles; count: 800; mix-blend-mode: plus-lighter;
+  --life: calc(mod(input(time) / 3000 + random(per-element, 0, 1), 1));
+  x: random(per-element, 200px, 600px);
+  y: calc(340px - var(--life) * 300px);
+  size: random(per-element, 1px, 4px);
+  grain-opacity: calc(1 - var(--life));
+  fill: linear-gradient(90deg, #ffe9a8, #ff7a1a, #5a1000);
+  fill-position: var(--life);
+}
+```
+
+- Per-grain formulas: `x`, `y` (center), `size` (diameter), `grain-opacity`,
+  `fill-position` (0–1 along a gradient `fill`; its angle is ignored). There
+  `sibling-index()`, `sibling-count()` and `random(per-element, …)` mean each
+  grain. Move grains with `input(time)` (ms); these properties can't be keyframed.
+- `emit-from: #id` breaks a node into grains and hides it: use `var(--source-x)`
+  and `var(--source-y)` in `x`/`y`, and leave out `fill` to keep its colors.
+- **Lottie keeps at most 1,000 grains per field**, each adding 1–5 KB, so for a
+  Lottie target stay at a few hundred. MP4, GIF and the player draw them all. Use
+  `repeat:` instead when the copies are not dots.
+
 ### `random()` — fixed random constants
 
 `random()` (CSS Values 5) draws a value once and **freezes it** — it is a random
@@ -200,8 +281,10 @@ random( [ per-element || <dashed-ident> ]? , <min> , <max> [ , by <step> ]? )
 **Deterministic, not wall-clock:** the roll is seeded from a hash of the source
 plus a call-site key (and the node id for `per-element`). Re-parsing the
 identical source yields the identical frame, so hot-reloading an unchanged file
-never reshuffles. Editing an unrelated part of the file *may* reshuffle every
-roll — that's expected; only same-source stability is guaranteed. (Crushing or
+never reshuffles. Without a seed, editing an unrelated part of the file *may*
+reshuffle every roll. `:root { random-seed: <number> }` replaces the source hash:
+edits then reroll only calls whose own range, property or node `#id` changed, and a
+different number gives a different arrangement. (Crushing or
 minifying counts as an edit here: it renames ids and rewrites the text, so
 random rolls — `per-element` ones especially, since they key on the `#id` — can
 land differently than in the un-crushed source.)
@@ -561,6 +644,9 @@ siblings, before the scene graph is built.
   build error.
 - Count is **static** — a plain integer or a foldable `calc()`, never `input()`
   (node count is fixed over the timeline). Nested repeats multiply.
+- A `@define`'s children may repeat, with a parameter as the count: `@define burst
+  { --n: 8; > #ray { repeat: var(--n); … } }`, then `#b { use: burst; --n: 12; }`
+  gives `#b.ray-1` … `#b.ray-12`. The `@define` body itself can't.
 - Copies are identical; differentiate them with `sibling-index()` /
   `sibling-count()` (zero-arg, 1-based position / total among **all** siblings,
   so give a repeated family its own group) and `random(per-element, …)`:
@@ -574,6 +660,9 @@ siblings, before the scene graph is built.
 /* jitter */   translate: random(per-element, -8px, 8px) random(per-element, -8px, 8px);
 /* re-stack */ z-index: calc(0 - sibling-index());
 ```
+
+To read a copy's index from its children, store it on the copy: `--i: sibling-index()`,
+then `var(--i)` below it (§3 Scoped custom properties).
 
 ---
 
@@ -595,6 +684,9 @@ clip-path: path("M…Z") path("M…Z"); /* multi-shape mask: union (nonzero) */
 ```css
 mask: #maskLayer alpha; /* alpha | alpha-invert | luminance | luminance-invert */
 ```
+
+Inside a repeated element or a symbol, `#id` means that copy's own node when it has
+one, else the node of that name elsewhere in the scene.
 
 - References another node by id (`#id`, `#` stripped). Default mode `alpha`.
 - The source node becomes mask-only (never painted on its own). Its own `opacity` (and its ancestors') scales its coverage: a source at `opacity: 0.5` lets half the content through.
@@ -764,8 +856,10 @@ overrides this: siblings paint in ascending z-index, document order breaking tie
 
 ### Visibility window — `visible-from` / `visible-until`
 
-Show a node (and its whole subtree) only during a time window, in **scene-local ms**
-(the same scoped time the scheduler samples — so it respects `time-offset`/`time-scale`).
+Show a node (and its whole subtree) only during a time window on its **parent's**
+clock. An ancestor's `time-offset`/`time-scale` shifts the window; the node's own
+doesn't, so a node with `time-offset: 5s` that plays for 2s needs `visible-from: 5s;
+visible-until: 7s`.
 
 ```css
 #flash { type: circle; …; visible-from: 1s; visible-until: 3s; }  /* on screen 1s–3s only */
@@ -1353,7 +1447,7 @@ More worked scenes (static composition, keyframe groups, state machines) live in
 - **`:root { duration }`** sets the loop point; set it for a static tail or a `visible-from`/`visible-until`-only scene.
 - **`time-scale`/`time-offset`** retime a node + its subtree (precomp-style); static, must be `> 0` for scale.
 - **Paint order = document order**, override with `z-index` (negatives allowed); it also sets hit-test priority.
-- **`visible-from`/`visible-until`** gate a node + subtree to a scene-local time window (skipped in render _and_ hit-test outside it).
+- **`visible-from`/`visible-until`** gate a node + subtree to a time window on the parent's clock, unaffected by the node's own `time-offset` (skipped in render _and_ hit-test outside it).
 - **Geometry props are type-gated** — `r` on a rect is ignored, etc.
 - **`@machine` scenes are unbounded** — no loop-wrap/play-once clamp; `:state()` animations default to `fill-mode: both` (a one-shot holds its final frame), unlike the node-level `forwards`.
 - **`filter`** supports only `blur()` (animatable) and `drop-shadow()` (static); anything else is dropped.

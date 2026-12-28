@@ -64,7 +64,7 @@ digraph triage {
 
 Not converted (CLAUDE.md is authoritative; each must warn or block):
 JS expressions, text animators, merge-path subtract/intersect (union IS
-supported), repeater, offset-path/zig-zag/pucker-bloat/round-corner modifiers
+supported), repeater with an animated copy count, offset-path/zig-zag/pucker-bloat/round-corner modifiers
 (all blocked by the converter), 3D/camera, most layer effects. Not skips,
 so a symptom there is a real bug: precomp time remap (layer `tm` →
 `time-remap`), layer masks including subtract/intersect/inverted/opacity

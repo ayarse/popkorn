@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { parsePath } from "../scene/path-parser.js";
 import type { BlendMode, MaskMode } from "../scene/types.js";
 import { Canvas2DRenderer } from "./canvas2d.js";
@@ -144,6 +144,7 @@ function recCtx(
         [ctx.globalAlpha, ctx.globalCompositeOperation, ctx.filter] = top;
     },
     setTransform() {},
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
     transform() {},
     clearRect() {},
     putImageData() {},
@@ -243,6 +244,10 @@ function recCtx(
     },
     strokeText() {},
     drawImage(src: any) {
+      if (src instanceof FakeCanvas) {
+        const blend = gcoToBlend(ctx.globalCompositeOperation);
+        log.push({ type: "paint", index, obs: { kind: "fill", blend } });
+      }
       if (src && typeof src.__index === "number") {
         log.push({
           type: "blit",
@@ -332,6 +337,7 @@ const canvasHarness: ConformanceHarness = {
   run(ops) {
     // Canvas2DRenderer.clip news up a Path2D; provide the recording stand-in.
     (globalThis as { Path2D?: unknown }).Path2D = FakePath2D;
+    installFakeDom();
     const log: CanvasEvent[] = [];
     const W = 20,
       H = 20;
@@ -432,9 +438,33 @@ class FakeElement {
   addEventListener(): void {}
 }
 
+// Holds a particle field's pixels; 2D only, so the CPU path draws them.
+class FakeCanvas extends FakeElement {
+  width = 0;
+  height = 0;
+  style = {};
+  getContext(kind: string): unknown {
+    if (kind !== "2d") return null;
+    return {
+      canvas: this,
+      createImageData: (w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+      putImageData() {},
+      drawImage() {},
+    };
+  }
+}
+
+const realDocument = (globalThis as { document?: unknown }).document;
+afterAll(() => {
+  (globalThis as { document?: unknown }).document = realDocument;
+});
+
 function installFakeDom(): FakeElement {
   (globalThis as { document?: unknown }).document = {
     createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
+    createElement: (tag: string) => new FakeCanvas(tag),
   };
   const svg = new FakeElement("svg");
   svg.setAttribute("width", "100");
@@ -468,6 +498,7 @@ const SHAPE_TAGS = new Set([
   "path",
   "text",
   "image",
+  "foreignObject",
 ]);
 
 function svgGradientById(
@@ -518,6 +549,8 @@ function svgTrace(svg: FakeElement, r: SVGRenderer): ConformanceTrace {
     const blend = styleAttr.includes("mix-blend-mode:")
       ? (styleAttr.split("mix-blend-mode:")[1].trim() as BlendMode)
       : undefined;
+    // Particles: the pixels carry the fill.
+    if (el.tagName === "foreignObject") paints.push({ kind: "fill", blend });
     for (const kind of order) {
       if (kind === "fill" && fillAttr && fillAttr !== "none") {
         const grad = fillAttr.startsWith("url(")

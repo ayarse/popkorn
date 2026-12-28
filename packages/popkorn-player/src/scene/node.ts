@@ -228,6 +228,7 @@ export function createSceneNode(id: string, type: ShapeType): SceneNode {
     visibleUntil: Infinity,
     hidden: false,
     shapeData: { type: "group" },
+    particles: null,
     animations: [],
     bindings: [],
     interactionState: "normal",

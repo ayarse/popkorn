@@ -339,3 +339,13 @@ test("crush keeps a repeat copy's suffix on overrides and references", () => {
   expect(out).toContain("#a-2{fill:#f00}");
   expect(out).toContain("mask:#a-3");
 });
+
+test("crush keeps emit-from pointing at its node and the player's source vars", () => {
+  const out = crush(
+    "#fade { type: rect; width: 5px; } #dust { type: particles; count: 9; emit-from: #fade; --far: 2px; x: calc(var(--source-x) + var(--far)); }",
+  );
+  const source = out.match(/#(\w+)\s*\{\s*type:\s*rect/)?.[1];
+  expect(source).not.toBe("fade");
+  expect(out).toMatch(new RegExp(`emit-from:\\s*#${source}\\b`));
+  expect(out).toContain("var(--source-x)");
+});
