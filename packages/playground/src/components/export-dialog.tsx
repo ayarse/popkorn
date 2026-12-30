@@ -14,8 +14,6 @@ import { EXPORT_SCALES } from "@/lib/export-scale";
 import { humanBytes } from "@/lib/import-size";
 import type { LottieLoss } from "@/lib/lottie-loss";
 
-export const MAX_EXPORT_SECONDS = 60;
-
 export interface ExportChoice {
   scale?: number;
   durationMs?: number;
@@ -52,13 +50,10 @@ export function ExportDialog({
   const id = useId();
   const [pickedScale, setPickedScale] = useState(scale?.default ?? 1);
   const [seconds, setSeconds] = useState(
-    lengthMs === undefined
-      ? ""
-      : String(Math.min(MAX_EXPORT_SECONDS, Math.round(lengthMs / 100) / 10)),
+    lengthMs === undefined ? "" : String(Math.round(lengthMs / 100) / 10),
   );
   const s = Number(seconds);
-  const validLength =
-    lengthMs === undefined || (s >= 0.1 && s <= MAX_EXPORT_SECONDS);
+  const validLength = lengthMs === undefined || s >= 0.1;
 
   return (
     <Dialog
@@ -122,7 +117,6 @@ export function ExportDialog({
                 id={`${id}-length`}
                 type="number"
                 min={0.1}
-                max={MAX_EXPORT_SECONDS}
                 step={0.1}
                 value={seconds}
                 onChange={(e) => setSeconds(e.target.value)}
@@ -132,7 +126,7 @@ export function ExportDialog({
               />
               {!validLength && (
                 <p className="text-[12px] text-destructive">
-                  Enter a length between 0.1 and {MAX_EXPORT_SECONDS} seconds.
+                  Enter a length of at least 0.1 seconds.
                 </p>
               )}
             </div>

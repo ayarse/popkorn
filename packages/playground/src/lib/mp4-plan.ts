@@ -9,45 +9,18 @@ export interface Mp4Plan {
   delayMs: number;
 }
 
-// NOTE: fixed 30fps target — no fps picker, matching the GIF exporter's
-// single-knob simplicity. Long scenes cap total frames by stretching the
-// delay (lowering effective fps) so a 10min scene doesn't demand 18000 frames.
+// NOTE: fixed 30fps target, no fps picker, matching the GIF exporter's single-knob simplicity.
 const DEFAULT_FPS = 30;
-const MAX_FRAMES = 1800;
 
-/**
- * Pick a frame budget for a scene of `durationMs` at `fps`. Mirrors
- * {@link planGif}: sample time `i * delayMs` per frame, cap total frames at
- * `maxFrames` by lengthening the delay for very long scenes. A static scene
- * (duration <= 0) exports a single frame.
- */
+/** Frames for a scene of `durationMs`, sampled at `i * delayMs`. A static scene (duration <= 0) exports a single frame. */
 export function planMp4(
   durationMs: number,
-  {
-    fps = DEFAULT_FPS,
-    maxFrames = MAX_FRAMES,
-  }: { fps?: number; maxFrames?: number } = {},
+  { fps = DEFAULT_FPS }: { fps?: number } = {},
 ): Mp4Plan {
-  let delayMs = 1000 / fps;
-
-  if (durationMs <= 0) {
-    return {
-      fps,
-      frameCount: 1,
-      delayMs,
-      frameDurationUs: Math.round(delayMs * 1000),
-    };
-  }
-
-  let frameCount = Math.max(1, Math.round(durationMs / delayMs));
-  if (frameCount > maxFrames) {
-    delayMs = durationMs / maxFrames;
-    frameCount = Math.max(1, Math.round(durationMs / delayMs));
-  }
-
+  const delayMs = 1000 / fps;
   return {
-    fps: 1000 / delayMs,
-    frameCount,
+    fps,
+    frameCount: Math.max(1, Math.round(durationMs / delayMs)),
     delayMs,
     frameDurationUs: Math.round(delayMs * 1000),
   };

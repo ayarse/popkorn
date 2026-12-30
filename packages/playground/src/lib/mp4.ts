@@ -99,18 +99,20 @@ export async function exportMp4(
         duration: plan.frameDurationUs,
       });
       encoder.encode(frame, {
-        keyFrame: i === 0,
+        // Every 10 seconds, so a long video can be scrubbed.
+        keyFrame: i % 300 === 0,
         ...(quantizer && { avc: { quantizer: MP4_QUANTIZER } }),
       });
       frame.close();
 
       onProgress?.((i + 1) / plan.frameCount);
 
-      // Bound encoder queue memory on long exports; also yields to the
-      // main-thread progress label.
-      if (encoder.encodeQueueSize > 30 || typeof document !== "undefined") {
-        await new Promise((r) => setTimeout(r, 0));
-      }
+      // Every queued frame holds its pixels, so wait for the encoder to catch
+      // up; on the main thread, also yield to the progress label.
+      do {
+        if (encoder.encodeQueueSize > 30 || typeof document !== "undefined")
+          await new Promise((r) => setTimeout(r, 0));
+      } while (encoder.encodeQueueSize > 30);
     }
 
     await encoder.flush();

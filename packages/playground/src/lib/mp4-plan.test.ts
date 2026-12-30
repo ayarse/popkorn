@@ -21,10 +21,10 @@ describe("planMp4", () => {
     expect(planMp4(-5).frameCount).toBe(1);
   });
 
-  test("caps total frames by stretching the delay on long scenes", () => {
+  test("a long scene keeps its frame rate", () => {
     const p = planMp4(10 * 60 * 1000); // 10 minutes
-    expect(p.frameCount).toBeLessThanOrEqual(1800);
-    expect(p.fps).toBeLessThan(30); // delay lengthened
+    expect(p.fps).toBe(30);
+    expect(p.frameCount).toBe(18_000);
   });
 });
 
