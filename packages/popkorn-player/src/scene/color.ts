@@ -63,7 +63,9 @@ const COLOR_FUNCS = new Set(["rgb", "rgba", "hsl", "hsla", "oklab", "oklch"]);
 
 // Named colors -> hex; other keywords pass through; `none` -> null (no paint).
 export function colorStringFromValue(value: Value): string | null {
-  if (isColorValue(value)) return value.value;
+  // The parser also reads 5 and 7 hex digits, which no backend can paint.
+  if (isColorValue(value))
+    return tryParseColor(value.value) ? value.value : "#000000";
   if (isKeywordValue(value)) {
     if (value.value === "none") return null;
     return canonicalColor(value.value) ?? value.value;

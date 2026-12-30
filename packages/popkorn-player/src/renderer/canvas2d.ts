@@ -232,6 +232,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
         this.rasterIncomplete = true;
     }
     this.flush();
+    // The context ignores a font it can't parse and would keep the last text's.
+    this.ctx.font = "10px sans-serif";
     this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${cssFontFamily(fontFamily)}`;
     this.ctx.textAlign =
       anchor === "middle" ? "center" : anchor === "end" ? "right" : "left";

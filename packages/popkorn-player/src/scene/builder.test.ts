@@ -1840,6 +1840,25 @@ test("CSS color function spellings", () => {
   expect(fill("transparent")).toBe("rgba(0, 0, 0, 0)");
 });
 
+test("values a canvas would ignore fall back at build", () => {
+  const node = (decls: string, type = "rect") =>
+    build(`#a { type: ${type}; ${decls} }`).children[0];
+  const weight = (v: string) =>
+    (node(`font-weight: ${v};`, "text").shapeData as TextData).fontWeight;
+  expect(node("fill: #12345;").fill).toBe("#000000");
+  expect(node("stroke: #1234567;").stroke).toBe("#000000");
+  expect(node("fill: #1234;").fill).toBe("#1234");
+  expect(node("fill: #11223344;").fill).toBe("#11223344");
+  for (const bad of ["semibold", "0", "1200"])
+    expect(weight(bad)).toBe("normal");
+  expect(weight("bolder")).toBe("bolder");
+  expect(weight("650")).toBe("650");
+  expect(weight('"700"')).toBe("700");
+  for (const bad of ["0", "-2"])
+    expect(node(`stroke-miterlimit: ${bad};`).strokeMiterLimit).toBe(4);
+  expect(node("stroke-miterlimit: 7;").strokeMiterLimit).toBe(7);
+});
+
 test("a transparent gradient stop fades its neighbour's hue", () => {
   const [a] = build(
     "#a { type: rect; fill: linear-gradient(#ff0000, transparent); }",

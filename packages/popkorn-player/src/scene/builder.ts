@@ -843,12 +843,9 @@ class SceneBuilder {
         }
         break;
       case "font-weight":
-        if (node.shapeData.type === "text") {
-          // Keyword ('bold') or numeric weight (700) — store as a string for ctx.font.
-          node.shapeData.fontWeight = isNumberValue(value)
-            ? String(value.value)
-            : getStringValue(value) || "normal";
-        }
+        if (node.shapeData.type === "text")
+          node.shapeData.fontWeight =
+            fontWeight(value) ?? node.shapeData.fontWeight;
         break;
       // NOTE: `oblique` draws as italic (canvas fonts have no separate oblique axis here).
       case "font-style": {
@@ -973,9 +970,11 @@ class SceneBuilder {
           oneOf(value, STROKE_LINE_JOINS) ?? node.strokeLineJoin;
         break;
 
-      case "stroke-miterlimit":
-        node.strokeMiterLimit = getNumericValue(value);
+      case "stroke-miterlimit": {
+        const limit = getNumericValue(value);
+        if (limit > 0) node.strokeMiterLimit = limit;
         break;
+      }
 
       // Stroke dashing: a repeating length list, plus an animatable offset.
       case "stroke-dasharray":
@@ -1306,6 +1305,14 @@ const familyName = (v: Value): string =>
     : isNumberValue(v)
       ? String(v.value)
       : getStringValue(v);
+
+// A CSS weight as the string ctx.font takes; null when invalid.
+function fontWeight(v: Value): string | null {
+  const w = isNumberValue(v) ? String(v.value) : getStringValue(v);
+  return /^(normal|bold|bolder|lighter)$/i.test(w) || (+w >= 1 && +w <= 1000)
+    ? w
+    : null;
+}
 
 function findNode(n: SceneNode, id: string): SceneNode | null {
   if (n.id === id) return n;

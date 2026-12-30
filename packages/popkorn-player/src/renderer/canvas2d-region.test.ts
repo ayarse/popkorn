@@ -338,6 +338,27 @@ test("save, clip and restore reach the context lazily but draw with the right st
   expect(stack).toEqual([]);
 });
 
+test("text with a font the canvas rejects doesn't draw in the last text's font", () => {
+  const fonts: string[] = [];
+  let font = "";
+  const ctx: any = {
+    canvas: { width: 100, height: 100 },
+    get font() {
+      return font;
+    },
+    set font(v: string) {
+      if (!v.includes("&")) font = v;
+    },
+    measureText: () => ({ width: 1 }),
+    fillText: () => fonts.push(font),
+  };
+  const r = new Canvas2DRenderer({ getContext: () => ctx } as any);
+  r.setFill("#000000");
+  r.drawText("a", 0, 0, 40, "serif", "normal", "start");
+  r.drawText("b", 0, 0, 12, "Salt & Co", "normal", "start");
+  expect(fonts).toEqual(["normal normal 40px serif", "10px sans-serif"]);
+});
+
 // ---------------------------------------------------------------------------
 // Allocation policy — exercised against the real ensureOffscreen by faking the
 // document.createElement('canvas') that createOffscreen reaches for.
