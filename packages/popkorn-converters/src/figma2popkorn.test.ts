@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "@popkorn/parser";
 import { buildSceneGraph } from "@popkorn/player";
-import { convertFigma, type FigmaCaptureBundle } from "./figma2popkorn.js";
+import {
+  convertFigma,
+  type FigmaCaptureBundle,
+  type FigmaCaptureNode,
+} from "./figma2popkorn.js";
 
 const FIX = join(import.meta.dir, "..", "test", "fixtures", "figma");
 const load = (name: string): FigmaCaptureBundle =>
@@ -242,6 +246,41 @@ test("with no document size the stage is the captured nodes' page box", () => {
   const [a, b] = buildSceneGraph(parse(css)).children;
   expect([a.transform.translateX, a.transform.translateY]).toEqual([0, 0]);
   expect([b.transform.translateX, b.transform.translateY]).toEqual([100, 40]);
+});
+
+test("the stage has room for strokes, except where a frame clips them", () => {
+  const strokes = [{ type: "SOLID", color: { r: 1, g: 0, b: 0 } }];
+  const box = { type: "RECTANGLE", width: 20, height: 20 };
+  const stroked = { ...box, name: "s", strokes, strokeWeight: 4 };
+  const stage = (node: Partial<FigmaCaptureNode>) => {
+    const { css } = convertFigma({
+      document: {},
+      nodes: [
+        {
+          id: "1",
+          name: "a",
+          type: "FRAME",
+          absoluteTransform: at(100, 50),
+          ...node,
+        },
+      ],
+    });
+    const sheet = parse(css);
+    const { translateX, translateY } =
+      buildSceneGraph(sheet).children[0].transform;
+    return [sheet.canvas?.width, sheet.canvas?.height, translateX, translateY];
+  };
+  expect(stage(stroked)).toEqual([24, 24, 2, 2]);
+  // A flat line is as tall as its stroke.
+  expect(stage({ ...stroked, height: 0 })).toEqual([24, 4, 2, 2]);
+  expect(
+    stage({ ...stroked, strokes: [{ ...strokes[0], visible: false }] }),
+  ).toEqual([20, 20, 0, 0]);
+  // The child reaches 1px past the frame's right edge, and its stroke 2px more.
+  const children = [{ ...stroked, id: "2", relativeTransform: at(11, 5) }];
+  const frame = { type: "FRAME", width: 30, height: 30, children };
+  expect(stage(frame)).toEqual([33, 30, 0, 0]);
+  expect(stage({ ...frame, clipsContent: true })).toEqual([30, 30, 0, 0]);
 });
 
 test("a Plugin API gradientTransform places the gradient", () => {

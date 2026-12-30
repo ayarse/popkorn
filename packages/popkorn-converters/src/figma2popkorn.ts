@@ -243,27 +243,38 @@ function localize(
   };
 }
 
-/** Roots placed on a stage that is their page bounding box. */
+const matrixOf = (n: FigmaCaptureNode): number[][] =>
+  n.relativeTransform ?? [
+    [1, 0, n.x ?? 0],
+    [0, 1, n.y ?? 0],
+  ];
+
+/** Corners of what a node draws: its box grown by half its stroke, and its children where nothing clips them. */
+// NOTE: a miter tip can reach past half the stroke; absoluteRenderBounds from the plugin is the upgrade.
+function extent(
+  n: FigmaCaptureNode,
+  m: number[][],
+): { x: number; y: number }[] {
+  const s = n.strokes?.some((p) => p.visible !== false)
+    ? (n.strokeWeight ?? 0) / 2
+    : 0;
+  const box = [-s, (n.width ?? 0) + s].flatMap((x) =>
+    [-s, (n.height ?? 0) + s].map((y) => mapPoint(m, x, y)),
+  );
+  const kids = (n.children ?? []).filter((c) => c.visible !== false);
+  if (n.clipsContent || kids.some((c) => c.isMask)) return box;
+  return [...box, ...kids.flatMap((c) => extent(c, multiply(m, matrixOf(c))))];
+}
+
+/** Roots placed on a stage that just holds what they draw. */
 function fitStage(nodes: FigmaCaptureNode[]) {
   const placed = nodes
     .filter((n) => n.visible !== false)
     .map((n) => ({
       ...n,
-      relativeTransform: n.absoluteTransform ??
-        n.relativeTransform ?? [
-          [1, 0, n.x ?? 0],
-          [0, 1, n.y ?? 0],
-        ],
+      relativeTransform: n.absoluteTransform ?? matrixOf(n),
     }));
-  const corners = placed.flatMap((n) =>
-    [0, 1, 2, 3].map((i) =>
-      mapPoint(
-        n.relativeTransform,
-        i & 1 ? (n.width ?? 0) : 0,
-        i & 2 ? (n.height ?? 0) : 0,
-      ),
-    ),
-  );
+  const corners = placed.flatMap((n) => extent(n, n.relativeTransform));
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
   const minX = Math.min(...xs);
