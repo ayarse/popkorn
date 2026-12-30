@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { hitTest } from "./runtime/hit-test.js";
-import { transformPoint } from "./scene/matrix.js";
+import {
+  multiplyMatrices,
+  rotationMatrix,
+  scaleMatrix,
+  skewMatrix,
+  transformPoint,
+  translationMatrix,
+} from "./scene/matrix.js";
 import { createSceneNode } from "./scene/node.js";
 import { buildMotionPath, parsePath } from "./scene/path-parser.js";
 import { computeLocalMatrix, computeWorldMatrix } from "./scene/transform.js";
@@ -289,4 +296,33 @@ test("hit-test follows the offset-outermost matrix for an anchor-compensated nod
   // Rotated 90deg about (100,100): the 40x20 box spans x [90,110], y [80,120].
   expect(hitTest(root, { x: 95, y: 115 })).toBe(node);
   expect(hitTest(root, { x: 115, y: 95 })).toBe(null);
+});
+
+test("the local matrix equals the CSS-ordered product of its parts", () => {
+  const rad = Math.PI / 180;
+  const node = rect("a", 10, 20, 40, 30);
+  Object.assign(node.transform, {
+    translateX: 7,
+    translateY: -3,
+    rotate: 33,
+    scaleX: 1.5,
+    scaleY: -0.5,
+    skewX: 12,
+    skewY: -8,
+    transformOrigin: {
+      x: { value: 25, unit: "%" },
+      y: { value: 5, unit: "px" },
+    },
+  });
+  const want = [
+    translationMatrix(7, -3),
+    translationMatrix(20, 5),
+    rotationMatrix(33 * rad),
+    scaleMatrix(1.5, -0.5),
+    skewMatrix(12 * rad, -8 * rad),
+    translationMatrix(-20, -5),
+  ].reduce(multiplyMatrices);
+  computeLocalMatrix(node).forEach((v, i) => {
+    expect(v).toBeCloseTo(want[i], 10);
+  });
 });

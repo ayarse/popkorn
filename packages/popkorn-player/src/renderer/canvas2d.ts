@@ -22,6 +22,7 @@ import { newCanvas } from "./new-canvas.js";
 import { maskModeParts, PaintStateRenderer } from "./paint-state.js";
 import { paintOrderSequence, resolveStrokeDash } from "./stroke.js";
 import type {
+  Color,
   CornerRadii,
   GradientData,
   PathCommand,
@@ -53,6 +54,24 @@ function imgHeight(img: CanvasImage): number {
   return "naturalHeight" in img ? img.naturalHeight : img.height;
 }
 
+/** What the walk has asked for, against what the native context holds. */
+interface TargetState {
+  // Canvas order (a, b, c, d, e, f), then globalAlpha.
+  want: number[];
+  have: number[];
+  // 7 numbers per open save().
+  stack: number[];
+  // Per open save(): `have` at its native save, null while it hasn't needed one.
+  native: (number[] | null)[];
+}
+
+const newTargetState = (): TargetState => ({
+  want: [1, 0, 0, 1, 0, 0, 1],
+  have: [1, 0, 0, 1, 0, 0, 1],
+  stack: [],
+  native: [],
+});
+
 /** Canvas 2D backend of the Renderer interface. */
 export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   // The visible canvas: device-size authority (`this.ctx` may be a composite buffer).
@@ -61,6 +80,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   // Device coords of `this.ctx`'s pixel (0,0): region origin for a composite buffer, folded in by setTransform.
   private originX = 0;
   private originY = 0;
+  // Transform, alpha and save() reach the context only when a draw or clip needs them.
+  private state = newTargetState();
   private sampler: Canvas2DRenderer | null = null;
   private images = new Map<string, ImageEntry<CanvasImage>>();
   private pendingImages = new PendingImages();
@@ -108,10 +129,40 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.main.clearRect(0, 0, this.main.canvas.width, this.main.canvas.height);
     this.ctx.globalAlpha = 1;
+    this.state = newTargetState();
+  }
+
+  /** Bring the context's transform and alpha up to date before anything is drawn or clipped. */
+  private flush(): void {
+    const { want: w, have: h } = this.state;
+    if (
+      w[0] !== h[0] ||
+      w[1] !== h[1] ||
+      w[2] !== h[2] ||
+      w[3] !== h[3] ||
+      w[4] !== h[4] ||
+      w[5] !== h[5]
+    ) {
+      this.ctx.setTransform(w[0], w[1], w[2], w[3], w[4], w[5]);
+      for (let i = 0; i < 6; i++) h[i] = w[i];
+    }
+    if (w[6] !== h[6]) this.ctx.globalAlpha = h[6] = w[6];
   }
 
   endFrame(): void {
+    this.flush();
     this.frameOpen = false;
+  }
+
+  // The context ignores an unknown color name; without this it would keep the last node's paint.
+  setFill(color: Color | null): void {
+    super.setFill(color);
+    if (isBareWord(this.fillColor)) this.ctx.fillStyle = "#000000";
+  }
+
+  setStroke(color: Color | null, width: number): void {
+    super.setStroke(color, width);
+    if (isBareWord(this.strokeColor)) this.ctx.strokeStyle = "#000000";
   }
 
   // The CSS keyword is the globalCompositeOperation, except `normal` -> `source-over`.
@@ -130,6 +181,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     ry = 0,
     corners?: CornerRadii,
   ): void {
+    this.flush();
     this.ctx.beginPath();
     if (corners) {
       // roundRect takes the per-corner array natively (tl, tr, br, bl).
@@ -143,18 +195,21 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
   }
 
   drawCircle(cx: number, cy: number, r: number): void {
+    this.flush();
     this.ctx.beginPath();
     this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
     this.applyFillAndStroke(ellipseBox(cx, cy, r, r));
   }
 
   drawEllipse(cx: number, cy: number, rx: number, ry: number): void {
+    this.flush();
     this.ctx.beginPath();
     this.ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     this.applyFillAndStroke(ellipseBox(cx, cy, rx, ry));
   }
 
   drawPath(commands: PathCommand[]): void {
+    this.flush();
     this.ctx.beginPath();
     applyCommandsToPath(this.ctx, commands);
     this.applyFillAndStroke(computePathBounds(commands));
@@ -176,6 +231,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       if (document.fonts && document.fonts.status !== "loaded")
         this.rasterIncomplete = true;
     }
+    this.flush();
     this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${cssFontFamily(fontFamily)}`;
     this.ctx.textAlign =
       anchor === "middle" ? "center" : anchor === "end" ? "right" : "left";
@@ -206,7 +262,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       const stroke = this.strokeGradient
         ? this.realizeGradient(this.strokeGradient, bounds)
         : this.strokeColor;
-      if (!stroke) continue;
+      // The context ignores a zero width and would keep the last node's.
+      if (!stroke || !(this.strokeWidth > 0)) continue;
       this.ctx.lineJoin = this.lineJoin;
       this.ctx.miterLimit = this.miterLimit;
       this.ctx.strokeStyle = stroke;
@@ -238,6 +295,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       if (this.capturing && !entry.errored) this.rasterIncomplete = true;
       return;
     }
+    this.flush();
     const img = entry.img;
     const d = resolveImageDest(
       this.imageDest,
@@ -261,6 +319,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     env: ParticleEnv,
     additive: boolean,
   ): void {
+    this.flush();
     const { canvas } = this.ctx;
     const img = grainImage(
       field,
@@ -427,9 +486,9 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     const buf = this.ensureOffscreen(this.maskDepth * 2, r.width, r.height);
     if (!buf) {
       // Headless: draw unfiltered, bracketed so the closure's setTransform can't leak.
-      this.ctx.save();
+      this.save();
       drawContent();
-      this.ctx.restore();
+      this.restore();
       return;
     }
 
@@ -683,6 +742,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     const main = this.ctx;
     const mainX = this.originX;
     const mainY = this.originY;
+    const mainState = this.state;
+    this.state = newTargetState();
     this.ctx = buf;
     this.originX = r.x;
     this.originY = r.y;
@@ -693,6 +754,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       this.ctx = main;
       this.originX = mainX;
       this.originY = mainY;
+      this.state = mainState;
     }
   }
 
@@ -729,37 +791,61 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
         applyCommandsToPath(path, clip.commands);
         break;
     }
+    const { native, have } = this.state;
+    const top = native.length - 1;
+    if (top >= 0 && native[top] === null) {
+      native[top] = have.slice();
+      this.ctx.save();
+    }
+    this.flush();
     this.ctx.clip(path, this.fillRule);
   }
 
-  // Opacity drives the native globalAlpha rather than a tracked field.
+  // Opacity drives the native globalAlpha rather than a tracked field; like the native one, it ignores bad values.
   setOpacity(opacity: number): void {
-    this.ctx.globalAlpha = opacity;
+    if (opacity >= 0 && opacity <= 1) this.state.want[6] = opacity;
   }
 
   save(): void {
-    this.ctx.save();
+    const { stack, native, want: w } = this.state;
+    stack.push(w[0], w[1], w[2], w[3], w[4], w[5], w[6]);
+    native.push(null);
   }
 
   restore(): void {
-    this.ctx.restore();
+    const { stack, native, want: w } = this.state;
+    if (native.length === 0) return;
+    const have = native.pop()!;
+    if (have) {
+      this.ctx.restore();
+      this.state.have = have;
+    }
+    for (let i = 6; i >= 0; i--) w[i] = stack.pop()!;
   }
 
+  // Matrix3x3 [a, b, tx, c, d, ty, ...] -> canvas (a, c, b, d, tx, ty); non-finite values are ignored, as natively.
   transform(m: Matrix3x3): void {
-    // Matrix3x3 [a, b, tx, c, d, ty, ...] -> canvas (a, c, b, d, tx, ty).
-    this.ctx.transform(m[0], m[3], m[1], m[4], m[2], m[5]);
+    if (!isFiniteAffine(m)) return;
+    const w = this.state.want;
+    const [a, b, c, d] = w;
+    w[0] = a * m[0] + c * m[3];
+    w[1] = b * m[0] + d * m[3];
+    w[2] = a * m[1] + c * m[4];
+    w[3] = b * m[1] + d * m[4];
+    w[4] += a * m[2] + c * m[5];
+    w[5] += b * m[2] + d * m[5];
   }
 
   setTransform(m: Matrix3x3): void {
-    // Same mapping; the target's origin is subtracted so device-space matrices address region buffers.
-    this.ctx.setTransform(
-      m[0],
-      m[3],
-      m[1],
-      m[4],
-      m[2] - this.originX,
-      m[5] - this.originY,
-    );
+    if (!isFiniteAffine(m)) return;
+    const w = this.state.want;
+    w[0] = m[0];
+    w[1] = m[3];
+    w[2] = m[1];
+    w[3] = m[4];
+    // The target's origin is subtracted so device-space matrices address region buffers.
+    w[4] = m[2] - this.originX;
+    w[5] = m[5] - this.originY;
   }
 
   // Device size is the main canvas's, never a composite buffer's.
@@ -806,7 +892,8 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     const stroke = this.strokeGradient
       ? this.realizeGradient(this.strokeGradient, bounds)
       : this.strokeColor;
-    if (!stroke) return;
+    // The context ignores a zero width and would keep the last node's.
+    if (!stroke || !(this.strokeWidth > 0)) return;
 
     // Trim/dash composition; an empty trim window strokes nothing. Set per stroke so it can't leak.
     const dash = resolveStrokeDash(this.trim, this.dashArray, this.dashOffset);
@@ -844,6 +931,15 @@ const CHEAP_BLENDS = new Set<GlobalCompositeOperation>([
   "screen",
   "lighter",
 ]);
+
+/** Neither `#hex` nor a color function; the builder turns every known name into one of those. */
+function isBareWord(color: string | null): boolean {
+  return color !== null && color[0] !== "#" && !color.endsWith(")");
+}
+
+function isFiniteAffine(m: Matrix3x3): boolean {
+  return Number.isFinite(m[0] + m[1] + m[2] + m[3] + m[4] + m[5]);
+}
 
 /** CSS blend keyword -> globalCompositeOperation (`normal` = source-over, `plus-lighter` = lighter). */
 function blendToGCO(mode: BlendMode): GlobalCompositeOperation {

@@ -55,6 +55,7 @@ function recCtx(width: number, height: number, tag: string, log: Log) {
     beginPath() {},
     rect() {},
     clip() {},
+    fill() {},
     drawImage(
       src: any,
       sx: number,
@@ -126,6 +127,7 @@ test("compositeFilter blits the region from the buffer's corner to its device po
     () => {
       // The content draws in device space; the buffer's offset is folded in.
       r.setTransform(translate(300, 200));
+      r.drawRect(0, 0, 1, 1);
     },
     { x: 290, y: 190, width: 100, height: 80 },
   );
@@ -164,8 +166,14 @@ test("compositeMask combines both buffers corner-to-corner and blits to the devi
 
   r.compositeMask(
     "luminance-invert",
-    () => r.setTransform(translate(120, 40)),
-    () => r.setTransform(translate(150, 60)),
+    () => {
+      r.setTransform(translate(120, 40));
+      r.drawRect(0, 0, 1, 1);
+    },
+    () => {
+      r.setTransform(translate(150, 60));
+      r.drawRect(0, 0, 1, 1);
+    },
     region,
   );
 
@@ -214,6 +222,7 @@ test("a filter nested in a mask blits relative to the outer buffer's origin", ()
         "blur(2px)",
         () => {
           r.setTransform(translate(240, 130));
+          r.drawRect(0, 0, 1, 1);
         },
         { x: 230, y: 120, width: 40, height: 30 },
       );
@@ -273,6 +282,60 @@ test("the current target's size never leaks into getWidth/getHeight", () => {
   // The walk clamps its device bounds against these, so they must stay the
   // main canvas's even while a small composite buffer is the draw target.
   expect(seen).toEqual([800, 600]);
+});
+
+test("save, clip and restore reach the context lazily but draw with the right state", () => {
+  const draws: string[] = [];
+  let live = { e: 0, alpha: 1, clips: 0 };
+  const stack: (typeof live)[] = [];
+  const ctx: any = {
+    canvas: { width: 100, height: 100 },
+    set globalAlpha(v: number) {
+      live.alpha = v;
+    },
+    setTransform: (...m: number[]) => (live.e = m[4]),
+    save: () => stack.push({ ...live }),
+    restore: () => (live = stack.pop()!),
+    clip: () => live.clips++,
+    clearRect() {},
+    beginPath() {},
+    rect() {},
+    stroke: () => draws.push("stroke"),
+    setLineDash() {},
+    fill: () => draws.push(`${live.e}/${live.alpha}/${live.clips}`),
+  };
+  const g = globalThis as any;
+  const realPath = g.Path2D;
+  g.Path2D = class {
+    rect() {}
+  };
+  try {
+    const r = new Canvas2DRenderer({ getContext: () => ctx } as any);
+    const draw = () => r.drawRect(0, 0, 1, 1);
+    r.beginFrame();
+    r.setTransform(translate(5, 0));
+    r.save();
+    r.transform(translate(10, 0));
+    r.setOpacity(0.5);
+    draw();
+    r.clip({ type: "rect", x: 0, y: 0, width: 1, height: 1 });
+    r.save();
+    r.transform(translate(100, 0));
+    r.setOpacity(0.25);
+    draw();
+    r.restore();
+    draw();
+    r.restore();
+    draw();
+    r.setFill(null);
+    r.setStroke("#ff0000", 0);
+    draw(); // a zero-width stroke paints nothing
+    r.endFrame();
+  } finally {
+    g.Path2D = realPath;
+  }
+  expect(draws).toEqual(["15/0.5/0", "115/0.25/1", "15/0.5/1", "5/1/0"]);
+  expect(stack).toEqual([]);
 });
 
 // ---------------------------------------------------------------------------

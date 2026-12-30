@@ -138,6 +138,17 @@ export function snapshotNode(node: Omit<SceneNode, "base">): NodeBase {
   };
 }
 
+/** Nothing but its base writes to this node's live fields during a frame. */
+export function isInert(node: SceneNode): boolean {
+  return (
+    node.animations.length === 0 &&
+    node.bindings.length === 0 &&
+    node.stateStyles.length === 0 &&
+    !node.hoverStyles &&
+    !node.activeStyles
+  );
+}
+
 // Per-frame hot path.
 export function resetNodeToBase(node: SceneNode): void {
   const b = node.base;
@@ -224,6 +235,7 @@ export function createSceneNode(id: string, type: ShapeType): SceneNode {
     zIndex: 0,
     sortedChildren: null,
     displayNone: false,
+    atRest: false,
     visibleFrom: -Infinity,
     visibleUntil: Infinity,
     hidden: false,

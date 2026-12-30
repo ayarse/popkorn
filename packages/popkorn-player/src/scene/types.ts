@@ -317,6 +317,9 @@ export interface SceneNode {
   // Removes the subtree from render + hit-test; bindable (0 => none).
   displayNone: boolean;
 
+  // An inert node already holding its base values, so the resolve walk skips resetting it.
+  atRest: boolean;
+
   // Visibility window (ms) against the INHERITED time, before own time scoping;
   // `hidden` is its per-frame result.
   visibleFrom: number;

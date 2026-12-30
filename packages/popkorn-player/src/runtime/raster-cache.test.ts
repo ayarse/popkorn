@@ -332,6 +332,7 @@ test("hover state on a filtered node invalidates its cached raster", () => {
   // (hover, machine state): the content token must move with it.
   const dot = root.children[0].children[0];
   dot.base.fill = "#00ff00";
+  dot.atRest = false;
   loop.seek(400);
   loop.seek(500);
   expect(r.hits).toBe(hitsBefore); // the next two frames both missed
@@ -503,6 +504,7 @@ test("group cache: a content change invalidates, a blend change does not", () =>
     "screen",
   );
   g.children[1].base.fill = "#00ff00";
+  g.children[1].atRest = false;
   loop.seek(500);
   loop.seek(600);
   expect(r.hits).toBe(before + 1); // admit, then capture: both miss

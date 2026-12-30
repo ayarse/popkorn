@@ -3,8 +3,6 @@ import {
   IDENTITY_MATRIX,
   multiplyMatrices,
   rotationMatrix,
-  scaleMatrix,
-  skewMatrix,
   translationMatrix,
 } from "./matrix.js";
 import { samplePathAt } from "./path-parser.js";
@@ -36,10 +34,35 @@ export function resolveTransformOrigin(node: SceneNode): {
 // NOTE: `translate:` shares the `transform:` channel, so it sits inside the offset; split it to fix.
 export function computeLocalMatrix(node: SceneNode): Matrix3x3 {
   const t = node.transform;
-  const { x: ox, y: oy } = resolveTransformOrigin(node);
-  const hasOrigin = ox !== 0 || oy !== 0;
-
-  let matrix = translationMatrix(t.translateX, t.translateY);
+  // rotate · scale · skew
+  let a = t.scaleX;
+  let b = 0;
+  let c = 0;
+  let d = t.scaleY;
+  if (t.skewX !== 0 || t.skewY !== 0) {
+    b = a * Math.tan((t.skewX * Math.PI) / 180);
+    c = d * Math.tan((t.skewY * Math.PI) / 180);
+  }
+  if (t.rotate !== 0) {
+    const angle = (t.rotate * Math.PI) / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const a0 = a;
+    const b0 = b;
+    a = cos * a0 - sin * c;
+    b = cos * b0 - sin * d;
+    c = sin * a0 + cos * c;
+    d = sin * b0 + cos * d;
+  }
+  let x = t.translateX;
+  let y = t.translateY;
+  // The origin moves nothing under a pure translation.
+  if (a !== 1 || b !== 0 || c !== 0 || d !== 1) {
+    const { x: ox, y: oy } = resolveTransformOrigin(node);
+    x += ox - (a * ox + b * oy);
+    y += oy - (c * ox + d * oy);
+  }
+  let matrix: Matrix3x3 = [a, b, x, c, d, y, 0, 0, 1];
 
   // With a path, offset-distance 0 still places the node at the path start, per CSS.
   if (node.offsetPath) {
@@ -51,21 +74,6 @@ export function computeLocalMatrix(node: SceneNode): Matrix3x3 {
     if (rot !== 0) offset = multiplyMatrices(offset, rotationMatrix(rot));
     matrix = multiplyMatrices(offset, matrix);
   }
-
-  if (hasOrigin) matrix = multiplyMatrices(matrix, translationMatrix(ox, oy));
-  if (t.rotate !== 0)
-    matrix = multiplyMatrices(
-      matrix,
-      rotationMatrix((t.rotate * Math.PI) / 180),
-    );
-  if (t.scaleX !== 1 || t.scaleY !== 1)
-    matrix = multiplyMatrices(matrix, scaleMatrix(t.scaleX, t.scaleY));
-  if (t.skewX !== 0 || t.skewY !== 0)
-    matrix = multiplyMatrices(
-      matrix,
-      skewMatrix((t.skewX * Math.PI) / 180, (t.skewY * Math.PI) / 180),
-    );
-  if (hasOrigin) matrix = multiplyMatrices(matrix, translationMatrix(-ox, -oy));
 
   if (node.previewTransform) premultiplyAffine(node.previewTransform, matrix);
   return matrix;

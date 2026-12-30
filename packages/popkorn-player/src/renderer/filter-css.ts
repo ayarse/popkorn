@@ -18,6 +18,7 @@ export function isGeometricShadow(node: SceneNode, s: FilterOp): boolean {
 
 // Authored `filter` plus non-geometric shadows. NOTE: non-geometric inset shadows are dropped.
 export function effectiveFilterOps(node: SceneNode): FilterOp[] | null {
+  if (!node.filter && !node.boxShadow) return null;
   const authored = node.filter ?? [];
   const shadows: FilterOp[] = [];
   if (node.boxShadow) {

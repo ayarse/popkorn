@@ -38,6 +38,7 @@ import {
 } from "../scene/matrix.js";
 import {
   childrenInPaintOrder,
+  isInert,
   refreshSortedChildren,
   resetNodeToBase,
 } from "../scene/node.js";
@@ -594,9 +595,13 @@ export class RenderLoop {
     // Visibility uses the incoming (parent-scope) time; time scoping remaps only this node's content.
     node.hidden = t < node.visibleFrom || t >= node.visibleUntil;
 
-    resetNodeToBase(node);
-    this.applyBindings(node);
-    if (node.stateStyles.length > 0) this.applyMachineStates(node, machineTime);
+    const settled = node.atRest;
+    if (!settled) {
+      resetNodeToBase(node);
+      if (node.bindings.length > 0) this.applyBindings(node);
+      if (node.stateStyles.length > 0)
+        this.applyMachineStates(node, machineTime);
+    }
 
     // After the :state() merge so a machine-set time-remap is this frame's; scalar > curve > offset/scale.
     const local =
@@ -611,11 +616,14 @@ export class RenderLoop {
         node,
         clamp01(this.resolveTimelineProgress(node.animationTimeline)),
       );
-    } else {
+    } else if (node.animations.length > 0) {
       this.scheduler.sampleNode(node, local);
     }
-    this.interactionManager.applyOverrides(node, now);
-    clampToRange(node);
+    if (!settled) {
+      this.interactionManager.applyOverrides(node, now);
+      clampToRange(node);
+      node.atRest = isInert(node);
+    }
 
     if (node.shapeData.type === "particles") node.shapeData.time = local;
 
@@ -1142,6 +1150,7 @@ export class RenderLoop {
   /** Base values and bindings only: no animation, state, hover or visibility window. */
   private poseAtRest(node: SceneNode): void {
     node.hidden = false;
+    node.atRest = false;
     resetNodeToBase(node);
     this.applyBindings(node);
     clampToRange(node);
