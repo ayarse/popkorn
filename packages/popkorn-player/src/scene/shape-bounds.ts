@@ -53,13 +53,22 @@ export function getShapeBounds(node: SceneNode): {
   }
 }
 
-/** Quote family names CSS can't read bare (a word starting with a digit); one invalid name voids ctx.font. */
+// Names whose every word is a CSS identifier. ASCII separators only: `\s` overlaps the identifier range and backtracks exponentially.
+const BARE_FAMILIES =
+  /^-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*([ \t\n\r\f,]+-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*)*$/i;
+const QUOTED_FAMILY = /^(["']).*\1$/;
+
+/** Quote family names CSS can't read bare (`Exo 2`, `Salt & Co`); one invalid name voids ctx.font. */
 export function cssFontFamily(stack: string): string {
-  if (!/(^|[\s,])\d/.test(stack)) return stack;
+  if (!stack || BARE_FAMILIES.test(stack)) return stack;
   return stack
     .split(",")
     .map((f) => f.trim())
-    .map((f) => (/(^|\s)\d/.test(f) && !/["']/.test(f) ? `"${f}"` : f))
+    .map((f) =>
+      BARE_FAMILIES.test(f) || QUOTED_FAMILY.test(f)
+        ? f
+        : `"${f.replace(/["\\]/g, "\\$&")}"`,
+    )
     .join(", ");
 }
 

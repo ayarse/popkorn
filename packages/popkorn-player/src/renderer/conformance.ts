@@ -678,6 +678,19 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
     },
   },
 
+  {
+    name: "a zero-width stroke paints nothing",
+    ops: (r) =>
+      walk(
+        r,
+        `#a { type: rect; width: 10px; height: 10px; fill: #ff0000; stroke: #0000ff; stroke-width: 0px; }
+         #b { type: rect; width: 10px; height: 10px; fill: #ff0000; stroke: linear-gradient(#ff0000, #0000ff); stroke-width: 0px; }`,
+      ),
+    assert: (t, expect) => {
+      expect(t.paints.map((p) => p.kind)).toEqual(["fill", "fill"]);
+    },
+  },
+
   // --- #5 gradient realization (same GradientData + box => same geometry) ----
   {
     name: "linear gradient realizes shared endpoints",

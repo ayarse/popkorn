@@ -12,7 +12,11 @@ import { RenderLoop } from "../runtime/loop.js";
 import { VariableResolver } from "../runtime/variables.js";
 import { buildSceneGraph } from "./builder.js";
 import { resetNodeToBase } from "./node.js";
-import { applyTextTransform, getShapeBounds } from "./shape-bounds.js";
+import {
+  applyTextTransform,
+  cssFontFamily,
+  getShapeBounds,
+} from "./shape-bounds.js";
 import { extractTransform } from "./transform-values.js";
 import type {
   CircleData,
@@ -121,6 +125,20 @@ test("text: unquoted multi-word font names keep every word", () => {
   expect(family('Source Sans 3, "My Font", serif')).toBe(
     "Source Sans 3, My Font, serif",
   );
+});
+
+test("text: a family name CSS can't read bare is quoted for ctx.font", () => {
+  for (const plain of ["sans-serif", "Arial Black, système-ui", "_a, -b", ""])
+    expect(cssFontFamily(plain)).toBe(plain);
+  expect(cssFontFamily("Salt & Co, Source Sans 3, serif")).toBe(
+    '"Salt & Co", "Source Sans 3", serif',
+  );
+  expect(cssFontFamily("Bob's")).toBe('"Bob\'s"');
+  expect(cssFontFamily('Say "hi"')).toBe('"Say \\"hi\\""');
+  expect(cssFontFamily('"Exo 2", serif')).toBe('"Exo 2", serif');
+  // Hangs if a no-break space can count as both a separator and a letter.
+  const spaces = `a${"\u00a0".repeat(5000)}!`;
+  expect(cssFontFamily(spaces)).toBe(`"${spaces}"`);
 });
 
 test("text: comma font-family stack is preserved (not dropped to empty)", () => {

@@ -300,8 +300,6 @@ test("save, clip and restore reach the context lazily but draw with the right st
     clearRect() {},
     beginPath() {},
     rect() {},
-    stroke: () => draws.push("stroke"),
-    setLineDash() {},
     fill: () => draws.push(`${live.e}/${live.alpha}/${live.clips}`),
   };
   const g = globalThis as any;
@@ -327,9 +325,6 @@ test("save, clip and restore reach the context lazily but draw with the right st
     draw();
     r.restore();
     draw();
-    r.setFill(null);
-    r.setStroke("#ff0000", 0);
-    draw(); // a zero-width stroke paints nothing
     r.endFrame();
   } finally {
     g.Path2D = realPath;
@@ -347,7 +342,7 @@ test("text with a font the canvas rejects doesn't draw in the last text's font",
       return font;
     },
     set font(v: string) {
-      if (!v.includes("&")) font = v;
+      if (!v.includes("semibold")) font = v;
     },
     measureText: () => ({ width: 1 }),
     fillText: () => fonts.push(font),
@@ -355,7 +350,7 @@ test("text with a font the canvas rejects doesn't draw in the last text's font",
   const r = new Canvas2DRenderer({ getContext: () => ctx } as any);
   r.setFill("#000000");
   r.drawText("a", 0, 0, 40, "serif", "normal", "start");
-  r.drawText("b", 0, 0, 12, "Salt & Co", "normal", "start");
+  r.drawText("b", 0, 0, 12, "serif", "semibold", "start");
   expect(fonts).toEqual(["normal normal 40px serif", "10px sans-serif"]);
 });
 

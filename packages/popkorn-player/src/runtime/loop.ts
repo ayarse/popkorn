@@ -1002,8 +1002,10 @@ export class RenderLoop {
     if (blend !== "normal") this.renderer.setBlendMode(blend);
     this.renderer.setFill(node.fill);
     this.renderer.setFillGradient(node.fillGradient);
-    this.renderer.setStroke(node.stroke, node.strokeWidth);
-    this.renderer.setStrokeGradient(node.strokeGradient);
+    // Platforms disagree on zero width: canvas keeps the last one, Skia draws a hairline.
+    const stroked = node.strokeWidth > 0;
+    this.renderer.setStroke(stroked ? node.stroke : null, node.strokeWidth);
+    this.renderer.setStrokeGradient(stroked ? node.strokeGradient : null);
     this.renderer.setStrokeLineCap(node.strokeLineCap);
     this.renderer.setStrokeLineJoin(node.strokeLineJoin);
     this.renderer.setStrokeMiterLimit(node.strokeMiterLimit);

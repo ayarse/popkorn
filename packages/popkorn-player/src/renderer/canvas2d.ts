@@ -264,8 +264,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
       const stroke = this.strokeGradient
         ? this.realizeGradient(this.strokeGradient, bounds)
         : this.strokeColor;
-      // The context ignores a zero width and would keep the last node's.
-      if (!stroke || !(this.strokeWidth > 0)) continue;
+      if (!stroke) continue;
       this.ctx.lineJoin = this.lineJoin;
       this.ctx.miterLimit = this.miterLimit;
       this.ctx.strokeStyle = stroke;
@@ -894,8 +893,7 @@ export class Canvas2DRenderer extends PaintStateRenderer implements Renderer {
     const stroke = this.strokeGradient
       ? this.realizeGradient(this.strokeGradient, bounds)
       : this.strokeColor;
-    // The context ignores a zero width and would keep the last node's.
-    if (!stroke || !(this.strokeWidth > 0)) return;
+    if (!stroke) return;
 
     // Trim/dash composition; an empty trim window strokes nothing. Set per stroke so it can't leak.
     const dash = resolveStrokeDash(this.trim, this.dashArray, this.dashOffset);
