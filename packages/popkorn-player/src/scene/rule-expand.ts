@@ -279,24 +279,27 @@ export function mapRuleDecls(
 const stateKey = ({ state, machineState: m }: StateRule): string =>
   m ? `${state}(${m.machine ?? ""}.${m.name})` : state;
 
-// Merge state blocks: the definition's declarations come first in a block both sites have, so the use-site's win.
+// One block per state: the definition's declarations first, so the use-site's win.
 export function mergeStates(
   defStates: StateRule[],
   useStates: StateRule[],
 ): StateRule[] {
-  const both = new Set(useStates.map(stateKey));
-  return [
-    ...defStates.filter((s) => !both.has(stateKey(s))),
-    ...useStates.map((use) => {
-      const def = defStates.filter((s) => stateKey(s) === stateKey(use));
-      return {
-        ...use,
-        declarations: [
-          ...def.flatMap((s) => s.declarations),
-          ...use.declarations,
-        ],
-        children: [...def.flatMap((s) => s.children), ...use.children],
-      };
-    }),
-  ];
+  const merged = new Map<string, StateRule>();
+  for (const s of [...defStates, ...useStates]) {
+    const key = stateKey(s);
+    const was = merged.get(key);
+    // Re-inserted, so a use-site block still applies after the definition's other states.
+    merged.delete(key);
+    merged.set(
+      key,
+      was
+        ? {
+            ...s,
+            declarations: [...was.declarations, ...s.declarations],
+            children: [...was.children, ...s.children],
+          }
+        : s,
+    );
+  }
+  return [...merged.values()];
 }

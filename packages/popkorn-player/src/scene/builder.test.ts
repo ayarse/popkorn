@@ -1896,6 +1896,22 @@ test("an instance's :hover adds to its symbol's and wins where both set a value"
   expect([children[0].fill, children[0].opacity]).toEqual(["#0f0", 0.5]);
 });
 
+test("an instance's repeated state blocks add up over its symbol's, once", () => {
+  const { children } = buildSceneGraph(
+    parse(`@machine m { initial: off; state off {} state on {} }
+@define s { type: rect; fill: #000; &:state(on) { fill: #f00; transform: translate(5px, 0); } &:hover { fill: #f00; } }
+#a { use: s; &:state(on) { fill: #0f0; } &:state(on) { opacity: 0.5; } &:hover { fill: #0f0; } &:hover { opacity: 0.5; } }`),
+  );
+  const on = children[0];
+  for (const s of on.stateStyles) applyStateStyles(on, s.styles);
+  expect([on.fill, on.opacity, on.transform.translateX]).toEqual([
+    "#0f0",
+    0.5,
+    5,
+  ]);
+  expect(on.hoverStyles).toMatchObject({ fill: "#0f0", opacity: 0.5 });
+});
+
 test("in a state block the last fill or stroke wins, gradient or solid", () => {
   const { children } = buildSceneGraph(
     parse(`@define s { type: rect; fill: #000; stroke: #000; &:hover { fill: linear-gradient(#f00, #00f); stroke: linear-gradient(#f00, #00f); } }
