@@ -648,6 +648,17 @@ function closeEmptyBlock(source: string, selector: string): string {
   return applySplices(source, [cut(source, amp, close + 1)]);
 }
 
+/** Parsed declarations as the source writes them: 1:1 aliases under their canonical name, multi-property shorthands under their own. */
+export function writtenDecls(
+  source: string,
+  decls: Declaration[],
+): { property: string; value: string }[] {
+  return sourceDecls(decls).map((d) => ({
+    property: isDirect(source, d, d.property) ? d.property : written(source, d),
+    value: valueText(source, d),
+  }));
+}
+
 /** Raw value text of each declaration on that rule/state block, in source order; null when no rule matches. */
 export function getDeclarations(
   source: string,
@@ -657,11 +668,7 @@ export function getDeclarations(
   if (typeof loc === "string") return null;
   const b = resolveBlock(loc.rules, selector, loc.defs);
   if ("error" in b) return null;
-  // 1:1 aliases report their canonical name; multi-property shorthands their written one.
-  return sourceDecls(b.declarations).map((d) => ({
-    property: isDirect(source, d, d.property) ? d.property : written(source, d),
-    value: valueText(source, d),
-  }));
+  return writtenDecls(source, b.declarations);
 }
 
 /** What a rule is, for the inspector's "shared rule" notice. */

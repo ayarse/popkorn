@@ -102,6 +102,7 @@ import {
   symbolUsers,
   viewLabel,
   viewSelector,
+  writtenDecls,
 } from "@/lib/source-edits";
 import {
   declarationsAt,
@@ -467,10 +468,7 @@ function RuleInspector({
       ? [
           ...sym,
           ...baseDecls,
-          ...inheritedDeclarations(source, target).map((d) => ({
-            property: d.property,
-            value: source.slice(d.valueSpan.start, d.valueSpan.end),
-          })),
+          ...writtenDecls(source, inheritedDeclarations(source, target)),
         ].filter((d) => d.property !== "use" && d.property !== "repeat")
       : sym;
   }, [source, useName, inState, baseDecls, target]);

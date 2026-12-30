@@ -8,6 +8,7 @@ import {
   getDeclarations,
   groupRule,
   groupRules,
+  inheritedDeclarations,
   isPerCopy,
   nodeCustomProps,
   overriddenProps,
@@ -22,6 +23,7 @@ import {
   ungroupRule,
   uniqueId,
   viewSelector,
+  writtenDecls,
 } from "./source-edits";
 
 // Helper: assert ok and return the new source.
@@ -1439,4 +1441,13 @@ test("a repeat copy never resolves to a symbol part that has its name", () => {
 test("nodeCustomProps lists element and symbol properties, not :root ones", () => {
   const src = `:root { --a: 1; } @define s { --b: 2; } #g { --c: 3; > #k { --d: 4; type: rect; } }`;
   expect([...nodeCustomProps(src)].sort()).toEqual(["--b", "--c", "--d"]);
+});
+
+test("a symbol's state block reads as it is written, not as its expanded longhands", () => {
+  const src =
+    "@define s { type: rect; &:hover { border: 2px solid red; opacity: 0.5; } }\n#a { use: s; }";
+  expect(writtenDecls(src, inheritedDeclarations(src, "#a:hover"))).toEqual([
+    { property: "border", value: "2px solid red" },
+    { property: "opacity", value: "0.5" },
+  ]);
 });
