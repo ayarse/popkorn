@@ -524,6 +524,40 @@ test("non-interactive: a machine with pointer and timed transitions stays in ini
   });
 });
 
+test("a tap inside one frame is not a long press", () => {
+  const src = `
+    :root { width: 200px; height: 200px; }
+    @machine m {
+      initial: idle;
+      state idle { to: pressing on pointerdown(#box); }
+      state pressing {
+        to: held when style(state-time > 500ms);
+        to: idle on pointerup(#box);
+      }
+      state held {}
+    }
+    #box { type: rect; width: 100px; height: 100px; fill: #fff; }
+  `;
+  withLiveFrames((frame) => {
+    const { loop } = loopFor(src);
+    const seen: string[] = [];
+    loop.setMachineEventCallback((o) => {
+      if (o.type === "statechange") seen.push(o.to);
+    });
+    loop.start();
+    const cursor = loop.getInputTracker().getState().cursor;
+    cursor.x = cursor.y = 50;
+    cursor.pressed = true;
+    for (let t = 16; t < 1000; t += 16) frame(t);
+    expect(seen).toEqual(["pressing", "idle"]);
+    // A real hold still becomes one.
+    cursor.pressed = cursor.isDown = true;
+    for (let t = 1000; t < 2000; t += 16) frame(t);
+    expect(loop.getStateMachineRunner().currentState("m")).toBe("held");
+    loop.stop();
+  });
+});
+
 test("non-interactive: entering it puts a moved machine back to initial", () => {
   const { root, loop } = loopFor(loopScene);
   const runner = loop.getStateMachineRunner();
@@ -635,4 +669,38 @@ test("preview pointer: pins :hover/:active styles with no tween, clears and surv
     expect(box.interactionState).toBe("normal");
     loop.stop();
   });
+});
+
+test("a trigger fired by a tap's click flips a toggle once, in or across frames", () => {
+  const src = `
+    :root { width: 200px; height: 200px; --tap: trigger; }
+    @machine m {
+      initial: off;
+      state off { to: on when style(--tap: true); }
+      state on { to: off when style(--tap: true); }
+    }
+    #box { type: rect; width: 100px; height: 100px; fill: #fff; }
+  `;
+  for (const quick of [true, false]) {
+    withLiveFrames((frame) => {
+      const { loop } = loopFor(src);
+      const seen: string[] = [];
+      loop.setMachineEventCallback((o) => {
+        if (o.type === "statechange") seen.push(o.to);
+      });
+      loop.setClickCallback(() => loop.getVariableResolver().fire("--tap"));
+      loop.start();
+      const cursor = loop.getInputTracker().getState().cursor;
+      cursor.x = cursor.y = 50;
+      cursor.pressed = true;
+      if (!quick) {
+        cursor.isDown = true;
+        frame(16);
+        cursor.isDown = false;
+      }
+      for (let t = 32; t < 300; t += 16) frame(t);
+      expect(seen).toEqual(["on"]);
+      loop.stop();
+    });
+  }
 });

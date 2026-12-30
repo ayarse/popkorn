@@ -1550,7 +1550,7 @@ test("box-shadow: outer shadow parses to a drop-shadow FilterOp", () => {
       type: "drop-shadow",
       dx: 4,
       dy: 6,
-      blur: 8,
+      blur: 4, // sigma: half the written blur
       spread: 0,
       color: "#ff0000",
       inset: false,
@@ -1567,7 +1567,7 @@ test("box-shadow: inset + spread + multi (comma-separated)", () => {
       type: "drop-shadow",
       dx: 1,
       dy: 2,
-      blur: 3,
+      blur: 1.5,
       spread: 4,
       color: "#000",
       inset: true,
@@ -1885,6 +1885,33 @@ test("a transparent gradient stop fades its neighbour's hue", () => {
     { color: "#ff0000", offset: 0 },
     { color: "rgba(255, 0, 0, 0)", offset: 1 },
   ]);
+});
+
+test("an instance's :hover adds to its symbol's and wins where both set a value", () => {
+  const { children } = buildSceneGraph(
+    parse(`@define s { type: rect; fill: #000; &:hover { fill: #f00; opacity: 0.5; } }
+#a { use: s; &:hover { fill: #0f0; } }`),
+  );
+  applyStateStyles(children[0], children[0].hoverStyles!);
+  expect([children[0].fill, children[0].opacity]).toEqual(["#0f0", 0.5]);
+});
+
+test("in a state block the last fill or stroke wins, gradient or solid", () => {
+  const { children } = buildSceneGraph(
+    parse(`@define s { type: rect; fill: #000; stroke: #000; &:hover { fill: linear-gradient(#f00, #00f); stroke: linear-gradient(#f00, #00f); } }
+#a { use: s; &:hover { fill: #0f0; stroke: none; } }
+#b { type: rect; &:hover { fill: #0f0; fill: linear-gradient(#f00, #00f); } }`),
+  );
+  const [a, b] = children;
+  applyStateStyles(a, a.hoverStyles!);
+  expect([a.fill, a.fillGradient, a.stroke, a.strokeGradient]).toEqual([
+    "#0f0",
+    null,
+    null,
+    null,
+  ]);
+  applyStateStyles(b, b.hoverStyles!);
+  expect([b.fill, b.fillGradient?.stops.length]).toEqual([null, 2]);
 });
 
 // --- node-scoped custom properties ---------------------------------------------

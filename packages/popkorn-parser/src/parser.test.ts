@@ -81,6 +81,43 @@ test("leading-dot number (.5 / -.5) parses like 0.5 (minifier output)", () => {
   ]);
 });
 
+test("a leading-dot or plus-signed number after a keyword is a number, not a member", () => {
+  const same = (short: string, long: string) =>
+    expect(parse(short).rules[0].declarations.map((d) => d.value)).toEqual(
+      parse(long).rules[0].declarations.map((d) => d.value),
+    );
+  same(
+    "#s { animation: spin .5s linear -.25s; transition: opacity .3s ease .1s; }",
+    "#s { animation: spin 0.5s linear -0.25s; transition: opacity 0.3s ease 0.1s; }",
+  );
+  same(
+    "#s { opacity: +.5; y: +5px; width: calc(+.5 * 10px + .5px); }",
+    "#s { opacity: 0.5; y: 5px; width: calc(0.5 * 10px + 0.5px); }",
+  );
+  const kf = parse("@keyframes k { +.5% { y: .5px } 100% { y: +1px } }");
+  expect(kf.keyframes[0].blocks[0].selectors).toEqual([0.5]);
+  expect(parse(":root { width: 10px; duration: +.5s; }").canvas?.duration).toBe(
+    500,
+  );
+  expect(
+    parse("#s { x: input(cursor.x); }").rules[0].declarations[0].value,
+  ).toEqual({
+    type: "function",
+    name: "input",
+    args: [{ type: "keyword", value: "cursor.x" }],
+  });
+});
+
+test("leading-dot values survive minify and crush", () => {
+  const src = "#s { type: rect; animation: k .5s linear -.25s; opacity: .5; }";
+  for (const opts of [{ minify: true }, { crush: true }])
+    expect(
+      parse(serialize(parse(src), opts)).rules[0].declarations.find(
+        (d) => d.property === "opacity",
+      )?.value,
+    ).toEqual({ type: "number", value: 0.5 });
+});
+
 test("stage config hoisted from :root", () => {
   const ast = parse(
     ":root { width: 800px; height: 600px; background: #1a1a2e; }",

@@ -279,11 +279,24 @@ export function mapRuleDecls(
 const stateKey = ({ state, machineState: m }: StateRule): string =>
   m ? `${state}(${m.machine ?? ""}.${m.name})` : state;
 
-// Merge state blocks: a use-site block replaces the definition's for the same pseudo or named state.
+// Merge state blocks: the definition's declarations come first in a block both sites have, so the use-site's win.
 export function mergeStates(
   defStates: StateRule[],
   useStates: StateRule[],
 ): StateRule[] {
-  const replaced = new Set(useStates.map(stateKey));
-  return [...defStates.filter((s) => !replaced.has(stateKey(s))), ...useStates];
+  const both = new Set(useStates.map(stateKey));
+  return [
+    ...defStates.filter((s) => !both.has(stateKey(s))),
+    ...useStates.map((use) => {
+      const def = defStates.filter((s) => stateKey(s) === stateKey(use));
+      return {
+        ...use,
+        declarations: [
+          ...def.flatMap((s) => s.declarations),
+          ...use.declarations,
+        ],
+        children: [...def.flatMap((s) => s.children), ...use.children],
+      };
+    }),
+  ];
 }

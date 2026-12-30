@@ -34,7 +34,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { parseColor, sceneColors } from "@/components/edit/color";
 import { PaintRow, type Palette } from "@/components/edit/color-field";
-import { commitEdit } from "@/components/edit/commit";
+import { commitEdit, type OnEdit } from "@/components/edit/commit";
 import { EasingField } from "@/components/edit/easing-field";
 import {
   claimedProps,
@@ -89,6 +89,7 @@ import {
   describeRule,
   type EditView,
   getDeclarations,
+  inheritedDeclarations,
   nodeCustomProps,
   overriddenProps,
   parseTransformList,
@@ -162,7 +163,7 @@ export function InspectorPanel({
 }: {
   tabs: ReactNode;
   source: string;
-  onEdit: (next: string, coalesceKey?: string) => void;
+  onEdit: OnEdit;
   /** Playhead time (ms) whose keyed values show, with auto-key on. */
   keyTime?: number | null;
   player: PopkornPlayer | null;
@@ -248,7 +249,7 @@ function SetInspector({
   lockedState,
 }: {
   source: string;
-  onEdit: (next: string, coalesceKey?: string) => void;
+  onEdit: OnEdit;
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
   selected: Selection[];
@@ -404,7 +405,7 @@ function RuleInspector({
   machines,
 }: {
   source: string;
-  onEdit: (next: string, coalesceKey?: string) => void;
+  onEdit: OnEdit;
   keyTime: number | null;
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
@@ -429,7 +430,6 @@ function RuleInspector({
       ? viewSelector(editBase, view)
       : editBase + selector.slice(nodeBase.length);
   const inState = target !== editBase;
-  // NOTE: an instance's first state block replaces the symbol's same block (no merge); copying the symbol's block in first would keep it.
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -459,16 +459,21 @@ function RuleInspector({
     [source, editBase, isStage],
   );
   const useName = lastValue(baseDecls, "use")?.trim();
-  // What shows through where this block sets nothing: the symbol chain, then (in a state) the default rule.
+  // What shows through where this block sets nothing: the symbol chain, then (in a state) the default rule and the symbol's own block for it.
   const below = useMemo(() => {
     const sym = useName ? symbolDeclarations(source, useName) : [];
     // `use` and `repeat` describe the element, not a look, so a state block never takes them.
     return inState
-      ? [...sym, ...baseDecls].filter(
-          (d) => d.property !== "use" && d.property !== "repeat",
-        )
+      ? [
+          ...sym,
+          ...baseDecls,
+          ...inheritedDeclarations(source, target).map((d) => ({
+            property: d.property,
+            value: source.slice(d.valueSpan.start, d.valueSpan.end),
+          })),
+        ].filter((d) => d.property !== "use" && d.property !== "repeat")
       : sym;
-  }, [source, useName, inState, baseDecls]);
+  }, [source, useName, inState, baseDecls, target]);
   const decls: Decl[] = useMemo(() => [...below, ...own], [below, own]);
   const marked = useMemo(
     () =>
@@ -517,13 +522,19 @@ function RuleInspector({
     [player, sceneRoot, nodeBase],
   );
 
-  const apply = (r: SourceEditResult, what: string, coalesceKey?: string) =>
+  const apply = (
+    r: SourceEditResult,
+    what: string,
+    coalesceKey?: string,
+    wrote?: string[],
+  ) =>
     commitEdit(r, {
       current: sourceRef.current,
       what,
       player,
       onEdit,
       coalesceKey,
+      wrote,
     });
 
   /** One validated write to `sel`; a stage edit with no `:root` rule creates it. */
@@ -542,6 +553,7 @@ function RuleInspector({
       setDeclarations(src, sel, entries),
       what,
       coalesceKey && `${target}:${what}:${coalesceKey}`,
+      sel === base ? Object.keys(entries) : undefined,
     );
   };
 

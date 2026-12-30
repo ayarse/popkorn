@@ -3820,17 +3820,48 @@ test("compact paths keep the extra decimals of scaled-up artwork", () => {
   expect(absPaths(css)).toMatch(/M 0\.123 0 /);
 });
 
-test("an image used twice is stored once", () => {
-  const img = (ind: number) => ({
-    ty: 2,
-    ind,
-    nm: `I${ind}`,
-    refId: "i",
-    ip: 0,
-    op: 60,
-    st: 0,
-    ks: {},
+const imgLayer = (ind: number, refId = "i") => ({
+  ty: 2,
+  ind,
+  nm: `I${ind}`,
+  refId,
+  ip: 0,
+  op: 60,
+  st: 0,
+  ks: {},
+});
+
+test("a quote in an image name keeps the scene openable", () => {
+  const { css } = pConvert([imgLayer(1)], {
+    assets: [{ id: "i", w: 10, h: 10, u: "images/", p: "it's.png" }],
   });
+  const [node] = buildSceneGraph(parse(css)).children;
+  expect(node.shapeData).toMatchObject({ src: "images/it%27s.png" });
+});
+
+test("images whose ids differ only in punctuation keep their own picture", () => {
+  const { css } = pConvert(
+    [
+      imgLayer(1, "a.1"),
+      imgLayer(2, "a.1"),
+      imgLayer(3, "a 1"),
+      imgLayer(4, "a 1"),
+    ],
+    {
+      assets: [
+        { id: "a.1", w: 10, h: 10, u: "", p: "one.png" },
+        { id: "a 1", w: 10, h: 10, u: "", p: "two.png" },
+      ],
+    },
+  );
+  const srcs = buildSceneGraph(parse(css)).children.map(
+    (n) => (n.shapeData as { src: string }).src,
+  );
+  expect(srcs.sort()).toEqual(["one.png", "one.png", "two.png", "two.png"]);
+});
+
+test("an image used twice is stored once", () => {
+  const img = imgLayer;
   const { css } = pConvert([img(1), img(2)], {
     assets: [{ id: "i", w: 10, h: 10, u: "", p: "data:image/png;base64,AA==" }],
   });

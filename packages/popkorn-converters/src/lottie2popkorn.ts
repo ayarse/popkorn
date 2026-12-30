@@ -1036,16 +1036,22 @@ export class Converter {
     for (const u of this.imageUses)
       count.set(u.assetId, (count.get(u.assetId) || 0) + 1);
     const vars: string[] = [];
-    const seen = new Set<string>();
+    // Ids that differ only in punctuation still get a variable each.
+    const names = new Map<string, string>();
+    const taken = new Set<string>();
     for (const u of this.imageUses) {
       if ((count.get(u.assetId) || 0) < 2) continue;
-      const varName = `--img-${u.assetId.replace(/[^\w-]/g, "-")}`;
-      const i = u.decls.findIndex((d) => d.startsWith("content:"));
-      if (i >= 0) u.decls[i] = `content: var(${varName})`;
-      if (!seen.has(u.assetId)) {
-        seen.add(u.assetId);
+      let varName = names.get(u.assetId);
+      if (!varName) {
+        const base = `--img-${u.assetId.replace(/[^\w-]/g, "-")}`;
+        varName = base;
+        for (let n = 2; taken.has(varName); n++) varName = `${base}-${n}`;
+        taken.add(varName);
+        names.set(u.assetId, varName);
         vars.push(`  ${varName}: ${imageUrl(u.uri)};`);
       }
+      const i = u.decls.findIndex((d) => d.startsWith("content:"));
+      if (i >= 0) u.decls[i] = `content: var(${varName})`;
     }
     return vars;
   }
@@ -3557,13 +3563,7 @@ export class Converter {
         channels: [],
         children: [],
       };
-      const p = spatialProp(prop(it.p)),
-        pt = prop(it.pt),
-        or = prop(it.or),
-        ir = prop(it.ir),
-        rot = prop(it.r),
-        os = prop(it.os),
-        is = prop(it.is);
+      const { p, pt, or, ir, rot, os, is } = polystarProps(it);
       const pv = p ? p.at(0) : [0, 0];
       rule.decls.push(`sides: ${num(pt ? pt.at(0)[0] : 5)}`);
       rule.decls.push(`outer-radius: ${num(or ? or.at(0)[0] : 0)}px`);
@@ -4087,15 +4087,21 @@ function commandsToD(cmds: any[]): string {
     .join(" ");
 }
 
+function polystarProps(it: any) {
+  return {
+    p: spatialProp(prop(it.p)),
+    pt: prop(it.pt),
+    or: prop(it.or),
+    ir: prop(it.ir),
+    rot: prop(it.r),
+    os: prop(it.os),
+    is: prop(it.is),
+  };
+}
+
 /** Reuse the player's polystar math, then serialize, to `d` for a sr at frame t. */
 function polystarToD(it: any, t: number): string {
-  const p = spatialProp(prop(it.p)),
-    pt = prop(it.pt),
-    or = prop(it.or),
-    ir = prop(it.ir),
-    rot = prop(it.r),
-    os = prop(it.os),
-    is = prop(it.is);
+  const { p, pt, or, ir, rot, os, is } = polystarProps(it);
   const pv = p ? p.at(t) : [0, 0];
   const sd: any = {
     type: it.sy !== 2 ? "star" : "polygon",

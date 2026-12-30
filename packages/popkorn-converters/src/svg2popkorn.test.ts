@@ -3,6 +3,7 @@ import { parse } from "@popkorn/parser";
 import {
   buildSceneGraph,
   computeLocalMatrix,
+  multiplyMatrices,
   type SceneNode,
 } from "@popkorn/player";
 import { readdirSync, readFileSync } from "fs";
@@ -457,13 +458,60 @@ test("clipPath with multiple shapes -> union of path()", () => {
   expect(cp).toMatch(/clip-path: path\('[^']+'\) path\('[^']+'\)/);
 });
 
-test("mask emits a matte reference + a hoisted luminance source node", () => {
+test("a mask is drawn in the masked node's own coordinates", () => {
   const { css } = conv(
-    `<svg viewBox="0 0 200 200"><defs><mask id="m"><rect width="200" height="200" fill="#fff"/></mask></defs><g mask="url(#m)"><rect width="200" height="200" fill="#22d3ee"/></g></svg>`,
+    `<svg viewBox="50 50 200 200"><mask id="m"><rect x="7" width="20" height="20" fill="#fff"/></mask>
+     <g transform="translate(30 0) scale(2)"><rect id="a" mask="url(#m)" width="20" height="20"/></g>
+     <circle id="b" transform="rotate(90)" mask="url(#m)" r="5"/></svg>`,
   );
-  expect(css).toContain("mask: #m luminance");
-  // The mask content is emitted once at top level as its own node.
-  expect(css).toMatch(/#m\s*\{[\s\S]*type: group/);
+  expect(validate(css)).toEqual([]);
+  const root = buildSceneGraph(parse(css));
+  const find = (n: SceneNode, id: string): SceneNode | null =>
+    n.id === id
+      ? n
+      : n.children.reduce<SceneNode | null>((r, c) => r ?? find(c, id), null);
+  const world = (n: SceneNode): number[] =>
+    n.parent
+      ? multiplyMatrices(world(n.parent) as never, computeLocalMatrix(n))
+      : [...computeLocalMatrix(n)];
+  for (const id of ["a", "b"]) {
+    const node = find(root, id)!;
+    expect(node.mask?.mode).toBe("luminance");
+    // Same world matrix as the node it masks, wherever that node sits.
+    expect(world(node.mask!.source)).toEqual(world(node));
+  }
+});
+
+test("a mask shared by many elements is written once and reaches all of them", () => {
+  const dots = Array.from(
+    { length: 60 },
+    (_, i) => `<circle cx="${i}" cy="5" r="3" fill="#fff"/>`,
+  ).join("");
+  const rects = Array.from(
+    { length: 100 },
+    (_, i) => `<rect x="${i}" width="5" height="5" mask="url(#m)"/>`,
+  ).join("");
+  const { css, warnings } = conv(
+    `<svg viewBox="0 0 100 100"><mask id="n"><rect width="50" height="50" fill="#fff"/></mask>
+     <mask id="m"><g mask="url(#n)">${dots}</g></mask>${rects}</svg>`,
+  );
+  expect(warnings).toEqual([]);
+  expect(css.match(/type: circle/g)).toHaveLength(60);
+  const nodes = buildSceneGraph(parse(css)).children;
+  expect(nodes).toHaveLength(100);
+  for (const node of nodes) {
+    const [group] = node.mask!.source.children;
+    expect(group.children.filter((c) => c.type === "circle")).toHaveLength(60);
+    // The mask's own mask is this copy's.
+    expect(group.mask?.source.parent).toBe(group);
+  }
+});
+
+test("masks that reference each other end", () => {
+  const { css } = conv(
+    `<svg viewBox="0 0 9 9"><mask id="m"><rect mask="url(#n)" width="9" height="9"/></mask><mask id="n"><rect mask="url(#m)" width="9" height="9"/></mask><rect mask="url(#m)" width="9" height="9"/></svg>`,
+  );
+  expect(validate(css)).toEqual([]);
 });
 
 // --- filters ----------------------------------------------------------------
@@ -912,13 +960,24 @@ test("<switch> draws its fallback, not the foreignObject", () => {
   expect(blocked).toEqual([]);
 });
 
+test("a <use> of a shape clips like the shape, moved", () => {
+  const { css, warnings } = wrap(
+    `<defs><path id="p" d="M0 0H5V5Z" transform="scale(2)"/><circle id="o" r="4"/></defs>
+     <clipPath id="c"><use href="#p" x="3" y="4"/></clipPath><clipPath id="d"><use href="#o"/></clipPath>
+     <rect clip-path="url(#c)" width="50" height="50"/><rect clip-path="url(#d)" width="50" height="50"/>`,
+  );
+  expect(warnings).toEqual([]);
+  expect(css).toMatch(/clip-path: path\('M ?3 4 ?L? ?13 4 ?L? ?13 14 ?Z'\)/);
+  expect(css).toContain("clip-path: circle(4px at 0px 0px)");
+});
+
 test("dropped artwork warns", () => {
   for (const [body, want] of [
     [`<path d="M0 0h5" marker-end="url(#m)"/>`, "arrow heads"],
     [`<use href="sprite.svg#a"/>`, "unresolved"],
     [
-      `<clipPath id="c"><use href="#r"/></clipPath><rect id="r" clip-path="url(#c)" width="5" height="5"/>`,
-      "<use> inside a clipPath",
+      `<clipPath id="c"><use href="#g"/></clipPath><g id="g"><rect clip-path="url(#c)" width="5" height="5"/></g>`,
+      "inside a clipPath",
     ],
     [`<rect filter="url(#gone)" width="5" height="5"/>`, "filter"],
     [`<svg x="5"><rect width="5" height="5"/></svg>`, "nested <svg>"],

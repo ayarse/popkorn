@@ -133,8 +133,8 @@ produces a working scene.
   layer types warn and are skipped.
 - **SVG:** `<marker>`, `<foreignObject>`, `<textPath>`, tiling or multi-child
   `<pattern>` fills (a single stretched image pattern converts as a clipped
-  image), richer filter graphs than a single blur or drop shadow, `<use>`,
-  `<g>`, or `<text>` inside a `<clipPath>`, the position and `viewBox` of a
+  image), richer filter graphs than a single blur or drop shadow, `<text>`
+  or a `<use>` of anything but a shape inside a `<clipPath>`, the position and `viewBox` of a
   nested `<svg>`, `<use>` copies past 5,000 elements in total, and
   unmappable animation channels (gradient keyframes, `<set>`,
   `<animateMotion>`).

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import AgentPanel from "@/components/agent/agent-panel";
 import { AppHeader } from "@/components/app-header";
+import type { OnEdit } from "@/components/edit/commit";
 import { InspectorPanel } from "@/components/edit/inspector-panel";
 import { type PanelTab, PanelTabs } from "@/components/edit/panel-tabs";
 import {
@@ -207,7 +208,7 @@ function App({
   // NOTE: only the selected rule is re-keyed; a drag that writes a wrapper group stays a static edit.
   // NOTE: a multi-selection edit stays static; keying it means running autoKeyEdit per changed rule.
   // NOTE: an edit in a picked state or on a @define stays static; keying it needs autoKeyEdit to key state blocks.
-  const editSource = (next: string, coalesceKey?: string) => {
+  const editSource: OnEdit = (next, coalesceKey, wrote) => {
     const sel =
       selected.length > 1 || view.kind !== "default" || selection?.symbol
         ? undefined
@@ -217,14 +218,20 @@ function App({
         ? autoKeyEdit(scene.source, next, sel, {
             timeMs: timelineRef.current?.getTime() ?? 0,
             lengthMs: timelineRef.current?.getLength(),
+            wrote,
           })
         : null;
-    if (!r) return scene.replaceSource(next, coalesceKey);
-    if (!r.ok)
-      return toast.error("Couldn't add a keyframe", { description: r.error });
+    if (r && !r.ok) {
+      toast.error("Couldn't add a keyframe", { description: r.error });
+      return true;
+    }
+    const source = r?.source ?? next;
+    // Nothing is rebuilt, so there is no playhead to restore.
+    if (source === scene.source) return true;
     // The timeline clock keeps the key time across the rebuild.
-    timelineRef.current?.hold();
-    scene.replaceSource(r.source, coalesceKey);
+    if (r) timelineRef.current?.hold();
+    scene.replaceSource(source, coalesceKey);
+    return !!r;
   };
   const setMode = (next: Mode) => {
     if (next !== mode) track("mode_switch", { mode: next });
@@ -393,11 +400,11 @@ function App({
                 setSelection(s);
               }}
               onSelectMany={setSelected}
-              onEdit={(next, key) => {
+              onEdit={(next, key, wrote) => {
                 trackOnce("edit", { source: "canvas" });
-                editSource(next, key);
+                return editSource(next, key, wrote);
               }}
-              autoKey={editing && autoKey}
+              keyTime={editing && autoKey ? keyTime : null}
               onion={onion}
               lockedState={view.kind === "default" ? null : viewLabel(view)}
               exportTarget={scene.exportTarget}
@@ -430,9 +437,9 @@ function App({
             <InspectorPanel
               tabs={<PanelTabs value={panelTab} onChange={setPanelTab} />}
               source={scene.source}
-              onEdit={(next, key) => {
+              onEdit={(next, key, wrote) => {
                 trackOnce("edit", { source: "inspector" });
-                editSource(next, key);
+                return editSource(next, key, wrote);
               }}
               keyTime={autoKey ? keyTime : null}
               player={player}

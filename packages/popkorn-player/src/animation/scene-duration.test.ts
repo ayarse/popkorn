@@ -98,6 +98,21 @@ test("sceneDuration: an authored duration bounds all-infinite and time-scoped sc
   expect(scoped.loop.currentTime).toBe(4000);
 });
 
+test("sceneDuration: time scoping counts in scene time", () => {
+  const length = (scope: string, anim: string) =>
+    computeSceneDuration(
+      loopFor(
+        `@keyframes k { to { opacity: 0; } } #g { type: group; ${scope} > #a { type: rect; animation: k ${anim}; } }`,
+      ).root,
+    );
+  expect(length("time-offset: 2s;", "1s")).toBe(3000);
+  expect(length("time-offset: -0.5s;", "1s")).toBe(500);
+  expect(length("time-offset: 1s; time-scale: 0.5;", "1s 1s")).toBe(5000);
+  // A loop started early keeps its whole cycle.
+  expect(length("time-offset: -0.5s;", "1s infinite")).toBe(1000);
+  expect(length("time-remap: 0s 0s, 4s 1s;", "1s")).toBe(4000);
+});
+
 test("sceneDuration: machine scenes stay unbounded; duration only feeds export length", () => {
   const { root, loop } = loopFor(
     ":root { duration: 4s; } @machine m { initial: a; state a {} } #a { type: rect; &:state(a) { opacity: 0.5; } }",

@@ -37,7 +37,7 @@ export function sceneHasDynamicContent(root: SceneNode): boolean {
   );
 }
 
-/** Any time-remap/offset/scale, which makes `computeSceneDuration` a local-time max, not a root bound. */
+/** Any time-remap/offset/scale. */
 export function sceneHasTimeScoping(root: SceneNode): boolean {
   return someNode(
     root,

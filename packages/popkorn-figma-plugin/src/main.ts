@@ -154,7 +154,10 @@ function captureTracks(node: any): FigmaCaptureTrack[] {
   return tracks;
 }
 
-async function captureNode(node: any): Promise<FigmaCaptureNode | null> {
+async function captureNode(
+  node: any,
+  isRoot = false,
+): Promise<FigmaCaptureNode | null> {
   if (node.visible === false) return null;
   const out: FigmaCaptureNode = {
     id: node.id,
@@ -175,6 +178,9 @@ async function captureNode(node: any): Promise<FigmaCaptureNode | null> {
     out.rotation = node.rotation;
   }
 
+  if (isRoot && node.absoluteTransform)
+    out.absoluteTransform = node.absoluteTransform;
+
   if (typeof node.cornerRadius === "number")
     out.cornerRadius = node.cornerRadius;
   if (
@@ -189,9 +195,7 @@ async function captureNode(node: any): Promise<FigmaCaptureNode | null> {
     ];
   }
 
-  // Paints. Gradient handles are baked from normalized (0..1) node space to
-  // local px so the converter can emit exact gradient geometry; IMAGE paints
-  // resolve their bytes to a data URI (async).
+  // Paints. IMAGE paints resolve their bytes to a data URI (async).
   const bakePaints = (paints: any): Promise<any> => {
     if (!Array.isArray(paints)) return Promise.resolve(undefined);
     return Promise.all(
@@ -203,13 +207,7 @@ async function captureNode(node: any): Promise<FigmaCaptureNode | null> {
             position: s.position,
             color: rgba(s.color),
           }));
-        if (Array.isArray(p.gradientHandlePositions))
-          o.gradientHandlePositions = p.gradientHandlePositions.map(
-            (h: any) => ({
-              x: h.x * (node.width ?? 0),
-              y: h.y * (node.height ?? 0),
-            }),
-          );
+        if (p.gradientTransform) o.gradientTransform = p.gradientTransform;
         if (p.type === "IMAGE" && p.imageHash) {
           o.imageHash = p.imageHash;
           if (p.scaleMode) o.scaleMode = p.scaleMode;
@@ -262,9 +260,9 @@ async function captureNode(node: any): Promise<FigmaCaptureNode | null> {
   }
 
   if (Array.isArray(node.children)) {
-    const kids = (await Promise.all(node.children.map(captureNode))).filter(
-      Boolean,
-    ) as FigmaCaptureNode[];
+    const kids = (
+      await Promise.all(node.children.map((c: any) => captureNode(c)))
+    ).filter(Boolean) as FigmaCaptureNode[];
     if (kids.length) out.children = kids;
   }
   return out;
@@ -273,27 +271,15 @@ async function captureNode(node: any): Promise<FigmaCaptureNode | null> {
 async function build(): Promise<FigmaCaptureBundle> {
   const sel = figma.currentPage.selection;
   const roots = sel.length ? sel : figma.currentPage.children;
-  const nodes = (await Promise.all(roots.map(captureNode))).filter(
-    Boolean,
-  ) as FigmaCaptureNode[];
+  const nodes = (
+    await Promise.all(roots.map((n) => captureNode(n, true)))
+  ).filter(Boolean) as FigmaCaptureNode[];
 
-  // Stage: the page background + the bounding box of the captured roots.
-  let w = 800,
-    h = 600;
-  const box = roots
-    .map((n: any) => (typeof n.width === "number" ? n : null))
-    .filter(Boolean) as any[];
-  if (box.length) {
-    w = Math.max(...box.map((n) => (n.x ?? 0) + n.width));
-    h = Math.max(...box.map((n) => (n.y ?? 0) + n.height));
-  }
   const bg = (figma.currentPage as any).backgrounds?.[0];
   return {
     version: 1,
     name: figma.currentPage.name,
     document: {
-      width: Math.ceil(w),
-      height: Math.ceil(h),
       background: bg && bg.type === "SOLID" ? rgba(bg.color) : null,
     },
     nodes,

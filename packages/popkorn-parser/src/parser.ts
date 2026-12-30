@@ -65,7 +65,7 @@ const CUSTOM = /--[a-zA-Z_][a-zA-Z0-9_-]*/y;
 const FUNCTION_CALL = /--[a-zA-Z_][a-zA-Z0-9_-]*(?=\()/y;
 const RANDOM_IDENT = /--[a-zA-Z_][a-zA-Z0-9_-]*(?![\w(-])/y;
 // Leading-dot fractions (`.5`) are valid CSS and minifiers emit them.
-const NUMBER = /-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)/y;
+const NUMBER = /[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)/y;
 // Trailing boundary stops `#Background` (an id ref) lexing as the color `#Bac`.
 const COLOR = /#[0-9a-fA-F]{3,8}(?![\w-])/y;
 // Longest-first so 'ms' beats 's' and 'rem' beats 'em'.
@@ -1120,8 +1120,9 @@ function parseValue(c: Cursor): Value {
     }
     return { type: "function", name, args };
   }
-  // Member expression, e.g. `cursor.x`.
-  if (c.eat(".")) return { type: "keyword", value: `${name}.${c.ident()}` };
+  // Member expression, e.g. `cursor.x`; `spin .5s` is a keyword, then a number.
+  if (!isNumberStart(c, c.peek()) && c.eat("."))
+    return { type: "keyword", value: `${name}.${c.ident()}` };
   return { type: "keyword", value: name };
 }
 
@@ -1422,10 +1423,10 @@ function readString(c: Cursor, quote: string): Value {
 
 function isNumberStart(c: Cursor, ch: string | undefined): boolean {
   if (ch !== undefined && ch >= "0" && ch <= "9") return true;
-  // A leading-dot (`.5`) or signed number (`-5`, `-.5`); look one char ahead.
-  if (ch === "-" || ch === ".") {
+  // A leading-dot (`.5`) or signed number (`-5`, `+.5`); look one char ahead.
+  if (ch === "-" || ch === "+" || ch === ".") {
     let n = c.src[c.pos + 1];
-    if (ch === "-" && n === ".") n = c.src[c.pos + 2];
+    if (ch !== "." && n === ".") n = c.src[c.pos + 2];
     return n >= "0" && n <= "9";
   }
   return false;

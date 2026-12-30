@@ -374,7 +374,7 @@ export function EditLayer({
   source,
   sceneRoot,
   onEdit,
-  autoKey = false,
+  keyTime = null,
   lockedState = null,
 }: {
   player: PopkornPlayer | null;
@@ -392,8 +392,8 @@ export function EditLayer({
   sceneRoot: SceneNode | null;
   /** Applies a canvas edit; without it the handles are hidden. */
   onEdit?: OnEdit;
-  /** Edits of a single selection become keyframes at the playhead. */
-  autoKey?: boolean;
+  /** Playhead time (ms) edits of a single selection are keyed at; null with auto-key off. */
+  keyTime?: number | null;
   /** The picked non-default state: moves, resizes and rotates are refused while it shows. */
   lockedState?: string | null;
 }) {
@@ -432,7 +432,7 @@ export function EditLayer({
   const label = selection?.selector.replace(/:state\(.*$/, "") ?? "";
   const base = resolve(label);
   // NOTE: auto-key keys a node's own rule only (app.tsx passes the label), so a repeat copy or symbol part edits statically.
-  const keyed = autoKey && selected.length === 1 && base === label;
+  const keyed = keyTime !== null && selected.length === 1 && base === label;
   // The stage in scene units; the player's default when :root sets no size.
   const stage = useMemo(() => {
     try {
@@ -2431,6 +2431,8 @@ export function EditLayer({
             source={source}
             selection={selection}
             area={area}
+            keyTime={keyed && !lockedState ? keyTime : null}
+            node={node}
             onEdit={onEdit}
             onExit={() => setEditing(null)}
           />

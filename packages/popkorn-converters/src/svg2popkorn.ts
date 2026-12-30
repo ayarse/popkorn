@@ -19,8 +19,7 @@
  * Phase 2 (part 1): CSS `@keyframes` from `<style>` blocks import into Popkorn
  * `@keyframes` + `animation-*` decls (opacity/fill/stroke/transform/dash channels;
  * timing/easing/iteration/direction/fill-mode). Unmappable properties, gradient
- * keyframes, `@media`-wrapped keyframes, and animated transforms on baked
- * geometry degrade to a warning.
+ * keyframes, and `@media`-wrapped keyframes degrade to a warning.
  *
  * Phase 2 (part 2): SMIL `<animate>`/`<animateTransform>` import through the same
  * IR — attributeName routes through the CSS property mapping; animateTransform
@@ -32,8 +31,13 @@
  */
 import { parsePath, tryParseColor } from "@popkorn/player";
 import {
+  type AnimStop,
+  DEG,
+  decompose,
   emitColor,
+  emitKeyframes,
   imageUrl,
+  type Mat,
   type Rule,
   sanitizeIdent,
   serializeRule,
@@ -56,7 +60,6 @@ const num = (x: number, dec = 3): string => sharedNum(x, dec);
 //   (x, y) -> (a*x + c*y + e, b*x + d*y + f)
 // ---------------------------------------------------------------------------
 
-type Mat = [number, number, number, number, number, number];
 const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
 
 function matMul(A: Mat, B: Mat): Mat {
@@ -100,8 +103,6 @@ function isIdentity(m: Mat): boolean {
     m[5] === 0
   );
 }
-
-const DEG = Math.PI / 180;
 
 // SVG number token: authoring tools (svgo) drop separators when a sign or dot
 // can act as one — `translate(20-5)`, `.7071-.7071`, `5.5.5`. matchAll over a
@@ -156,42 +157,6 @@ function parseTransform(s: string): Mat {
     if (t) m = matMul(m, t);
   }
   return m;
-}
-
-/** Decompose an affine matrix into translate/rotate(deg)/scale plus its shear. */
-function decompose(m: Mat): {
-  tx: number;
-  ty: number;
-  rot: number;
-  sx: number;
-  sy: number;
-  shear: number;
-} {
-  let [a, b, c, d] = m;
-  const tx = m[4],
-    ty = m[5];
-  let sx = Math.hypot(a, b);
-  if (sx === 0)
-    return { tx, ty, rot: 0, sx: 0, sy: Math.hypot(c, d), shear: 0 };
-  a /= sx;
-  b /= sx;
-  let shear = a * c + b * d;
-  c -= a * shear;
-  d -= b * shear;
-  const sy = Math.hypot(c, d);
-  if (sy === 0)
-    return { tx, ty, rot: Math.atan2(b, a) / DEG, sx, sy: 0, shear: 0 };
-  c /= sy;
-  d /= sy;
-  shear /= sy;
-  // Restore a mirror (negative determinant) as a negative x scale.
-  if (a * d - b * c < 0) {
-    a = -a;
-    b = -b;
-    sx = -sx;
-    shear = -shear;
-  }
-  return { tx, ty, rot: Math.atan2(b, a) / DEG, sx, sy, shear };
 }
 
 /** skewX angle (deg) completing decompose() as Popkorn's rotate·scale·skewX. */
@@ -470,7 +435,7 @@ function computeStyle(
 }
 
 // ---------------------------------------------------------------------------
-// Geometry -> absolute path commands (for shear-baking and clip synthesis)
+// Geometry -> absolute path commands (for clip synthesis)
 // ---------------------------------------------------------------------------
 
 // Bounds nested <use>, which multiplies at every level.
@@ -609,8 +574,7 @@ function elementCmds(el: SvgNode): Cmd[] | null {
         y = n(el, "y"),
         w = n(el, "width"),
         h = n(el, "height");
-      // Rounded corners are dropped when baking (rare under shear); the sharp
-      // rect is the honest fallback.
+      // NOTE: rounded corners are dropped; roundedRectCmds would keep them.
       return [
         { type: "M", x, y },
         { type: "L", x: x + w, y },
@@ -708,7 +672,7 @@ function transformCmds(cmds: Cmd[], m: Mat, warn: (s: string) => void): Cmd[] {
         // approximated by the mean scale (endpoint stays exact).
         const [x, y] = pt(c.x!, c.y!);
         if (Math.abs(dec.shear) > 1e-4)
-          warn("elliptical arc baked through a shear was approximated");
+          warn("elliptical arc in a sheared clip shape was approximated");
         out.push({
           type: "A",
           rx: (c.rx || 0) * scale,
@@ -816,15 +780,15 @@ export class Converter {
   private keyframes = new Map<string, RawStop[]>();
   // Emitted @keyframes blocks (top-level), and the dedup/name maps that back them.
   private keyframeBlocks: string[] = [];
-  private emittedKf = new Map<string, string>(); // `${name}|${allowTransform}` -> emitted name
+  private emittedKf = new Map<string, string>(); // source name -> emitted name
   private usedKfNames = new Set<string>();
   private vbW = 0;
   private vbH = 0;
   private useStack = new Set<string>();
+  // Each <mask>'s content and the source nodes drawing it; null while it is walked or when it draws nothing.
+  private masks = new Map<SvgNode, { kids: Rule[]; sources: Rule[] } | null>();
   // Elements walked inside <use> copies, across the whole file.
   private copied = 0;
-  // Emitted mask sources: id -> Rule (declared once at top level).
-  private maskDefs = new Map<string, Rule>();
 
   warnOnce(m: string) {
     warnOnce(this.warnings, m);
@@ -889,7 +853,7 @@ export class Converter {
 
     const children: Rule[] = [];
     for (const c of svg.children) {
-      const r = this.walk(c, [svg], rootStyle, IDENTITY, IDENTITY);
+      const r = this.walk(c, [svg], rootStyle, IDENTITY);
       if (r) children.push(...r);
     }
 
@@ -905,8 +869,6 @@ export class Converter {
           },
         ]
       : children;
-    // Mask sources live at top level (referenced by id, never painted directly).
-    for (const md of this.maskDefs.values()) top.push(md);
 
     const out: string[] = [];
     out.push("/* Generated from SVG by @popkorn/converters */");
@@ -917,6 +879,17 @@ export class Converter {
     out.push("");
     for (const kf of this.keyframeBlocks) {
       out.push(kf);
+      out.push("");
+    }
+    for (const [def, mask] of this.masks) {
+      if (!mask || mask.sources.length < 2) continue;
+      const id = this.uniqueId(`${def.attrs.get("id")}-content`, "mask");
+      for (const s of mask.sources) {
+        s.use = id;
+        s.children = [];
+      }
+      const symbol = { id, type: "group", decls: [], children: mask.kids };
+      out.push(`@define ${serializeRule(symbol, 0, true).slice(1)}`);
       out.push("");
     }
     for (const r of top) out.push(serializeRule(r, 0, true));
@@ -934,7 +907,6 @@ export class Converter {
     ancestors: SvgNode[],
     inherited: Style,
     emitCTM: Mat,
-    bakeM: Mat,
   ): Rule[] | null {
     if (this.useStack.size && ++this.copied > MAX_COPIED) {
       this.warnOnce(
@@ -977,39 +949,22 @@ export class Converter {
     const style = computeStyle(el, ancestors, inherited, this.sheet);
     if (style.display === "none" || style.visibility === "hidden") return null;
 
-    // Own transform, composed under the accumulated bake matrix.
+    // Own transform, shear included (as skewX), decomposed onto the node.
     const tf = el.attrs.get("transform") || style.transform;
     const localM = tf ? parseTransform(tf) : IDENTITY;
     const dec = decompose(localM);
-    // Under an active bake we fold into geometry; otherwise the transform
-    // (shear included, as skewX) decomposes onto the node.
-    const baking = !isIdentity(bakeM);
-    let childBake = bakeM,
-      childEmit = emitCTM;
     const transformDecls: string[] = [];
-    if (baking) {
-      childBake = matMul(bakeM, localM);
-    } else if (!isIdentity(localM)) {
+    let childEmit = emitCTM;
+    if (!isIdentity(localM)) {
       const d = decls_transform(dec);
       if (d) transformDecls.push(d);
       childEmit = matMul(emitCTM, localM);
     }
 
     const nextAncestors = [...ancestors, el];
-    const ctx = {
-      style,
-      emitCTM: baking ? emitCTM : childEmit,
-      bakeM: childBake,
-    };
 
     if (el.tag === "use") {
-      const kids = this.expandUse(
-        el,
-        ancestors,
-        inherited,
-        ctx.emitCTM,
-        ctx.bakeM,
-      );
+      const kids = this.expandUse(el, ancestors, inherited, childEmit);
       if (!kids) return null;
       const group: Rule = {
         id: "",
@@ -1018,10 +973,10 @@ export class Converter {
         children: kids,
       };
       this.applyContainer(el, style, group);
-      this.emitAnimation(style, group, baking);
+      this.emitAnimation(style, group);
       if (!group.decls.length && !el.children.length) return kids;
       group.id = this.uniqueId(el.attrs.get("id") || "use", "g");
-      this.emitSmil(el, group, baking);
+      this.emitSmil(el, group);
       return [group];
     }
 
@@ -1040,7 +995,7 @@ export class Converter {
           .slice(0, 1);
       const kids: Rule[] = [];
       for (const c of parts) {
-        const r = this.walk(c, nextAncestors, style, ctx.emitCTM, ctx.bakeM);
+        const r = this.walk(c, nextAncestors, style, childEmit);
         if (r) kids.push(...r);
       }
       if (kids.length === 0) return null;
@@ -1051,19 +1006,13 @@ export class Converter {
         children: kids,
       };
       this.applyContainer(el, style, group);
-      this.emitAnimation(style, group, baking);
-      this.emitSmil(el, group, baking);
+      this.emitAnimation(style, group);
+      this.emitSmil(el, group);
       return [group];
     }
 
     // Leaf drawables.
-    const rule = this.buildLeaf(
-      el,
-      style,
-      ctx.emitCTM,
-      ctx.bakeM,
-      transformDecls,
-    );
+    const rule = this.buildLeaf(el, style, childEmit, transformDecls);
     return rule ? [rule] : null;
   }
 
@@ -1090,31 +1039,25 @@ export class Converter {
     el: SvgNode,
     style: Style,
     emitCTM: Mat,
-    bakeM: Mat,
     transformDecls: string[],
   ): Rule | null {
-    const baking = !isIdentity(bakeM);
     const id = this.uniqueId(el.attrs.get("id"), el.tag);
     const decls: string[] = [...transformDecls];
 
-    const paint = () => this.paintDecls(el, style, emitCTM, bakeM);
+    const paint = () => this.paintDecls(el, style, emitCTM);
 
-    // Figma-style single-image pattern fill: resolve to an image node stretched
-    // over the shape's bbox instead of dropping the fill to none. Only when the
-    // shape isn't baked (bbox is in the shape's own authored space).
-    if (!baking) {
-      const imageEl = this.imagePatternFill(style);
-      if (imageEl)
-        return this.buildImagePatternLeaf(
-          el,
-          style,
-          id,
-          transformDecls,
-          imageEl,
-          emitCTM,
-          bakeM,
-        );
-    }
+    // Figma-style single-image pattern fill: an image node stretched over the
+    // shape's bbox instead of dropping the fill to none.
+    const imageEl = this.imagePatternFill(style);
+    if (imageEl)
+      return this.buildImagePatternLeaf(
+        el,
+        style,
+        id,
+        transformDecls,
+        imageEl,
+        emitCTM,
+      );
 
     let type: string | null = null;
     if (el.tag === "text" || el.tag === "tspan") {
@@ -1134,9 +1077,7 @@ export class Converter {
         decls.push(`font-weight: ${style["font-weight"]}`);
       if (style["text-anchor"])
         decls.push(`text-anchor: ${style["text-anchor"]}`);
-      decls.push(
-        ...this.paintDecls(el, style, emitCTM, bakeM, /*textDefaultFill*/ true),
-      );
+      decls.push(...this.paintDecls(el, style, emitCTM));
     } else if (el.tag === "image") {
       type = "image";
       const href = el.attrs.get("href") || "";
@@ -1146,18 +1087,6 @@ export class Converter {
       if (el.attrs.has("height"))
         decls.push(`height: ${num(n(el, "height"))}px`);
       decls.push(...opacityDecl(style));
-    } else if (baking) {
-      // Any geometry under a bake collapses to a transformed path.
-      const cmds = elementCmds(el);
-      if (!cmds) return null;
-      if (el.tag === "rect" && (el.attrs.has("rx") || el.attrs.has("ry")))
-        this.warnOnce(
-          "rounded rect corners dropped when baking a sheared transform",
-        );
-      const baked = transformCmds(cmds, bakeM, (m) => this.warnOnce(m));
-      type = "path";
-      decls.push(`d: '${cmdsToD(baked)}'`);
-      decls.push(...paint());
     } else {
       switch (el.tag) {
         case "rect": {
@@ -1219,8 +1148,8 @@ export class Converter {
     if (!type) return null;
     const rule: Rule = { id, type, decls, children: [] };
     this.applyEffects(el, style, rule);
-    this.emitAnimation(style, rule, baking);
-    this.emitSmil(el, rule, baking);
+    this.emitAnimation(style, rule);
+    this.emitSmil(el, rule);
     return rule;
   }
 
@@ -1284,7 +1213,6 @@ export class Converter {
     transformDecls: string[],
     imageEl: SvgNode,
     emitCTM: Mat,
-    bakeM: Mat,
   ): Rule {
     const bbox = elementBBox(el);
     const href = imageEl.attrs.get("href") || "";
@@ -1307,8 +1235,8 @@ export class Converter {
         children: [],
       };
       this.applyEffects(el, style, rule);
-      this.emitAnimation(style, rule, false);
-      this.emitSmil(el, rule, false);
+      this.emitAnimation(style, rule);
+      this.emitSmil(el, rule);
       return rule;
     }
     // Stroke stays on the shape: paint the image below a fill:none copy of it,
@@ -1319,13 +1247,7 @@ export class Converter {
       decls: [...imgDecls],
       children: [],
     };
-    const shape = this.buildLeaf(
-      el,
-      { ...style, fill: "none" },
-      emitCTM,
-      bakeM,
-      [],
-    );
+    const shape = this.buildLeaf(el, { ...style, fill: "none" }, emitCTM, []);
     return {
       id,
       type: "group",
@@ -1337,7 +1259,7 @@ export class Converter {
   // --- CSS @keyframes animation -------------------------------------------
 
   /** Map raw CSS keyframe decls into Popkorn decl strings (registry-checked). */
-  private mapAnimDecls(decls: Style, allowTransform: boolean): string[] {
+  private mapAnimDecls(decls: Style): string[] {
     const out: string[] = [];
     for (const [prop, raw] of Object.entries(decls)) {
       switch (prop) {
@@ -1368,12 +1290,6 @@ export class Converter {
           out.push(`stroke-dashoffset: ${num(parseFloat(raw))}px`);
           break;
         case "transform": {
-          if (!allowTransform) {
-            this.warnOnce(
-              "animated transform on a baked/sheared element dropped — geometry stays static",
-            );
-            break;
-          }
           const t = mapAnimTransform(raw, (m) => this.warnOnce(m));
           if (t) out.push(`transform: ${t}`);
           break;
@@ -1407,10 +1323,7 @@ export class Converter {
   }
 
   /** Resolve a referenced @keyframes to an emitted Popkorn name, or null. */
-  private resolveKeyframes(
-    name: string,
-    allowTransform: boolean,
-  ): string | null {
+  private resolveKeyframes(name: string): string | null {
     const raw = this.keyframes.get(name);
     if (!raw) {
       this.warnOnce(
@@ -1418,14 +1331,13 @@ export class Converter {
       );
       return null;
     }
-    const key = `${name}|${allowTransform}`;
-    const cached = this.emittedKf.get(key);
+    const cached = this.emittedKf.get(name);
     if (cached) return cached;
 
     const stops: AnimStop[] = [];
     for (const rs of raw) {
       const easingRaw = rs.decls["animation-timing-function"];
-      const mapped = this.mapAnimDecls(rs.decls, allowTransform);
+      const mapped = this.mapAnimDecls(rs.decls);
       if (mapped.length === 0 && !easingRaw) continue;
       stops.push({
         offsets: rs.offsets,
@@ -1446,18 +1358,17 @@ export class Converter {
       k = 2;
     while (this.usedKfNames.has(emitted)) emitted = `${base}-${k++}`;
     this.usedKfNames.add(emitted);
-    this.emittedKf.set(key, emitted);
+    this.emittedKf.set(name, emitted);
     this.keyframeBlocks.push(emitKeyframes({ name: emitted, stops }));
     return emitted;
   }
 
   /** Emit `animation:`/`transform-origin` decls for an element from its style. */
-  private emitAnimation(style: Style, rule: Rule, baked: boolean) {
+  private emitAnimation(style: Style, rule: Rule) {
     const shorthand = style.animation;
     const nameLong = style["animation-name"];
     if (!shorthand && !nameLong) return;
 
-    const allowTransform = !baked;
     const groups = shorthand ? splitTopLevelCommas(shorthand) : [nameLong!];
     const emitted: string[] = [];
     for (const g of groups) {
@@ -1474,7 +1385,7 @@ export class Converter {
         );
         continue;
       }
-      const resolved = this.resolveKeyframes(name, allowTransform);
+      const resolved = this.resolveKeyframes(name);
       if (!resolved) continue;
       emitted.push([resolved, ...rest].join(" ").trim());
     }
@@ -1500,13 +1411,13 @@ export class Converter {
     for (const l of longhands) rule.decls.push(l);
 
     const origin = style["transform-origin"];
-    if (origin && !baked) rule.decls.push(`transform-origin: ${origin.trim()}`);
+    if (origin) rule.decls.push(`transform-origin: ${origin.trim()}`);
   }
 
   // --- SMIL <animate> / <animateTransform> --------------------------------
 
   /** Convert an element's SMIL animation children into Popkorn animations. */
-  private emitSmil(el: SvgNode, rule: Rule, baked: boolean) {
+  private emitSmil(el: SvgNode, rule: Rule) {
     const anims = el.children.filter((c) =>
       ["animate", "animatetransform", "set", "animatemotion"].includes(c.tag),
     );
@@ -1524,7 +1435,7 @@ export class Converter {
         this.warnOnce("SVG SMIL <animateMotion> skipped");
         continue;
       }
-      const track = this.buildSmilTrack(a, baked);
+      const track = this.buildSmilTrack(a);
       if (!track) continue;
       if (claimed.has(track.channel)) {
         this.warnOnce(
@@ -1554,10 +1465,7 @@ export class Converter {
    * Normalize one <animate>/<animateTransform> into a keyframe track + timing.
    * Returns null (having warned) for anything unrepresentable.
    */
-  private buildSmilTrack(
-    a: SvgNode,
-    baked: boolean,
-  ): {
+  private buildSmilTrack(a: SvgNode): {
     channel: string;
     stops: AnimStop[];
     timing: string[];
@@ -1602,12 +1510,6 @@ export class Converter {
     const decls: (string | null)[] = [];
     if (a.tag === "animatetransform") {
       channel = "transform";
-      if (baked) {
-        warn(
-          "animated transform on a baked/sheared element dropped — geometry stays static",
-        );
-        return null;
-      }
       const type = (a.attrs.get("type") || "translate").toLowerCase();
       let center: string | null = null;
       for (const v of rawValues) {
@@ -1630,7 +1532,7 @@ export class Converter {
     } else {
       channel = a.attrs.get("attributeName") || "";
       for (const v of rawValues)
-        decls.push(this.mapAnimDecls({ [channel]: v }, false)[0] ?? null);
+        decls.push(this.mapAnimDecls({ [channel]: v })[0] ?? null);
     }
     if (decls.some((d) => d === null)) return null; // mapper already warned
 
@@ -1656,13 +1558,7 @@ export class Converter {
   }
 
   /** fill / stroke / stroke-* / opacity / fill-rule decls from computed style. */
-  private paintDecls(
-    el: SvgNode,
-    style: Style,
-    emitCTM: Mat,
-    bakeM: Mat,
-    _textDefaultFill = false,
-  ): string[] {
+  private paintDecls(el: SvgNode, style: Style, emitCTM: Mat): string[] {
     const out: string[] = [];
     const fillOpacity =
       style["fill-opacity"] !== undefined
@@ -1681,7 +1577,6 @@ export class Converter {
       el,
       style,
       emitCTM,
-      bakeM,
       "fill",
     );
     if (fill === null) out.push("fill: none");
@@ -1694,7 +1589,6 @@ export class Converter {
         el,
         style,
         emitCTM,
-        bakeM,
         "stroke",
       );
       if (stroke && stroke !== null) out.push(`stroke: ${stroke}`);
@@ -1735,7 +1629,6 @@ export class Converter {
     el: SvgNode,
     style: Style,
     emitCTM: Mat,
-    bakeM: Mat,
     kind: string,
   ): string | null | undefined {
     raw = raw.trim();
@@ -1744,9 +1637,7 @@ export class Converter {
     if (url) {
       const def = this.byId.get(url[1]);
       if (def && (def.tag === "lineargradient" || def.tag === "radialgradient"))
-        return (
-          this.resolveGradient(def, el, opacity, emitCTM, bakeM) ?? "#000000"
-        );
+        return this.resolveGradient(def, el, opacity, emitCTM) ?? "#000000";
       this.warnOnce(
         `unsupported ${kind} reference url(#${url[1]}) — fell back to none`,
       );
@@ -1778,7 +1669,6 @@ export class Converter {
     target: SvgNode,
     opacity: number,
     emitCTM: Mat,
-    bakeM: Mat,
   ): string | null {
     const g = this.flattenGradient(grad, new Set());
     const stops = this.gradientStops(g.stops, opacity);
@@ -1795,18 +1685,15 @@ export class Converter {
     // Map a coordinate in the gradient's declared units into the shape's emit-local
     // space (matching the emitted geometry). objectBoundingBox coords are already
     // local (bbox is in raw authored space); userSpaceOnUse coords route through
-    // the inverse of the accumulated representable transform. Baking, if active,
-    // is then folded in so the endpoints track the baked geometry.
+    // the inverse of the accumulated transform.
     const toLocal = (x: number, y: number): [number, number] => {
       if (userSpace) {
         const [ux, uy] = matApply(gtM, x, y);
-        const [lx, ly] = matApply(matInvert(emitCTM), ux, uy);
-        return matApply(bakeM, lx, ly);
+        return matApply(matInvert(emitCTM), ux, uy);
       }
       const bboxMap: Mat = [bbox.w || 1, 0, 0, bbox.h || 1, bbox.x, bbox.y];
       const [gx, gy] = matApply(gtM, x, y);
-      const [lx, ly] = matApply(bboxMap, gx, gy);
-      return matApply(bakeM, lx, ly);
+      return matApply(bboxMap, gx, gy);
     };
 
     const coord = (attr: string, def: number, axis: 0 | 1): number => {
@@ -1910,29 +1797,43 @@ export class Converter {
     if (def.attrs.get("clipPathUnits") === "objectBoundingBox") {
       this.warnOnce("clipPath objectBoundingBox units approximated");
     }
-    const shapes = def.children.filter((c) => elementCmds(c) !== null);
-    for (const c of def.children)
-      if (["use", "text", "g"].includes(c.tag))
+    const shapes: { el: SvgNode; m: Mat }[] = [];
+    for (const c of def.children) {
+      const m = parseTransform(c.attrs.get("transform") ?? "");
+      if (elementCmds(c)) shapes.push({ el: c, m });
+      else if (c.tag === "use") {
+        // SVG lets a clipPath's <use> name a shape directly, nothing deeper.
+        const target = this.byId.get(c.attrs.get("href")?.slice(1) ?? "");
+        if (target && elementCmds(target))
+          shapes.push({
+            el: target,
+            m: [
+              [1, 0, 0, 1, n(c, "x"), n(c, "y")] as Mat,
+              parseTransform(target.attrs.get("transform") ?? ""),
+            ].reduce(matMul, m),
+          });
+        else this.warnOnce("<use> of a non-shape inside a clipPath — ignored");
+      } else if (c.tag === "text" || c.tag === "g")
         this.warnOnce(`<${c.tag}> inside a clipPath not supported — ignored`);
+    }
     if (shapes.length === 0) return;
     // A single circle is the trivial circle() form; anything else unions to path().
     if (
       shapes.length === 1 &&
-      shapes[0].tag === "circle" &&
-      !shapes[0].attrs.has("transform")
+      shapes[0].el.tag === "circle" &&
+      isIdentity(shapes[0].m)
     ) {
-      const c = shapes[0];
+      const c = shapes[0].el;
       rule.decls.push(
         `clip-path: circle(${num(n(c, "r"))}px at ${num(n(c, "cx"))}px ${num(n(c, "cy"))}px)`,
       );
       return;
     }
-    const paths = shapes.map((c) => {
-      const t = c.attrs.get("transform");
+    const paths = shapes.map(({ el: c, m }) => {
       const cmds = elementCmds(c)!;
-      const abs = t
-        ? transformCmds(cmds, parseTransform(t), (w) => this.warnOnce(w))
-        : cmds;
+      const abs = isIdentity(m)
+        ? cmds
+        : transformCmds(cmds, m, (w) => this.warnOnce(w));
       return `path('${cmdsToD(abs)}')`;
     });
     rule.decls.push(`clip-path: ${paths.join(" ")}`);
@@ -1951,31 +1852,39 @@ export class Converter {
       this.warnOnce(`mask url(#${m[1]}) unresolved — ignored`);
       return;
     }
-    const srcId = this.emitMaskDef(def);
-    if (!srcId) {
+    const source = this.maskSource(def);
+    if (!source) {
       this.warnOnce(`mask #${m[1]} draws nothing here — ignored`);
       return;
     }
+    // Inside the masked node: SVG draws a mask in that node's own coordinates.
+    rule.children.push(source);
     const kind = computeStyle(def, [], {}, this.sheet)["mask-type"];
     const alpha = (kind ?? def.attrs.get("mask-type")) === "alpha";
-    rule.decls.push(`mask: #${srcId} ${alpha ? "alpha" : "luminance"}`);
+    rule.decls.push(`mask: #${source.id} ${alpha ? "alpha" : "luminance"}`);
   }
 
-  /** Emit a <mask>'s content as a top-level source node (once); return its id. */
-  private emitMaskDef(def: SvgNode): string | null {
-    const key = def.attrs.get("id") || "";
-    if (key && this.maskDefs.has(key)) return this.maskDefs.get(key)!.id;
-    const kids: Rule[] = [];
-    for (const c of def.children) {
-      const r = this.walk(c, [def], {}, IDENTITY, IDENTITY);
-      if (r) kids.push(...r);
+  /** A <mask>'s content as a source node, walked once per file; null when empty or already open (a cycle). */
+  private maskSource(def: SvgNode): Rule | null {
+    if (!this.masks.has(def)) {
+      this.masks.set(def, null);
+      // Its content does not depend on who uses it, so it starts outside any <use>.
+      const outer = this.useStack;
+      this.useStack = new Set();
+      const kids: Rule[] = [];
+      for (const c of def.children) {
+        const r = this.walk(c, [def], {}, IDENTITY);
+        if (r) kids.push(...r);
+      }
+      this.useStack = outer;
+      if (kids.length) this.masks.set(def, { kids, sources: [] });
     }
-    if (kids.length === 0) return null;
+    const mask = this.masks.get(def);
+    if (!mask) return null;
     const id = this.uniqueId(def.attrs.get("id"), "mask");
-    const group: Rule = { id, type: "group", decls: [], children: kids };
-    if (key) this.maskDefs.set(key, group);
-    else this.maskDefs.set(id, group);
-    return id;
+    const source = { id, type: "group", decls: [], children: mask.kids };
+    mask.sources.push(source);
+    return source;
   }
 
   private applyFilter(el: SvgNode, style: Style, rule: Rule) {
@@ -2096,7 +2005,6 @@ export class Converter {
     ancestors: SvgNode[],
     inherited: Style,
     emitCTM: Mat,
-    bakeM: Mat,
   ): Rule[] | null {
     const href = el.attrs.get("href");
     if (!href || href[0] !== "#") {
@@ -2142,12 +2050,9 @@ export class Converter {
 
     this.useStack.add(id);
     const dec = decompose(m);
-    const baking = !isIdentity(bakeM);
-    let childEmit = emitCTM,
-      childBake = bakeM;
+    let childEmit = emitCTM;
     const transformDecls: string[] = [];
-    if (baking) childBake = matMul(bakeM, m);
-    else if (!isIdentity(m)) {
+    if (!isIdentity(m)) {
       const d = decls_transform(dec);
       if (d) transformDecls.push(d);
       childEmit = matMul(emitCTM, m);
@@ -2161,13 +2066,7 @@ export class Converter {
         : [content];
     const kids: Rule[] = [];
     for (const c of sources) {
-      const r = this.walk(
-        c,
-        [...ancestors, el],
-        style,
-        baking ? emitCTM : childEmit,
-        childBake,
-      );
+      const r = this.walk(c, [...ancestors, el], style, childEmit);
       if (r) kids.push(...r);
     }
     this.useStack.delete(id);
@@ -2286,32 +2185,6 @@ function decls_transform(d: {
 // Animation IR + emitter (shared by the CSS-@keyframes path; the future SMIL
 // <animate> path should build the same AnimTrack and reuse emitKeyframes()).
 // ---------------------------------------------------------------------------
-
-/** One normalized keyframe stop: offsets 0..100, Popkorn decl strings, easing. */
-export interface AnimStop {
-  offsets: number[];
-  /** Already-Popkorn declaration strings, e.g. `opacity: 0.5`, `transform: rotate(90deg)`. */
-  decls: string[];
-  /** Popkorn timing-function string (per-keyframe easing), if any. */
-  easing?: string;
-}
-export interface AnimTrack {
-  name: string;
-  stops: AnimStop[];
-}
-
-/** Serialize a normalized track to a Popkorn `@keyframes` block. */
-export function emitKeyframes(track: AnimTrack): string {
-  const lines = [`@keyframes ${track.name} {`];
-  for (const s of track.stops) {
-    const sel = s.offsets.map((o) => `${num(o)}%`).join(", ");
-    const parts = [...s.decls];
-    if (s.easing) parts.push(`animation-timing-function: ${s.easing}`);
-    lines.push(`  ${sel} { ${parts.map((p) => `${p};`).join(" ")} }`);
-  }
-  lines.push(`}`);
-  return lines.join("\n");
-}
 
 /** Split on top-level commas (respecting parentheses) — for animation lists. */
 function splitTopLevelCommas(s: string): string[] {

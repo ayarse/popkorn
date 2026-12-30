@@ -24,7 +24,10 @@
  * easing; springs sample into a `linear()` curve.
  */
 import {
+  type AnimStop,
+  decompose,
   emitColor,
+  emitKeyframes,
   imageUrl,
   type Rule,
   sanitizeIdent,
@@ -57,7 +60,9 @@ export interface FigmaPaint {
   opacity?: number; // 0..1, paint-level alpha
   color?: RGBA; // SOLID
   gradientStops?: { position: number; color: RGBA }[];
-  // Normalized (0..1 in node space) gradient handles: [start, end, width].
+  // Maps 0..1 node space to gradient space, as the Plugin API gives it.
+  gradientTransform?: number[][]; // [[a,c,e],[b,d,f]]
+  // Handles in local px: [start, end, width]; worked out from gradientTransform when absent.
   gradientHandlePositions?: { x: number; y: number }[];
 
   // IMAGE. The plugin resolves the bitmap to a base64 data URI (or leaves it
@@ -107,9 +112,11 @@ export interface FigmaCaptureNode {
   isMask?: boolean;
   maskType?: string; // ALPHA | LUMINANCE | VECTOR (isMask nodes)
 
-  // Geometry (parent-relative). Prefer relativeTransform; x/y/rotation are a
-  // fallback the plugin fills when the transform is unavailable.
+  // Geometry, relative to the nearest ancestor that is not a GROUP (as Figma
+  // gives it). Prefer relativeTransform; x/y/rotation are a fallback the plugin
+  // fills when the transform is unavailable.
   relativeTransform?: number[][]; // [[a,c,e],[b,d,f]]
+  absoluteTransform?: number[][]; // page-relative; captured roots only
   x?: number;
   y?: number;
   rotation?: number; // degrees, Figma CCW-positive
@@ -154,8 +161,9 @@ export interface FigmaCaptureBundle {
   version?: number;
   name?: string;
   document: {
-    width: number;
-    height: number;
+    // Absent: the stage is the bounding box of the captured roots.
+    width?: number;
+    height?: number;
     background?: RGBA | null;
   };
   nodes: FigmaCaptureNode[];
@@ -166,40 +174,125 @@ export interface FigmaCaptureBundle {
 //   (x, y) -> (a*x + c*y + e, b*x + d*y + f). Stored here as [a,b,c,d,e,f].
 // ---------------------------------------------------------------------------
 
-const DEG = Math.PI / 180;
+const invert = ([[a, c, e], [b, d, f]]: number[][]): number[][] | null => {
+  const det = a * d - b * c;
+  if (Math.abs(det) < 1e-12) return null;
+  return [
+    [d / det, -c / det, (c * f - d * e) / det],
+    [-b / det, a / det, (b * e - a * f) / det],
+  ];
+};
 
-/** Decompose a shear-free affine matrix into translate/rotate(deg)/scale. */
-function decompose(
-  a: number,
-  b: number,
-  c: number,
-  d: number,
-  e: number,
-  f: number,
-) {
-  let sx = Math.hypot(a, b);
-  const tx = e,
-    ty = f;
-  if (sx === 0)
-    return { tx, ty, rot: 0, sx: 0, sy: Math.hypot(c, d), shear: 0 };
-  let na = a / sx,
-    nb = b / sx;
-  let shear = na * c + nb * d;
-  let nc = c - na * shear;
-  let nd = d - nb * shear;
-  const sy = Math.hypot(nc, nd);
-  if (sy === 0)
-    return { tx, ty, rot: Math.atan2(nb, na) / DEG, sx, sy: 0, shear: 0 };
-  nc /= sy;
-  nd /= sy;
-  shear /= sy;
-  if (na * nd - nb * nc < 0) {
-    na = -na;
-    nb = -nb;
-    sx = -sx;
-    shear = -shear;
-  }
-  return { tx, ty, rot: Math.atan2(nb, na) / DEG, sx, sy, shear };
+const multiply = (p: number[][], q: number[][]): number[][] =>
+  p.map(([a, c, e]) => [
+    a * q[0][0] + c * q[1][0],
+    a * q[0][1] + c * q[1][1],
+    a * q[0][2] + c * q[1][2] + e,
+  ]);
+
+const mapPoint = (m: number[][], x: number, y: number) => ({
+  x: m[0][0] * x + m[0][1] * y + m[0][2],
+  y: m[1][0] * x + m[1][1] * y + m[1][2],
+});
+
+/** A paint with its gradient handles in the node's local px. */
+function withHandles(p: FigmaPaint, w: number, h: number): FigmaPaint {
+  const inv =
+    p.gradientTransform && !p.gradientHandlePositions
+      ? invert(p.gradientTransform)
+      : null;
+  if (!inv) return p;
+  // Gradient space runs a linear from (0, .5) to (1, .5) and centers a radial on (.5, .5).
+  const at =
+    p.type === "GRADIENT_LINEAR"
+      ? [
+          [0, 0.5],
+          [1, 0.5],
+          [0, 1],
+        ]
+      : [
+          [0.5, 0.5],
+          [1, 0.5],
+          [0.5, 1],
+        ];
+  return {
+    ...p,
+    gradientHandlePositions: at.map(([x, y]) => {
+      const o = mapPoint(inv, x, y);
+      return { x: o.x * w, y: o.y * h };
+    }),
+  };
+}
+
+/** The captured tree with each transform relative to its direct parent and gradient handles in local px. */
+function localize(
+  node: FigmaCaptureNode,
+  group: number[][] | null = null,
+): FigmaCaptureNode {
+  const paints = (list?: FigmaPaint[]) =>
+    list?.map((p) => withHandles(p, node.width ?? 0, node.height ?? 0));
+  const rt = node.relativeTransform;
+  // Figma skips groups when it places their children.
+  const inner = node.type === "GROUP" && rt ? invert(rt) : null;
+  return {
+    ...node,
+    relativeTransform: rt && group ? multiply(group, rt) : rt,
+    fills: paints(node.fills),
+    strokes: paints(node.strokes),
+    children: node.children?.map((c) => localize(c, inner)),
+  };
+}
+
+const matrixOf = (n: FigmaCaptureNode): number[][] =>
+  n.relativeTransform ?? [
+    [1, 0, n.x ?? 0],
+    [0, 1, n.y ?? 0],
+  ];
+
+/** Corners of what a node draws: its box grown by half its stroke, and its children where nothing clips them. */
+// NOTE: a miter tip can reach past half the stroke; absoluteRenderBounds from the plugin is the upgrade.
+function extent(
+  n: FigmaCaptureNode,
+  m: number[][],
+): { x: number; y: number }[] {
+  const s = n.strokes?.some((p) => p.visible !== false)
+    ? (n.strokeWeight ?? 0) / 2
+    : 0;
+  const box = [-s, (n.width ?? 0) + s].flatMap((x) =>
+    [-s, (n.height ?? 0) + s].map((y) => mapPoint(m, x, y)),
+  );
+  const kids = (n.children ?? []).filter((c) => c.visible !== false);
+  if (n.clipsContent || kids.some((c) => c.isMask)) return box;
+  return [...box, ...kids.flatMap((c) => extent(c, multiply(m, matrixOf(c))))];
+}
+
+/** Roots placed on a stage that just holds what they draw. */
+function fitStage(nodes: FigmaCaptureNode[]) {
+  const placed = nodes
+    .filter((n) => n.visible !== false)
+    .map((n) => ({
+      ...n,
+      relativeTransform: n.absoluteTransform ?? matrixOf(n),
+    }));
+  const corners = placed.flatMap((n) => extent(n, n.relativeTransform));
+  const xs = corners.map((c) => c.x);
+  const ys = corners.map((c) => c.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  return {
+    nodes: placed.map((n) => ({
+      ...n,
+      relativeTransform: multiply(
+        [
+          [1, 0, -minX],
+          [0, 1, -minY],
+        ],
+        n.relativeTransform,
+      ),
+    })),
+    width: Math.ceil(Math.max(...xs) - minX - 1e-6),
+    height: Math.ceil(Math.max(...ys) - minY - 1e-6),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -308,26 +401,6 @@ function easingCss(
 // @keyframes emission
 // ---------------------------------------------------------------------------
 
-interface KfStop {
-  offset: number; // percent 0..100
-  decls: string[];
-  easing?: string;
-}
-
-function emitKeyframes(name: string, stops: KfStop[]): string {
-  const lines = [`@keyframes ${name} {`];
-  for (const s of stops) {
-    const parts = [...s.decls];
-    if (s.easing && s.easing !== "linear")
-      parts.push(`animation-timing-function: ${s.easing}`);
-    lines.push(
-      `  ${num(s.offset, 3)}% { ${parts.map((p) => `${p};`).join(" ")} }`,
-    );
-  }
-  lines.push(`}`);
-  return lines.join("\n");
-}
-
 // ---------------------------------------------------------------------------
 // Blend modes — Figma BlendMode -> CSS mix-blend-mode.
 // ---------------------------------------------------------------------------
@@ -423,14 +496,19 @@ export class Converter {
     if (!bundle || !bundle.document || !Array.isArray(bundle.nodes))
       throw new Error("invalid Figma capture bundle: missing document/nodes");
 
+    const local = bundle.nodes.map((n) => localize(n));
+    const stage =
+      bundle.document.width === undefined && local.length
+        ? fitStage(local)
+        : { nodes: local, ...bundle.document };
     const top: Rule[] = [];
-    for (const n of bundle.nodes) {
+    for (const n of stage.nodes) {
       const r = this.walk(n);
       if (r) top.push(r);
     }
 
-    const w = bundle.document.width || 800;
-    const h = bundle.document.height || 600;
+    const w = stage.width || 800;
+    const h = stage.height || 600;
     const out: string[] = [];
     out.push("/* Generated from Figma by @popkorn/converters */");
     out.push(`:root {`);
@@ -634,14 +712,14 @@ export class Converter {
       sy = 1;
     const rt = node.relativeTransform;
     if (rt && rt.length === 2 && rt[0].length === 3) {
-      const d = decompose(
+      const d = decompose([
         rt[0][0],
         rt[1][0],
         rt[0][1],
         rt[1][1],
         rt[0][2],
         rt[1][2],
-      );
+      ]);
       if (Math.abs(d.shear) > 1e-4) {
         this.warnOnce(
           `node '${node.name}' has skew (dropped — not representable)`,
@@ -989,8 +1067,7 @@ export class Converter {
   }
 
   /**
-   * Emit a Popkorn gradient. Handles are normalized 0..1 in node space; scale
-   * by width/height into local px. Handles: [0]=start, [1]=end, [2]=width.
+   * Emit a Popkorn gradient from its local-px handles: [0]=start, [1]=end, [2]=width.
    */
   private gradient(p: FigmaPaint, name: string): string {
     const stops = (p.gradientStops || [])
@@ -1000,8 +1077,7 @@ export class Converter {
       )
       .join(", ");
     if (!stops) return "none";
-    // NOTE: gradient handle px need the node's local box; the plugin bakes
-    // width/height into the handles so they arrive pre-scaled to local px.
+    // NOTE: a radial stretched into an ellipse keeps only its first radius; an ellipse form would carry both.
     const hs = p.gradientHandlePositions || [];
     if (p.type === "GRADIENT_LINEAR" && hs.length >= 2) {
       return `linear-gradient(from ${num(hs[0].x)}px ${num(hs[0].y)}px to ${num(hs[1].x)}px ${num(hs[1].y)}px, ${stops})`;
@@ -1087,13 +1163,13 @@ export class Converter {
       return null;
     }
 
-    const stops: KfStop[] = [];
+    const stops: AnimStop[] = [];
     // Prepend the base value at 0% when the first keyframe starts later, so the
     // pre-animation pose is faithful (Popkorn fill-mode both then holds it).
     const first = track.keyframes[0];
     if (first.t > 1e-6 && track.baseValue) {
       const d = declFor(track.baseValue);
-      if (d) stops.push({ offset: 0, decls: d });
+      if (d) stops.push({ offsets: [0], decls: d });
     }
     // Figma easing on keyframe K animates FROM the previous keyframe TO K, so it
     // belongs on the PRECEDING Popkorn keyframe (which eases toward the next).
@@ -1103,19 +1179,19 @@ export class Converter {
       const k = track.keyframes[i];
       const d = declFor(k.value);
       if (!d) continue;
-      const nextEasing = track.keyframes[i + 1]?.easing;
+      const next = track.keyframes[i + 1]?.easing;
+      const easing = next && easingCss(next, (m) => this.warnOnce(m));
       stops.push({
-        offset: Math.max(0, Math.min(100, (k.t / dur) * 100)),
+        offsets: [Math.max(0, Math.min(100, (k.t / dur) * 100))],
         decls: d,
-        easing: nextEasing
-          ? easingCss(nextEasing, (m) => this.warnOnce(m))
-          : undefined,
+        // The shorthand below already says linear.
+        easing: easing === "linear" ? undefined : easing,
       });
     }
     if (stops.length === 0) return null;
 
     const name = this.uniqueId(`${id}-${track.property.toLowerCase()}`, "kf");
-    this.keyframeBlocks.push(emitKeyframes(name, stops));
+    this.keyframeBlocks.push(emitKeyframes({ name, stops }));
     return `${name} ${num(dur, 3)}s linear 1`;
   }
 

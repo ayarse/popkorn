@@ -12,6 +12,8 @@ export interface InputState {
     isDown: boolean;
     // Latched until the loop consumes it, so a tap between frames still edges.
     pressed: boolean;
+    // The mouse is off the canvas: hits nothing, while x/y keep their last value.
+    outside?: boolean;
   };
   scroll: {
     x: number;
@@ -41,17 +43,21 @@ export class InputTracker {
 
   attach(canvas: HTMLCanvasElement): void {
     this.canvas = canvas;
+    this.state.cursor.outside = true;
     canvas.addEventListener("mousemove", this.handleMouseMove);
+    canvas.addEventListener("mouseleave", this.handleMouseLeave);
     canvas.addEventListener("mousedown", this.handleMouseDown);
-    canvas.addEventListener("mouseup", this.handleMouseUp);
+    // On window: a press can be released off the canvas.
+    window.addEventListener("mouseup", this.handleMouseUp);
     window.addEventListener("scroll", this.handleScroll);
   }
 
   detach(): void {
     if (this.canvas) {
       this.canvas.removeEventListener("mousemove", this.handleMouseMove);
+      this.canvas.removeEventListener("mouseleave", this.handleMouseLeave);
       this.canvas.removeEventListener("mousedown", this.handleMouseDown);
-      this.canvas.removeEventListener("mouseup", this.handleMouseUp);
+      window.removeEventListener("mouseup", this.handleMouseUp);
       window.removeEventListener("scroll", this.handleScroll);
     }
     this.canvas = null;
@@ -112,16 +118,24 @@ export class InputTracker {
     if (!scene) return;
     this.state.cursor.x = scene.x;
     this.state.cursor.y = scene.y;
+    this.state.cursor.outside = false;
+    this.onInput?.();
+  };
+
+  private handleMouseLeave = (): void => {
+    this.state.cursor.outside = true;
     this.onInput?.();
   };
 
   private handleMouseDown = (): void => {
+    this.state.cursor.outside = false;
     this.state.cursor.isDown = true;
     this.state.cursor.pressed = true;
     this.onInput?.();
   };
 
   private handleMouseUp = (): void => {
+    if (!this.state.cursor.isDown) return;
     this.state.cursor.isDown = false;
     this.onInput?.();
   };

@@ -56,7 +56,7 @@ export function PlayerPanel({
   selectedSelector,
   onClearSelection,
   onEdit,
-  autoKey,
+  keyTime = null,
   onion = false,
   lockedState = null,
 }: {
@@ -85,7 +85,8 @@ export function PlayerPanel({
   onClearSelection?: () => void;
   /** Applies canvas edits (move/resize/rotate); without it edit mode only selects. */
   onEdit?: OnEdit;
-  autoKey?: boolean;
+  /** Playhead time (ms) edits are keyed at; null with auto-key off. */
+  keyTime?: number | null;
   /** Ghost the poses around the playhead (edit mode). */
   onion?: boolean;
   /** The picked non-default state; canvas moves are refused while it shows. */
@@ -260,7 +261,7 @@ export function PlayerPanel({
             source={source}
             sceneRoot={sceneRoot}
             onEdit={onEdit}
-            autoKey={autoKey}
+            keyTime={keyTime}
             lockedState={lockedState}
           />
         )}

@@ -142,6 +142,22 @@ const partRules = (defs: Rule[], base: string): Rule[] =>
 const ambiguousPart = (base: string): string =>
   `more than one element or symbol part is named ${base}, so it is ambiguous which one is meant; rename one in the source`;
 
+/** `rule`'s block for the pseudo or machine state in `p`. */
+function findState(rule: Rule, p: ParsedSelector): StateRule | undefined {
+  const want = p.state;
+  // An unqualified `:state(name)` block matches a qualified query, as the player resolves it.
+  return rule.states.find((st) =>
+    p.pseudo
+      ? st.state === p.pseudo
+      : st.state === "state" &&
+        st.machineState &&
+        st.machineState.name === want!.name &&
+        (want!.machine === null ||
+          st.machineState.machine === null ||
+          st.machineState.machine === want!.machine),
+  );
+}
+
 /** The rule and optional state block named by `selector`; `defs` holds `@define` roots, whose parts are searched after `rules`. */
 function resolveBlock(
   rules: Rule[],
@@ -184,18 +200,7 @@ function resolveBlock(
       declarations: rule.declarations,
       inDefinition,
     };
-  const want = parsed.state;
-  // An unqualified `:state(name)` block matches a qualified query, as the player resolves it.
-  const sr = rule.states.find((st) =>
-    parsed.pseudo
-      ? st.state === parsed.pseudo
-      : st.state === "state" &&
-        st.machineState &&
-        st.machineState.name === want!.name &&
-        (want!.machine === null ||
-          st.machineState.machine === null ||
-          st.machineState.machine === want!.machine),
-  );
+  const sr = findState(rule, parsed);
   if (!sr)
     return {
       error: `no ${blockSuffix(parsed)} block on '${parsed.base}'`,
@@ -216,6 +221,17 @@ export function resolveDeclarations(
   selector: string,
 ): { declarations: Declaration[] } | { error: string } {
   const r = resolveBlock(rules, selector);
+  return "error" in r ? r : { declarations: r.declarations };
+}
+
+/** `resolveDeclarations` from source text, symbol parts included. */
+export function ruleDeclarations(
+  source: string,
+  selector: string,
+): { declarations: Declaration[] } | { error: string } {
+  const loc = locate(source);
+  if (typeof loc === "string") return { error: loc };
+  const r = resolveBlock(loc.rules, selector, loc.defs);
   return "error" in r ? r : { declarations: r.declarations };
 }
 
@@ -698,20 +714,20 @@ export function nodeCustomProps(source: string): Set<string> {
   return names;
 }
 
-/** What reaches `rule` from elsewhere, weakest first: its `use:` chain, and for a `#x-2` override of a `repeat:` copy the repeated rule. */
-function inheritedDecls(
+/** The rules that reach `rule` from elsewhere, weakest first: its `use:` chain, and for a `#x-2` override of a `repeat:` copy the repeated rule. */
+function inheritedRules(
   source: string,
   rule: Rule,
   rules: Rule[],
   defs: Rule[],
   seen = new Set<Rule>(),
-): Declaration[] {
+): Rule[] {
   if (seen.has(rule)) return [];
   seen.add(rule);
   const find = (p: string) => rule.declarations.find((d) => d.property === p);
-  const from = (r: Rule): Declaration[] => [
-    ...inheritedDecls(source, r, rules, defs, seen),
-    ...r.declarations,
+  const from = (r: Rule): Rule[] => [
+    ...inheritedRules(source, r, rules, defs, seen),
+    r,
   ];
   const use = find("use");
   if (use) {
@@ -729,17 +745,21 @@ function inheritedDecls(
     : [];
 }
 
-/** The declarations the rule `selector` names gets from its symbol or repeated rule; none for a state block. */
+/** The declarations the rule or state block `selector` names gets from its symbol or repeated rule; the block itself may be missing. */
 export function inheritedDeclarations(
   source: string,
   selector: string,
 ): Declaration[] {
   const loc = locate(source);
   if (typeof loc === "string") return [];
-  const b = resolveBlock(loc.rules, selector, loc.defs);
-  return "error" in b || b.state
-    ? []
-    : inheritedDecls(source, b.rule, loc.rules, loc.defs);
+  const parsed = parseSelectorArg(selector);
+  const b = resolveBlock(loc.rules, parsed.base, loc.defs);
+  if ("error" in b) return [];
+  return inheritedRules(source, b.rule, loc.rules, loc.defs).flatMap((r) =>
+    parsed.state || parsed.pseudo
+      ? (findState(r, parsed)?.declarations ?? [])
+      : r.declarations,
+  );
 }
 
 /**
@@ -955,7 +975,7 @@ function plainNumber(v: string): { n: number; unit: string } | null {
   return m ? { n: Number(m[1]), unit: m[2] } : null;
 }
 
-const round2 = (n: number): number => {
+export const round2 = (n: number): number => {
   const r = Math.round(n * 100) / 100;
   return r === 0 ? 0 : r;
 };
@@ -1236,10 +1256,9 @@ function analyze(source: string, selector: string): Analysis | string {
   const b = resolveBlock(loc.rules, parseSelectorArg(selector).base, loc.defs);
   if ("error" in b) return b.error;
   const { rule } = b;
-  const decls = sourceDecls([
-    ...inheritedDecls(source, rule, loc.rules, loc.defs),
-    ...rule.declarations,
-  ]);
+  const chain = [...inheritedRules(source, rule, loc.rules, loc.defs), rule];
+  const states = chain.flatMap((r) => r.states);
+  const decls = sourceDecls(chain.flatMap((r) => r.declarations));
   const last = (prop: string) => {
     const d = lastOf(decls.filter((x) => x.property === prop));
     return d && valueText(source, d);
@@ -1253,7 +1272,7 @@ function analyze(source: string, selector: string): Analysis | string {
   const playing = lastOf(decls.filter(namesAnimation));
   for (const d of [
     ...(playing ? [playing] : []),
-    ...sourceDecls(rule.states.flatMap((s) => s.declarations)).filter(
+    ...sourceDecls(states.flatMap((s) => s.declarations)).filter(
       namesAnimation,
     ),
   ])
@@ -1289,7 +1308,7 @@ function analyze(source: string, selector: string): Analysis | string {
     .join(" ");
   const fns = parseTransformList(tfValue);
   const tfAnimated = TRANSFORM_PROPS.some((p) => animated.has(p));
-  const inStates = rule.states.some((st) =>
+  const inStates = states.some((st) =>
     st.declarations.some((d) => TRANSFORM_PROPS.includes(d.property)),
   );
   const staticBlock = ["translate", "rotate", "scale"].some(has)

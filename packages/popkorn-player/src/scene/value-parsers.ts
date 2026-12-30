@@ -93,7 +93,7 @@ export const GRADIENT_FN = new Set([
   "repeating-conic-gradient",
 ]);
 
-// fill/stroke → its solid or gradient channel; `exclusive` also nulls the other one.
+// fill/stroke → its solid or gradient channel; the other one goes null, or undeclared in a state block (`inState`).
 export function applyPaint(
   target: Pick<
     StateStyles,
@@ -101,18 +101,18 @@ export function applyPaint(
   >,
   prop: "fill" | "stroke",
   value: Value,
-  exclusive: boolean,
+  inState: boolean,
 ): void {
   const paint = parsePaint(value);
+  const gradient = prop === "fill" ? "fillGradient" : "strokeGradient";
+  const other = inState ? undefined : null;
   if (paint?.type === "gradient") {
     // Invalid gradient falls back to no fill.
-    target[prop === "fill" ? "fillGradient" : "strokeGradient"] =
-      paint.gradient;
-    if (exclusive) target[prop] = null;
+    target[gradient] = paint.gradient;
+    target[prop] = other;
   } else if (paint) {
     target[prop] = paint.color;
-    if (exclusive)
-      target[prop === "fill" ? "fillGradient" : "strokeGradient"] = null;
+    target[gradient] = other;
   }
 }
 
@@ -500,7 +500,7 @@ export function parseFilter(value: Value): FilterOp[] | null {
   return ops.length ? ops : null;
 }
 
-// box-shadow → drop-shadow FilterOps; source order = first paints on top.
+// box-shadow → drop-shadow FilterOps; source order = first paints on top. An op's blur is a sigma, half of CSS's box-shadow blur.
 export function parseBoxShadow(value: Value): FilterOp[] | null {
   if (isKeywordValue(value) && value.value === "none") return null;
   // Comma list of shadows, each a space list or a lone value.
@@ -518,7 +518,7 @@ export function parseBoxShadow(value: Value): FilterOp[] | null {
       type: "drop-shadow",
       dx: lengths[0],
       dy: lengths[1],
-      blur: lengths[2] ?? 0,
+      blur: (lengths[2] ?? 0) / 2,
       spread: lengths[3] ?? 0,
       color,
       inset,

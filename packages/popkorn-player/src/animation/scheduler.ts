@@ -165,15 +165,25 @@ export class AnimationScheduler {
 export function computeSceneDuration(root: SceneNode): number {
   if (root.sceneDuration !== null) return root.sceneDuration;
   let max = 0;
-  const visit = (node: SceneNode): void => {
-    for (const a of node.animations) {
-      const iterations = a.iterationCount === Infinity ? 1 : a.iterationCount;
-      const end = a.delay + a.duration * iterations;
-      if (end > max) max = end;
+  // root time = scale * local time + offset
+  const visit = (node: SceneNode, scale: number, offset: number): void => {
+    if (node.timeRemap) {
+      // Nothing under a curve moves once it holds its last stop.
+      const last = node.timeRemap[node.timeRemap.length - 1];
+      max = Math.max(max, scale * last.input + offset);
+      return;
     }
-    for (const child of node.children) visit(child);
+    const at = offset + scale * node.timeOffset;
+    const s = scale / node.timeScale;
+    for (const a of node.animations) {
+      const loops = a.iterationCount === Infinity;
+      const end = s * (a.delay + a.duration * (loops ? 1 : a.iterationCount));
+      // An early start never cuts a looping animation's one counted cycle.
+      max = Math.max(max, end + (loops ? Math.max(0, at) : at));
+    }
+    for (const child of node.children) visit(child, s, at);
   };
-  visit(root);
+  visit(root, 1, 0);
   return max;
 }
 

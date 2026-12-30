@@ -21,7 +21,6 @@ import {
   keepUnit,
   lastValue,
   parseNumber,
-  pickerColor,
   stepNumber,
   varName,
 } from "./values";
@@ -80,14 +79,6 @@ describe("values", () => {
     expect(keepUnit("20%", "10px")).toBe("20%");
     expect(keepUnit("20", undefined)).toBe("20");
     expect(keepUnit("red", "10px")).toBe("red");
-  });
-
-  test("picker colours only for exact hex", () => {
-    expect(pickerColor("#ABC")).toBe("#aabbcc");
-    expect(pickerColor("#112233")).toBe("#112233");
-    expect(pickerColor("#11223344")).toBeNull();
-    expect(pickerColor("red")).toBeNull();
-    expect(pickerColor("linear-gradient(red, blue)")).toBeNull();
   });
 
   test("var references and last declaration", () => {

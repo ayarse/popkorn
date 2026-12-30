@@ -1,17 +1,13 @@
 // New-element geometry for the creation tools: drag boxes, pen paths and the rule text they write.
 
-import type { Box, Pt } from "@/lib/source-edits";
+import { type Box, type Pt, round2 } from "@/lib/source-edits";
 
 /** Visible on light and dark stages; new shapes would otherwise paint nothing (fill defaults to none). */
 export const NEW_PAINT = "#60a5fa";
 /** Side of the shape a plain click creates. */
 export const CLICK_SIZE = 100;
 
-const r2 = (n: number) => {
-  const r = Math.round(n * 100) / 100;
-  return r === 0 ? 0 : r;
-};
-const px = (n: number) => `${r2(n)}px`;
+const px = (n: number) => `${round2(n)}px`;
 
 /** The box a drag from `a` to `b` spans (Shift: a square on the larger side; `fromCentre`: `a` is its centre); a click (`b` null) centres a default box on `a`. */
 export function dragBox(
@@ -114,7 +110,7 @@ export const canClose = (points: PenPoint[]): boolean =>
 export function penD(
   points: PenPoint[],
   closed: boolean,
-  f: (p: Pt) => string = (p) => `${r2(p.x)} ${r2(p.y)}`,
+  f: (p: Pt) => string = (p) => `${round2(p.x)} ${round2(p.y)}`,
 ): string {
   if (!points.length) return "";
   const seg = (a: PenPoint, b: PenPoint) => {
@@ -138,8 +134,8 @@ export function penRule(
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const c = {
-    x: r2((Math.min(...xs) + Math.max(...xs)) / 2),
-    y: r2((Math.min(...ys) + Math.max(...ys)) / 2),
+    x: round2((Math.min(...xs) + Math.max(...xs)) / 2),
+    y: round2((Math.min(...ys) + Math.max(...ys)) / 2),
   };
   const shift = (p: Pt): Pt => ({ x: p.x - c.x, y: p.y - c.y });
   const local = points.map((p) => ({
