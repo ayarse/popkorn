@@ -670,3 +670,37 @@ test("preview pointer: pins :hover/:active styles with no tween, clears and surv
     loop.stop();
   });
 });
+
+test("a trigger fired by a tap's click flips a toggle once, in or across frames", () => {
+  const src = `
+    :root { width: 200px; height: 200px; --tap: trigger; }
+    @machine m {
+      initial: off;
+      state off { to: on when style(--tap: true); }
+      state on { to: off when style(--tap: true); }
+    }
+    #box { type: rect; width: 100px; height: 100px; fill: #fff; }
+  `;
+  for (const quick of [true, false]) {
+    withLiveFrames((frame) => {
+      const { loop } = loopFor(src);
+      const seen: string[] = [];
+      loop.setMachineEventCallback((o) => {
+        if (o.type === "statechange") seen.push(o.to);
+      });
+      loop.setClickCallback(() => loop.getVariableResolver().fire("--tap"));
+      loop.start();
+      const cursor = loop.getInputTracker().getState().cursor;
+      cursor.x = cursor.y = 50;
+      cursor.pressed = true;
+      if (!quick) {
+        cursor.isDown = true;
+        frame(16);
+        cursor.isDown = false;
+      }
+      for (let t = 32; t < 300; t += 16) frame(t);
+      expect(seen).toEqual(["on"]);
+      loop.stop();
+    });
+  }
+});

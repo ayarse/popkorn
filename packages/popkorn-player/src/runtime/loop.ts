@@ -790,16 +790,23 @@ export class RenderLoop {
     t: number,
     events: PointerTriggerEvent[],
   ): MachineOutput[] {
-    const evaluate = (pointerEvents: PointerTriggerEvent[]) =>
+    const evaluate = (
+      pointerEvents: PointerTriggerEvent[],
+      pointerOnly = false,
+    ) =>
       this.machineRunner.evaluate(t, {
         variableResolver: this.variableResolver,
         pointerEvents,
+        pointerOnly,
       });
-    // A tap inside one frame: the state its press enters must still see the release.
+    // A tap inside one frame: the state its press enters must still see the release, and nothing else twice.
     const up = events.findIndex((e) => e.event === "pointerup");
     if (up < 1 || events[up - 1].event !== "pointerdown")
       return evaluate(events);
-    return [...evaluate(events.slice(0, up)), ...evaluate(events.slice(up))];
+    return [
+      ...evaluate(events.slice(0, up)),
+      ...evaluate(events.slice(up), true),
+    ];
   }
 
   /** Pointer edges: machine triggers reuse this frame's hover hit; `popkorn:click` uses full-tree hitTestClick on edges only. */

@@ -30,6 +30,8 @@ export type MachineOutput =
 export interface MachineEvalContext {
   variableResolver: VariableResolver;
   pointerEvents: PointerTriggerEvent[];
+  /** Only pointer transitions may fire. */
+  pointerOnly?: boolean;
 }
 
 interface MachineInstance {
@@ -174,6 +176,7 @@ export class StateMachineRunner {
     ];
 
     for (const tr of ordered) {
+      if (ctx.pointerOnly && tr.trigger?.kind !== "pointer") continue;
       if (!this.triggerFired(tr.trigger, inst, machineTime, ctx)) continue;
       if (!tr.guards.every((g) => this.guardPasses(g, inst, machineTime, ctx)))
         continue;
