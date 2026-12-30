@@ -85,6 +85,13 @@ function App({
     setView(DEFAULT_VIEW);
   }, [scene.currentExample, scene.community?.id, scene.importResult]);
 
+  // The framed workspace shows its first element selected; entering starts with nothing selected.
+  useEffect(() => {
+    if (!intro || !sceneRoot) return;
+    setSelection(selectionAt(sceneRoot, "@0"));
+    return () => setSelection(null);
+  }, [intro, sceneRoot, setSelection]);
+
   // A rebuild keeps the selected node if it still exists.
   useEffect(() => {
     if (!sceneRoot) return;
@@ -105,11 +112,13 @@ function App({
   const isMobile = useIsMobile();
   // Edit mode is desktop-only.
   const [storedMode, setStoredMode] = useState<Mode>("prompt");
-  const mode: Mode = isMobile ? "prompt" : storedMode;
+  // The landing page frames the workspace in Edit mode: canvas, inspector and timeline, no header or source.
+  const mode: Mode = isMobile ? "prompt" : intro ? "edit" : storedMode;
   const editing = mode === "edit";
   const editingRef = useRef(editing);
   editingRef.current = editing;
-  const [panelTab, setPanelTab] = useState<PanelTab>("copilot");
+  const [storedTab, setPanelTab] = useState<PanelTab>("copilot");
+  const panelTab = intro ? "inspector" : storedTab;
   const [autoKey, setAutoKeyState] = useState(false);
   const setAutoKey = (on: boolean) => {
     setAutoKeyState(on);
@@ -269,7 +278,8 @@ function App({
   }, []);
 
   // Source starts collapsed: the canvas comes first.
-  const [sourceCollapsed, setSourceCollapsedState] = useState(true);
+  const [storedCollapsed, setSourceCollapsedState] = useState(true);
+  const sourceCollapsed = intro || storedCollapsed;
 
   const setSourceCollapsed = (collapsed: boolean) => {
     setSourceCollapsedState(collapsed);
@@ -305,16 +315,18 @@ function App({
   return (
     <TooltipProvider delayDuration={400}>
       <div className="flex h-full flex-col bg-background text-foreground">
-        <AppHeader
-          currentExample={scene.currentExample}
-          onSelectExample={scene.selectExample}
-          community={scene.community}
-          importResult={scene.importResult}
-          onDismissImport={scene.dismissImport}
-          onImport={() => setShowImport(true)}
-          onShare={() => setShowShare(true)}
-          onOpenCopilot={() => setCopilotOpen(true)}
-        />
+        {!intro && (
+          <AppHeader
+            currentExample={scene.currentExample}
+            onSelectExample={scene.selectExample}
+            community={scene.community}
+            importResult={scene.importResult}
+            onDismissImport={scene.dismissImport}
+            onImport={() => setShowImport(true)}
+            onShare={() => setShowShare(true)}
+            onOpenCopilot={() => setCopilotOpen(true)}
+          />
+        )}
 
         {/* DOM order is fixed [editor | divider | player] so neither panel
             remounts on a breakpoint change; mobile stacks the player on top
@@ -447,7 +459,8 @@ function App({
               trackOnce("edit", { source: "timeline" });
               scene.replaceSource(next, key);
             }}
-            selectedKey={selection?.key ?? null}
+            // Its row scrolls into view, which would scroll the landing page.
+            selectedKey={intro ? null : (selection?.key ?? null)}
             selectedKeys={selected.map((s) => s.key)}
             onSelectSelector={(sel, key, toggle) => {
               const s = (sceneRoot &&
@@ -473,22 +486,24 @@ function App({
             controlRef={timelineRef}
             view={view}
             onView={setView}
+            alwaysOpen={intro}
           />
         )}
 
         {(showImport || importOpen) && (
           <ImportModal
-            onFile={(file) => {
-              void scene.importFile(file).then((ok) => {
-                if (ok) closeImport(true);
-              });
+            onFile={async (file) => {
+              const ok = await scene.importFile(file);
+              if (ok) closeImport(true);
+              return ok;
             }}
-            onText={(text) => {
-              void scene.importText(text).then((ok) => {
-                if (ok) closeImport(true);
-              });
+            onText={async (text) => {
+              const ok = await scene.importText(text);
+              if (ok) closeImport(true);
+              return ok;
             }}
             onClose={() => closeImport(false)}
+            error={scene.error}
           />
         )}
 

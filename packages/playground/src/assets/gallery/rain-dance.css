@@ -1,0 +1,335 @@
+/* Boy dancing in the rain. Author: Claude Opus 5.5 — one-shot generation. */
+:root {
+  width: 600px;
+  height: 600px;
+  --ink: #1b2236;
+  --coat-hi: #ffe27a;
+  --coat-lo: #f2a900;
+  --boot: #e0463f;
+  --boot-dark: #a82c2a;
+  --pants: #2f3f74;
+  --skin: #f5c9a3;
+  --hair: #4a2e1e;
+  --rain: rgba(205, 222, 255, 0.55);
+}
+
+@keyframes fall {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-70px, 720px); }
+}
+@keyframes ripple {
+  0% { transform: scale(0.1, 0.1); opacity: 0.9; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { transform: scale(1.5, 1.5); opacity: 0; }
+}
+@keyframes glow {
+  0% { opacity: 0.85; }
+  47% { opacity: 0.85; }
+  50% { opacity: 0.6; }
+  53% { opacity: 0.9; }
+  100% { opacity: 0.85; }
+}
+@keyframes hop {
+  0% { transform: translate(0px, 0px) scale(1.08, 0.92); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  8% { transform: translate(0px, -5px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
+  25% { transform: translate(0px, -20px) scale(1, 1); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  50% { transform: translate(0px, 0px) scale(1.08, 0.92); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  58% { transform: translate(0px, -5px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
+  75% { transform: translate(0px, -20px) scale(1, 1); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  100% { transform: translate(0px, 0px) scale(1.08, 0.92); }
+}
+@keyframes sway {
+  0% { transform: rotate(-6deg); animation-timing-function: ease-in-out; }
+  50% { transform: rotate(6deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(-6deg); }
+}
+@keyframes kick-r {
+  0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  22% { transform: rotate(-42deg); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  50% { transform: rotate(0deg); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes kick-l {
+  0% { transform: rotate(0deg); }
+  50% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  72% { transform: rotate(42deg); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes wave {
+  0% { transform: rotate(35deg); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+  30% { transform: rotate(125deg); animation-timing-function: ease-in-out; }
+  45% { transform: rotate(105deg); animation-timing-function: ease-in-out; }
+  60% { transform: rotate(130deg); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  100% { transform: rotate(35deg); }
+}
+@keyframes pump {
+  0% { transform: rotate(0deg); animation-timing-function: ease-out; }
+  25% { transform: rotate(-12deg); animation-timing-function: ease-in; }
+  50% { transform: rotate(0deg); animation-timing-function: ease-out; }
+  75% { transform: rotate(-12deg); animation-timing-function: ease-in; }
+  100% { transform: rotate(0deg); }
+}
+@keyframes twirl {
+  0% { transform: rotate(10deg); animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1); }
+  50% { transform: rotate(-10deg); animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1); }
+  100% { transform: rotate(10deg); }
+}
+@keyframes nod {
+  0% { transform: rotate(5deg); animation-timing-function: ease-in-out; }
+  50% { transform: rotate(-5deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(5deg); }
+}
+@keyframes tuft {
+  0% { transform: rotate(-14deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  25% { transform: rotate(12deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  50% { transform: rotate(-14deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  75% { transform: rotate(12deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  100% { transform: rotate(-14deg); }
+}
+@keyframes sing {
+  0% { d: 'M -9 7 Q 0 21 9 7 Q 0 10 -9 7 Z'; }
+  25% { d: 'M -7 8 Q 0 15 7 8 Q 0 10 -7 8 Z'; }
+  50% { d: 'M -9 7 Q 0 21 9 7 Q 0 10 -9 7 Z'; }
+  75% { d: 'M -7 8 Q 0 15 7 8 Q 0 10 -7 8 Z'; }
+  100% { d: 'M -9 7 Q 0 21 9 7 Q 0 10 -9 7 Z'; }
+}
+@keyframes swish {
+  0% { d: 'M -22 -150 C -30 -128 -36 -102 -38 -70 Q 4 -60 46 -76 C 40 -104 30 -130 22 -150 Q 0 -156 -22 -150 Z'; animation-timing-function: ease-in-out; }
+  50% { d: 'M -22 -150 C -30 -130 -40 -104 -46 -76 Q -4 -60 38 -70 C 36 -102 30 -128 22 -150 Q 0 -156 -22 -150 Z'; animation-timing-function: ease-in-out; }
+  100% { d: 'M -22 -150 C -30 -128 -36 -102 -38 -70 Q 4 -60 46 -76 C 40 -104 30 -130 22 -150 Q 0 -156 -22 -150 Z'; }
+}
+@keyframes fly {
+  0% { transform: translate(0px, -2px) scale(0.3, 0.3); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  22% { transform: translate(0px, -30px) scale(1, 1); opacity: 0.8; animation-timing-function: ease-in; }
+  34% { transform: translate(0px, -36px) scale(0.6, 0.6); opacity: 0; }
+  100% { transform: translate(0px, -36px) scale(0.6, 0.6); opacity: 0; }
+}
+@keyframes splash-ring {
+  0% { transform: scale(0.2, 0.2); opacity: 0.9; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  45% { transform: scale(1.6, 1.6); opacity: 0; }
+  100% { transform: scale(1.6, 1.6); opacity: 0; }
+}
+
+@define splash-drop {
+  transform: rotate(calc((sibling-index() - 3.5) * 26deg));
+  > #bead { type: ellipse; rx: 2.5px; ry: 4px; fill: #cfe3ff; animation: fly 1.6s infinite; }
+}
+
+/* ---------- backdrop ---------- */
+#sky { type: rect; x: 0px; y: 0px; width: 600px; height: 600px; fill: linear-gradient(from 0px 0px to 0px 500px, #141b31, #2f3d5e 70%, #46587c); }
+
+#city {
+  type: path;
+  d: 'M 0 480 L 0 360 L 40 360 L 40 330 L 90 330 L 90 380 L 130 380 L 130 300 L 150 290 L 170 300 L 170 400 L 210 400 L 210 350 L 260 350 L 260 410 L 330 410 L 330 340 L 370 340 L 370 310 L 410 310 L 410 370 L 450 370 L 450 320 L 500 320 L 500 390 L 540 390 L 540 345 L 600 345 L 600 480 Z';
+  fill: #232c46;
+}
+#windows {
+  fill: #f6d77a;
+  opacity: 0.55;
+  > #w1 { type: rect; x: 52px; y: 345px; width: 8px; height: 10px; fill: #f6d77a; }
+  > #w2 { type: rect; x: 70px; y: 365px; width: 8px; height: 10px; fill: #f6d77a; }
+  > #w3 { type: rect; x: 143px; y: 315px; width: 8px; height: 10px; fill: #f6d77a; }
+  > #w4 { type: rect; x: 380px; y: 325px; width: 8px; height: 10px; fill: #f6d77a; }
+  > #w5 { type: rect; x: 392px; y: 350px; width: 8px; height: 10px; fill: #f6d77a; }
+  > #w6 { type: rect; x: 462px; y: 336px; width: 8px; height: 10px; fill: #f6d77a; }
+  > #w7 { type: rect; x: 555px; y: 360px; width: 8px; height: 10px; fill: #f6d77a; }
+  > #w8 { type: rect; x: 225px; y: 365px; width: 8px; height: 10px; fill: #f6d77a; }
+}
+
+#ground { type: rect; x: 0px; y: 470px; width: 600px; height: 130px; fill: linear-gradient(from 0px 470px to 0px 600px, #2c3552, #151a2a); }
+#curb { type: rect; x: 0px; y: 468px; width: 600px; height: 5px; fill: #3b4666; }
+
+/* ---------- street lamp ---------- */
+#lamp-glow {
+  type: circle; cx: 96px; cy: 214px; r: 170px;
+  fill: radial-gradient(circle 170px at 96px 214px, rgba(255, 214, 140, 0.42), rgba(255, 214, 140, 0) 100%);
+  animation: glow 4.8s infinite;
+}
+#lamp-cone {
+  type: path;
+  d: 'M 84 222 L 108 222 L 190 490 L 2 490 Z';
+  fill: linear-gradient(from 0px 222px to 0px 490px, rgba(255, 220, 150, 0.22), rgba(255, 220, 150, 0));
+  animation: glow 4.8s infinite;
+}
+#lamp-pole { type: rect; x: 92px; y: 214px; width: 8px; height: 258px; fill: #10152a; }
+#lamp-base { type: path; d: 'M 84 472 L 88 452 L 104 452 L 108 472 Z'; fill: #10152a; }
+#lamp-head { type: path; d: 'M 78 216 L 114 216 L 106 196 L 86 196 Z'; fill: #10152a; }
+#lamp-bulb { type: ellipse; cx: 96px; cy: 219px; rx: 13px; ry: 4px; fill: #fff1c4; }
+
+/* ---------- puddle ---------- */
+#puddle {
+  type: path;
+  d: 'M 140 500 C 150 478 260 474 320 476 C 400 478 470 484 468 500 C 466 516 380 522 300 522 C 210 522 132 516 140 500 Z';
+  fill: linear-gradient(from 0px 476px to 0px 522px, #5a7cb0, #2d4674);
+  opacity: 0.85;
+}
+#puddle-shine { type: path; d: 'M 180 492 Q 250 482 330 484'; fill: none; stroke: rgba(255, 255, 255, 0.35); stroke-width: 2; stroke-linecap: round; }
+#lamp-reflect { type: ellipse; cx: 170px; cy: 506px; rx: 22px; ry: 4px; fill: rgba(255, 230, 160, 0.5); filter: blur(3px); }
+
+#ripples {
+  > #rip {
+    repeat: 7;
+    transform: translate(random(per-element, 170px, 440px), random(per-element, 486px, 514px));
+    > #rip-ring {
+      type: ellipse; rx: 16px; ry: 4px;
+      fill: none; stroke: rgba(210, 228, 255, 0.8); stroke-width: 1.2;
+      animation: ripple 1.2s infinite;
+      animation-delay: random(per-element, -1.2s, 0s);
+    }
+  }
+}
+
+/* ---------- rain (behind the boy) ---------- */
+#rain {
+  > #drop {
+    repeat: 90;
+    transform: translate(random(per-element, -20px, 700px), random(per-element, -720px, 0px));
+    > #streak {
+      type: path; d: 'M 0 0 L -2 18';
+      fill: none; stroke: var(--rain); stroke-width: 1.4; stroke-linecap: round;
+      opacity: random(per-element, 0.35, 1);
+      animation: fall 0.8s linear infinite;
+      animation-delay: random(per-element, -0.8s, 0s);
+    }
+  }
+}
+
+/* ---------- the boy ---------- */
+#boy {
+  transform: translate(300px, 498px);
+
+  > #shadow { type: ellipse; cx: 0px; cy: 0px; rx: 46px; ry: 6px; fill: rgba(10, 16, 34, 0.45); }
+
+  > #splash-l {
+    transform: translate(-20px, 0px);
+    > #ring-l { type: ellipse; rx: 26px; ry: 5px; fill: none; stroke: rgba(210, 228, 255, 0.9); stroke-width: 1.5; animation: splash-ring 1.6s infinite; }
+    > #fan-l { > #d { repeat: 6; use: splash-drop; } }
+  }
+  > #splash-r {
+    transform: translate(20px, 0px);
+    > #ring-r { type: ellipse; rx: 26px; ry: 5px; fill: none; stroke: rgba(210, 228, 255, 0.9); stroke-width: 1.5; animation: splash-ring 1.6s infinite; animation-delay: -0.8s; }
+    > #fan-r { time-offset: 0.8s; > #e { repeat: 6; use: splash-drop; } }
+  }
+
+  > #hop {
+    animation: hop 1.6s infinite;
+    > #sway {
+      animation: sway 3.2s infinite;
+
+      /* legs */
+      > #leg-l {
+        transform: translate(-12px, -80px);
+        > #leg-l-kick {
+          animation: kick-l 1.6s infinite;
+          > #pants-l { type: path; d: 'M -7 0 L 7 0 L 6 56 L -6 56 Z'; fill: var(--pants); }
+          > #boot-l { type: path; d: 'M 8 46 L -8 46 L -9 66 C -17 67 -21 72 -21 80 L 9 80 Z'; fill: linear-gradient(from -20px 46px to 10px 80px, #f26058, #c73a34); }
+          > #cuff-l { type: rect; x: -10px; y: 44px; width: 20px; height: 6px; rx: 2px; fill: var(--boot-dark); }
+          > #sole-l { type: rect; x: -22px; y: 77px; width: 32px; height: 4px; rx: 2px; fill: #2a1a1f; }
+        }
+      }
+      > #leg-r {
+        transform: translate(12px, -80px);
+        > #leg-r-kick {
+          animation: kick-r 1.6s infinite;
+          > #pants-r { type: path; d: 'M -7 0 L 7 0 L 6 56 L -6 56 Z'; fill: var(--pants); }
+          > #boot-r { type: path; d: 'M -8 46 L 8 46 L 9 66 C 17 67 21 72 21 80 L -9 80 Z'; fill: linear-gradient(from -8px 46px to 20px 80px, #f26058, #c73a34); }
+          > #cuff-r { type: rect; x: -10px; y: 44px; width: 20px; height: 6px; rx: 2px; fill: var(--boot-dark); }
+          > #sole-r { type: rect; x: -10px; y: 77px; width: 32px; height: 4px; rx: 2px; fill: #2a1a1f; }
+        }
+      }
+
+      /* waving arm, behind the coat */
+      > #arm-l {
+        transform: translate(-20px, -142px);
+        > #arm-l-wave {
+          animation: wave 1.6s infinite;
+          animation-delay: -0.1s;
+          > #sleeve-l { type: path; d: 'M -8 0 C -9 14 -8 26 -6 38 L 6 38 C 7 26 8 14 8 0 Z'; fill: var(--coat-lo); }
+          > #cuff-lh { type: rect; x: -7px; y: 34px; width: 14px; height: 5px; rx: 2px; fill: #d99500; }
+          > #hand-l { type: circle; cx: 0px; cy: 44px; r: 7px; fill: var(--skin); }
+        }
+      }
+
+      /* coat */
+      > #hood { type: path; d: 'M -24 -150 Q 0 -140 24 -150 L 20 -158 Q 0 -150 -20 -158 Z'; fill: #d99500; }
+      > #coat {
+        type: path;
+        d: 'M -22 -150 C -30 -128 -36 -102 -38 -70 Q 4 -60 46 -76 C 40 -104 30 -130 22 -150 Q 0 -156 -22 -150 Z';
+        fill: linear-gradient(from -30px -150px to 40px -70px, #ffe27a, #f2a900);
+        animation: swish 3.2s infinite;
+      }
+      > #placket { type: path; d: 'M 2 -148 L 3 -68'; fill: none; stroke: #d99500; stroke-width: 1.5; }
+      > #btn1 { type: circle; cx: 7px; cy: -132px; r: 2.5px; fill: #2c3a6b; }
+      > #btn2 { type: circle; cx: 7px; cy: -114px; r: 2.5px; fill: #2c3a6b; }
+      > #btn3 { type: circle; cx: 7px; cy: -96px; r: 2.5px; fill: #2c3a6b; }
+      > #pocket { type: path; d: 'M -28 -96 L -12 -96 L -13 -84 L -27 -84 Z'; fill: none; stroke: #d99500; stroke-width: 1.5; stroke-linejoin: round; }
+
+      /* head */
+      > #head {
+        transform: translate(0px, -176px);
+        > #head-nod {
+          animation: nod 1.6s infinite;
+          animation-delay: -0.12s;
+          > #neck { type: rect; x: -6px; y: 18px; width: 12px; height: 12px; fill: #e2ae86; }
+          > #ear-l { type: circle; cx: -26px; cy: 2px; r: 6px; fill: #eab893; }
+          > #ear-r { type: circle; cx: 26px; cy: 2px; r: 6px; fill: #eab893; }
+          > #face { type: circle; cx: 0px; cy: 0px; r: 26px; fill: radial-gradient(circle 34px at 0px 0px from -8px -10px, #fbdcbf, #eab58c 100%); }
+          > #hair { type: path; d: 'M -27 0 C -30 -28 -12 -34 2 -32 C 20 -32 32 -22 27 0 C 22 -12 14 -18 4 -15 C -6 -20 -18 -14 -27 0 Z'; fill: var(--hair); }
+          > #tuft-pivot {
+            transform: translate(2px, -30px);
+            > #tuft-swing {
+              animation: tuft 1.6s infinite;
+              animation-delay: -0.06s;
+              > #tuft-shape { type: path; d: 'M -5 2 C -6 -8 0 -14 8 -16 C 4 -10 4 -4 5 2 Z'; fill: var(--hair); }
+            }
+          }
+          > #eye-l { type: path; d: 'M -15 -1 Q -10 -7 -5 -1'; fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+          > #eye-r { type: path; d: 'M 5 -1 Q 10 -7 15 -1'; fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+          > #cheek-l { type: ellipse; cx: -15px; cy: 7px; rx: 5px; ry: 3px; fill: #f08a8a; opacity: 0.55; }
+          > #cheek-r { type: ellipse; cx: 15px; cy: 7px; rx: 5px; ry: 3px; fill: #f08a8a; opacity: 0.55; }
+          > #mouth { type: path; d: 'M -9 7 Q 0 21 9 7 Q 0 10 -9 7 Z'; fill: #7c2b33; animation: sing 1.6s infinite; }
+        }
+      }
+
+      /* umbrella arm, in front */
+      > #arm-r {
+        transform: translate(20px, -142px) rotate(-150deg);
+        > #arm-r-pump {
+          animation: pump 1.6s infinite;
+          animation-delay: -0.05s;
+          > #umbrella {
+            transform: translate(0px, 42px) rotate(135deg);
+            > #umbrella-twirl {
+              animation: twirl 3.2s infinite;
+              animation-delay: -0.15s;
+              > #shaft { type: path; d: 'M 0 18 L 0 -98'; fill: none; stroke: #3a2a26; stroke-width: 2.5; stroke-linecap: round; }
+              > #handle { type: path; d: 'M 0 14 L 0 22 Q 0 30 -7 30 Q -13 30 -13 23'; fill: none; stroke: #6b3b2a; stroke-width: 4; stroke-linecap: round; }
+              > #canopy { type: path; d: 'M -80 -48 C -77 -76 -38.5 -90 0 -90 C 38.5 -90 77 -76 80 -48 Q 60 -60 40 -48 Q 20 -60 0 -48 Q -20 -60 -40 -48 Q -60 -60 -80 -48 Z'; fill: #e0475a; }
+              > #panel-a { type: path; d: 'M 0 -90 Q -26 -82 -40 -48 Q -20 -60 0 -48 Z'; fill: #fbeedd; }
+              > #panel-b { type: path; d: 'M 0 -90 C 38.5 -90 77 -76 80 -48 Q 60 -60 40 -48 Q 26 -82 0 -90 Z'; fill: #fbeedd; }
+              > #canopy-shade { type: path; d: 'M -80 -48 C -77 -76 -38.5 -90 0 -90 C 38.5 -90 77 -76 80 -48 Q 60 -60 40 -48 Q 20 -60 0 -48 Q -20 -60 -40 -48 Q -60 -60 -80 -48 Z'; fill: linear-gradient(from -60px -90px to 70px -48px, rgba(255, 255, 255, 0.28), rgba(40, 10, 40, 0.28)); }
+              > #ribs { type: path; d: 'M 0 -90 Q -26 -82 -40 -48 M 0 -90 Q 26 -82 40 -48'; fill: none; stroke: rgba(120, 30, 50, 0.45); stroke-width: 1.2; }
+              > #tip { type: path; d: 'M 0 -90 L 0 -100'; fill: none; stroke: #3a2a26; stroke-width: 3; stroke-linecap: round; }
+            }
+          }
+          > #sleeve-r { type: path; d: 'M -8 0 C -9 14 -8 26 -6 38 L 6 38 C 7 26 8 14 8 0 Z'; fill: var(--coat-hi); }
+          > #cuff-rh { type: rect; x: -7px; y: 34px; width: 14px; height: 5px; rx: 2px; fill: #e8a400; }
+          > #hand-r { type: circle; cx: 0px; cy: 44px; r: 7px; fill: var(--skin); }
+        }
+      }
+    }
+  }
+}
+
+/* sparse foreground rain */
+#rain-front {
+  > #fdrop {
+    repeat: 18;
+    transform: translate(random(per-element, -20px, 700px), random(per-element, -720px, 0px));
+    > #fstreak {
+      type: path; d: 'M 0 0 L -3 26';
+      fill: none; stroke: rgba(225, 235, 255, 0.7); stroke-width: 2; stroke-linecap: round;
+      animation: fall 0.6s linear infinite;
+      animation-delay: random(per-element, -0.6s, 0s);
+    }
+  }
+}

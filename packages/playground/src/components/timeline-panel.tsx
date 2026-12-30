@@ -103,6 +103,7 @@ export function TimelinePanel({
   controlRef,
   view = DEFAULT_VIEW,
   onView,
+  alwaysOpen = false,
 }: {
   player: PopkornPlayer | null;
   /** The built scene; in edit mode its unanimated nodes get rows too. */
@@ -129,8 +130,11 @@ export function TimelinePanel({
   /** Edit mode's picked state; a machine state lays the timeline out from its entry. */
   view?: EditView;
   onView?: (view: EditView) => void;
+  /** Shows the rows whatever the toggle says. */
+  alwaysOpen?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [toggled, setExpanded] = useState(false);
+  const expanded = alwaysOpen || toggled;
   const [height, setHeight] = useState(readHeight);
   const resize = useRef<{ y: number; h: number } | null>(null);
   const saveHeight = (h: number) => {

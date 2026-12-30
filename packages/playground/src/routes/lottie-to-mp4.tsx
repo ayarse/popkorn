@@ -6,8 +6,8 @@ export const Route = createFileRoute("/lottie-to-mp4")({
   head: () =>
     landingHead(
       "/lottie-to-mp4",
-      "Lottie to MP4 and GIF Converter, Free and Online | Popkorn",
-      "Convert a Lottie JSON animation to MP4 video or GIF in your browser. Tweak colors and timing first, by hand or with your AI agent. Free, open source, nothing uploaded.",
+      "Lottie to MP4 Converter, Free and Online | Popkorn",
+      "Convert a Lottie JSON animation to MP4 video in your browser, at any length and up to 3x size. Change colors and timing first if you like. Free, no sign-up, nothing uploaded.",
       MP4_FAQ,
     ),
   component: LottieToMp4,
@@ -16,8 +16,8 @@ export const Route = createFileRoute("/lottie-to-mp4")({
 function LottieToMp4() {
   return (
     <Landing
-      heading="Lottie to MP4 and GIF converter"
-      lede="Turn a Lottie JSON file into an MP4 video or an animated GIF, right in your browser. Nothing is uploaded, and you can adjust the animation before you export it."
+      heading="Lottie to MP4 converter"
+      lede="Turn a Lottie JSON file into an MP4 video for social posts, slides or a video editor. It runs in your browser, uploads nothing, and lets you adjust the animation first."
       faq={MP4_FAQ}
     >
       <LottieDropZone />
@@ -37,14 +37,18 @@ function LottieToMp4() {
             and describe the change.
           </li>
           <li>
-            Open Export and choose MP4 or GIF, pick the output scale, and
-            download the file. Export → Lottie (.json) saves the edited
-            animation too.
+            Open Export, choose MP4, pick 1x, 2x or 3x size, and download the
+            file. Export → Lottie (.json) saves the edited animation too.
           </li>
         </ol>
         <p>
           Popkorn renders every frame itself and encodes the video in your
-          browser, so the result matches what you see in the workspace.
+          browser, so the result matches what you see in the workspace. Need a
+          transparent background or an image that plays anywhere? Use the{" "}
+          <Link to="/lottie-to-gif" className="underline">
+            Lottie to GIF converter
+          </Link>
+          .
         </p>
         <p className="pt-2">
           <Link

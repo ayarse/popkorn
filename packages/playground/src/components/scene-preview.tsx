@@ -1,5 +1,14 @@
+import type { PopkornPlayer } from "@popkorn/player";
 import { ClientOnly } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { loadExampleSource } from "@/examples";
 import { sceneAspect } from "@/lib/scene-aspect";
 import { getScene } from "@/lib/scenes";
@@ -18,7 +27,11 @@ type PreviewProps = {
   source?: string;
   sceneId?: string;
   exampleKey?: string;
+  /** Loads the CSS from anywhere else; pass a stable function. */
+  load?: () => Promise<string>;
   aspect?: number;
+  /** Changes the scene's CSS before it plays; a new `edit` keeps the play position. */
+  edit?: (css: string) => string;
   onError?: (error: Error) => void;
 };
 
@@ -79,16 +92,30 @@ function Preview({
   source,
   sceneId,
   exampleKey,
+  load,
   aspect,
+  edit,
   onError,
 }: PreviewProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const player = useRef<PopkornPlayer | null>(null);
+  const resumeAt = useRef(0);
   const [fetched, setCss] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   // An inline `source` stays live (docs edit it in place); a fetched one loads once.
-  const css = source ?? fetched;
+  const original = source ?? fetched;
+  const css = useMemo(
+    () => (original && edit ? edit(original) : original),
+    [original, edit],
+  );
   const cssAspect = useMemo(() => (css ? sceneAspect(css) : null), [css]);
   const [visible, setVisible] = useState(false);
+
+  // Runs before MotionCanvas hands the player its new source.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per edited source
+  useLayoutEffect(() => {
+    resumeAt.current = (edit && player.current?.currentTime) || 0;
+  }, [css]);
 
   useEffect(() => {
     const el = ref.current;
@@ -103,14 +130,14 @@ function Preview({
 
   useEffect(() => {
     if (!visible || css || failed) return;
-    const load = sceneId
+    const loading = sceneId
       ? getScene({ data: sceneId }).then((s) => s?.css)
       : exampleKey
         ? loadExampleSource(exampleKey)
-        : undefined;
-    if (!load) return;
+        : load?.();
+    if (!loading) return;
     let ignore = false;
-    load
+    loading
       .then((next) => {
         if (ignore) return;
         if (next) setCss(next);
@@ -122,7 +149,7 @@ function Preview({
     return () => {
       ignore = true;
     };
-  }, [visible, css, failed, sceneId, exampleKey]);
+  }, [visible, css, failed, sceneId, exampleKey, load]);
 
   return (
     <Box
@@ -141,6 +168,12 @@ function Preview({
             <MotionCanvas
               source={css}
               onError={onError}
+              onPlayerReady={(p) => {
+                player.current = p;
+              }}
+              onSceneReady={() => {
+                if (resumeAt.current) player.current?.seek(resumeAt.current);
+              }}
               controls={false}
               loop
               fit="contain"

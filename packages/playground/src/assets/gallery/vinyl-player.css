@@ -1,0 +1,390 @@
+/* Author: AI Generated (Opus 5.5) */
+/* Prompt: Generate a richly animated premium isometric vinyl record player in
+   burgundy, charcoal, and warm cream. Choreograph a complete playback sequence:
+   an illustrated sleeve slides into view, the record emerges with a slight
+   wobble, lifts above the platter, and settles onto the spindle. The platter
+   accelerates gradually, reflections sweep across the grooves, and the tonearm
+   lifts, swings into position, and gently lowers. While playing, animate
+   bouncing level meters, a softly pulsing power light, vibrating speaker cones,
+   and rhythmic sound-wave arcs. Clicking the record pauses playback with
+   believable deceleration; clicking again resumes it. At the end, the tonearm
+   returns, the record lifts back into its sleeve, and the sequence loops
+   seamlessly. Use crisp vector shapes, convincing isometric depth, subtle
+   shadows, and carefully staggered motion. */
+/* Isometric turntable — click the record to pause / resume */
+:root {
+  width: 960px;
+  height: 640px;
+  background: #f3eadb;
+  --wine: #8b2432;
+  --coal: #2a2729;
+  --cream: #f1e3c8;
+}
+
+@machine deck {
+  initial: intro;
+  state intro   { to: playing on complete; }
+  state playing {
+    to: braking on click(#recFly);
+    to: outro when style(state-time > 12s);
+  }
+  state braking { to: paused on complete; }
+  state paused  { to: spinup on click(#recFly); }
+  state spinup  { to: playing on complete; }
+  state outro   { to: intro on complete; }
+}
+
+/* platter + record: quadratic ramps whose end speed matches the 1.8s/rev cruise */
+@keyframes spin      { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+@keyframes spinUp    { 0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); } 100% { transform: rotate(180deg); } }
+@keyframes spinDown  { 0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); } 100% { transform: rotate(180deg); } }
+@keyframes sheenSweep { 0% { transform: rotate(0deg); } 25% { transform: rotate(18deg); } 75% { transform: rotate(-18deg); } 100% { transform: rotate(0deg); } }
+
+@keyframes sleeveIn  { 0% { transform: translate(-260px, -150px); opacity: 0; animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1); } 15% { transform: translate(0px, 0px); opacity: 1; } 100% { transform: translate(0px, 0px); opacity: 1; } }
+@keyframes sleeveOut { 0% { transform: translate(0px, 0px); opacity: 1; } 86% { transform: translate(0px, 0px); opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); } 100% { transform: translate(-260px, -150px); opacity: 0; } }
+
+@keyframes recEmerge {
+  0%, 16.7% { transform: translate(105px, 105px); animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+  28.5% { transform: translate(105px, -108px); animation-timing-function: ease-in-out; }
+  31.7% { transform: translate(105px, -100px); }
+  100%  { transform: translate(105px, -100px); }
+}
+@keyframes recEmergeVis { 0%, 31.6% { opacity: 1; } 31.7%, 100% { opacity: 0; } }
+@keyframes recTuck {
+  0%, 70% { transform: translate(105px, -100px); animation-timing-function: cubic-bezier(0.5, 0, 0.4, 1); }
+  84%, 100% { transform: translate(105px, 105px); }
+}
+@keyframes recTuckVis { 0%, 69.9% { opacity: 0; } 70%, 100% { opacity: 1; } }
+
+@keyframes recIntro {
+  0%, 31.7% { transform: translate(137.93px, 162.5px) rotate(0deg) scale(0.866, 1) skewY(26.565deg); }
+  34%   { transform: translate(137.93px, 162.5px) rotate(-4deg) scale(0.866, 1) skewY(26.565deg); }
+  36.5% { transform: translate(137.93px, 162.5px) rotate(3deg) scale(0.866, 1) skewY(26.565deg); }
+  38.5% { transform: translate(137.93px, 162.5px) rotate(-1.2deg) scale(0.866, 1) skewY(26.565deg); }
+  40%   { transform: translate(137.93px, 162.5px) rotate(0deg) scale(0.866, 1) skewY(26.565deg); animation-timing-function: ease-in-out; }
+  49%   { transform: translate(300px, 150px) scale(1.05, 0.85) skewY(12deg) rotate(0deg); animation-timing-function: ease-in-out; }
+  58.3% { transform: translate(449.69px, 247.5px) scale(1.2247, 0.7071) skewY(0deg); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  63%   { transform: translate(449.69px, 304.5px) scale(1.2247, 0.7071) skewY(0deg); animation-timing-function: ease-out; }
+  65.5% { transform: translate(449.69px, 301.5px) scale(1.2247, 0.7071) skewY(0deg); animation-timing-function: ease-in; }
+  68.3%, 100% { transform: translate(449.69px, 304.5px) scale(1.2247, 0.7071) skewY(0deg); }
+}
+@keyframes recIntroVis { 0%, 31.6% { opacity: 0; } 31.7%, 100% { opacity: 1; } }
+@keyframes recOutro {
+  0%, 40% { transform: translate(449.69px, 304.5px) scale(1.2247, 0.7071) skewY(0deg); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  50% { transform: translate(449.69px, 247.5px) scale(1.2247, 0.7071) skewY(0deg); animation-timing-function: ease-in-out; }
+  60% { transform: translate(300px, 150px) scale(1.05, 0.85) skewY(12deg); animation-timing-function: ease-in-out; }
+  70%, 100% { transform: translate(137.93px, 162.5px) scale(0.866, 1) skewY(26.565deg); }
+}
+@keyframes recOutroVis { 0%, 69.9% { opacity: 1; } 70%, 100% { opacity: 0; } }
+@keyframes recShadowIn  { 0%, 49% { opacity: 0; } 58.3% { opacity: 0.22; } 63% { opacity: 0.45; } 66% { opacity: 0.45; } 68.3%, 100% { opacity: 0; } }
+@keyframes recShadowOut { 0%, 40% { opacity: 0.45; } 50% { opacity: 0.22; } 58%, 100% { opacity: 0; } }
+
+/* tonearm: lift, swing, gently lower */
+@keyframes armIn  { 0% { transform: rotate(45deg); } 100% { transform: rotate(70deg); } }
+@keyframes armOut { 0% { transform: rotate(70deg); } 100% { transform: rotate(45deg); } }
+@keyframes liftIn  { 0% { transform: translate(0px, 0px); animation-timing-function: ease-out; } 25%, 68.75% { transform: translate(0px, -12px); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); } 100% { transform: translate(0px, 0px); } }
+@keyframes liftOut { 0% { transform: translate(0px, 0px); animation-timing-function: ease-out; } 25%, 75% { transform: translate(0px, -12px); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); } 100% { transform: translate(0px, 0px); } }
+@keyframes shLiftIn  { 0% { transform: translate(0px, 0px); animation-timing-function: ease-out; } 25%, 68.75% { transform: translate(5px, 4px); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); } 100% { transform: translate(0px, 0px); } }
+@keyframes shLiftOut { 0% { transform: translate(0px, 0px); animation-timing-function: ease-out; } 25%, 75% { transform: translate(5px, 4px); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); } 100% { transform: translate(0px, 0px); } }
+
+/* playback life */
+@keyframes vuA { 0% { transform: scale(1, 0.3); } 12% { transform: scale(1, 0.9); } 25% { transform: scale(1, 0.5); } 37% { transform: scale(1, 0.75); } 50% { transform: scale(1, 0.35); } 62% { transform: scale(1, 1); } 75% { transform: scale(1, 0.55); } 87% { transform: scale(1, 0.8); } 100% { transform: scale(1, 0.3); } }
+@keyframes vuB { 0% { transform: scale(1, 0.5); } 15% { transform: scale(1, 0.25); } 30% { transform: scale(1, 0.85); } 45% { transform: scale(1, 0.6); } 60% { transform: scale(1, 0.95); } 80% { transform: scale(1, 0.4); } 100% { transform: scale(1, 0.5); } }
+@keyframes vuC { 0% { transform: scale(1, 0.7); } 20% { transform: scale(1, 0.4); } 35% { transform: scale(1, 1); } 55% { transform: scale(1, 0.3); } 70% { transform: scale(1, 0.65); } 85% { transform: scale(1, 0.45); } 100% { transform: scale(1, 0.7); } }
+@keyframes meterDrop { 0% { transform: scale(1, 0.6); } 100% { transform: scale(1, 0.12); } }
+@keyframes thump { 0% { transform: scale(1); } 12% { transform: scale(1.06); } 30% { transform: scale(0.98); } 50% { transform: scale(1.03); } 70% { transform: scale(0.99); } 100% { transform: scale(1); } }
+@keyframes buzz { 0% { transform: scale(1); } 30% { transform: scale(1.05); } 100% { transform: scale(1); } }
+@keyframes ring { 0% { transform: scale(1); opacity: 0.75; } 100% { transform: scale(2.5); opacity: 0; } }
+@keyframes glow { 0% { opacity: 0.35; } 100% { opacity: 1; } }
+
+/* ---------- floor ---------- */
+#rug { type: group; transform: translate(480px, 370px) scale(1.2247, 0.7071);
+  > #rugR { type: group; transform: rotate(45deg);
+    > #rugRect { type: rect; x: -250px; y: -250px; width: 500px; height: 500px; rx: 18px; fill: #e8dac0; }
+    > #rugLine { type: rect; x: -234px; y: -234px; width: 468px; height: 468px; rx: 12px; fill: none; stroke: #d6c3a1; stroke-width: 2px; stroke-dasharray: 10px 7px; }
+  }
+}
+#deckShadow { type: group; transform: translate(496px, 382px) scale(1.2247, 0.7071); opacity: 0.28; filter: blur(12px);
+  > #deckShadowR { type: group; transform: rotate(45deg);
+    > #deckShadowRect { type: rect; x: -165px; y: -135px; width: 330px; height: 270px; fill: #3a2a25; }
+  }
+}
+
+/* ---------- speakers (behind the deck) ---------- */
+#spkLShadow { type: group; transform: translate(327.46px, 218px) scale(1.2247, 0.7071); opacity: 0.22; filter: blur(8px);
+  > #spkLShadowR { type: group; transform: rotate(45deg);
+    > #spkLShadowRect { type: rect; x: -45px; y: -45px; width: 90px; height: 90px; fill: #3a2a25; }
+  }
+}
+#spkLU { type: group; transform: translate(237.52px, 60px) scale(0.866, 1) skewY(26.565deg);
+    > #spkLUPanel { type: rect; x: 0; y: 0; width: 90px; height: 150px; fill: #2c2829; }
+    > #spkLGrille { type: rect; x: 6px; y: 6px; width: 78px; height: 136px; rx: 5px; fill: #211d1e; }
+    > #spkLStripe { type: rect; x: 0; y: 144px; width: 90px; height: 4px; fill: var(--wine); }
+    > #spkLRings { type: group; opacity: 0; &:state(playing) { opacity: 1; }
+      > #spkLRing0 { type: circle; cx: 45px; cy: 100px; r: 34px; fill: none; stroke: var(--wine); stroke-width: 1.4px; opacity: 0; transform-origin: 45px 100px; &:state(playing) { animation: ring 1.41s ease-out 0s infinite; } }
+      > #spkLRing1 { type: circle; cx: 45px; cy: 100px; r: 34px; fill: none; stroke: var(--wine); stroke-width: 1.4px; opacity: 0; transform-origin: 45px 100px; &:state(playing) { animation: ring 1.41s ease-out -0.47s infinite; } }
+      > #spkLRing2 { type: circle; cx: 45px; cy: 100px; r: 34px; fill: none; stroke: var(--wine); stroke-width: 1.4px; opacity: 0; transform-origin: 45px 100px; &:state(playing) { animation: ring 1.41s ease-out -0.94s infinite; } }
+    }
+    > #spkLWoofer { type: group; transform-origin: 45px 100px; &:state(playing) { animation: thump 0.47s ease-out infinite; }
+      > #spkLWSur { type: circle; cx: 45px; cy: 100px; r: 32px; fill: #110f10; stroke: var(--cream); stroke-width: 1.2px; }
+      > #spkLWCone { type: circle; cx: 45px; cy: 100px; r: 27px; fill: radial-gradient(circle 27px at 45px 100px, #5a5254 0%, #1a1718 100%); }
+      > #spkLWCap { type: circle; cx: 45px; cy: 100px; r: 9px; fill: var(--wine); }
+    }
+    > #spkLTweeter { type: group; transform-origin: 45px 38px; &:state(playing) { animation: buzz 0.235s ease-out infinite; }
+      > #spkLTSur { type: circle; cx: 45px; cy: 38px; r: 13px; fill: #110f10; stroke: var(--cream); stroke-width: 0.8px; }
+      > #spkLTDome { type: circle; cx: 45px; cy: 38px; r: 7px; fill: radial-gradient(circle 7px at 43px 36px, #fbf1de 0%, #8a7f6c 100%); }
+    }
+}
+#spkLV { type: group; transform: translate(315.46px, 105px) scale(0.866, 1) skewY(-26.565deg);
+    > #spkLVPanel { type: rect; x: 0; y: 0; width: 90px; height: 150px; fill: #1d1a1b; }
+}
+#spkLTop { type: group; transform: translate(315.46px, 60px) scale(1.2247, 0.7071);
+  > #spkLTopR { type: group; transform: rotate(45deg);
+    > #spkLTopRect { type: rect; x: -45px; y: -45px; width: 90px; height: 90px; fill: #3d3738; stroke: #5a5254; stroke-width: 1px; }
+  }
+}
+#spkRShadow { type: group; transform: translate(656.54px, 218px) scale(1.2247, 0.7071); opacity: 0.22; filter: blur(8px);
+  > #spkRShadowR { type: group; transform: rotate(45deg);
+    > #spkRShadowRect { type: rect; x: -45px; y: -45px; width: 90px; height: 90px; fill: #3a2a25; }
+  }
+}
+#spkRU { type: group; transform: translate(566.6px, 60px) scale(0.866, 1) skewY(26.565deg);
+    > #spkRUPanel { type: rect; x: 0; y: 0; width: 90px; height: 150px; fill: #2c2829; }
+}
+#spkRV { type: group; transform: translate(644.54px, 105px) scale(0.866, 1) skewY(-26.565deg);
+    > #spkRVPanel { type: rect; x: 0; y: 0; width: 90px; height: 150px; fill: #1d1a1b; }
+    > #spkRGrille { type: rect; x: 6px; y: 6px; width: 78px; height: 136px; rx: 5px; fill: #211d1e; }
+    > #spkRStripe { type: rect; x: 0; y: 144px; width: 90px; height: 4px; fill: var(--wine); }
+    > #spkRRings { type: group; opacity: 0; &:state(playing) { opacity: 1; }
+      > #spkRRing0 { type: circle; cx: 45px; cy: 100px; r: 34px; fill: none; stroke: var(--wine); stroke-width: 1.4px; opacity: 0; transform-origin: 45px 100px; &:state(playing) { animation: ring 1.41s ease-out 0s infinite; } }
+      > #spkRRing1 { type: circle; cx: 45px; cy: 100px; r: 34px; fill: none; stroke: var(--wine); stroke-width: 1.4px; opacity: 0; transform-origin: 45px 100px; &:state(playing) { animation: ring 1.41s ease-out -0.47s infinite; } }
+      > #spkRRing2 { type: circle; cx: 45px; cy: 100px; r: 34px; fill: none; stroke: var(--wine); stroke-width: 1.4px; opacity: 0; transform-origin: 45px 100px; &:state(playing) { animation: ring 1.41s ease-out -0.94s infinite; } }
+    }
+    > #spkRWoofer { type: group; transform-origin: 45px 100px; &:state(playing) { animation: thump 0.47s ease-out infinite; }
+      > #spkRWSur { type: circle; cx: 45px; cy: 100px; r: 32px; fill: #110f10; stroke: var(--cream); stroke-width: 1.2px; }
+      > #spkRWCone { type: circle; cx: 45px; cy: 100px; r: 27px; fill: radial-gradient(circle 27px at 45px 100px, #5a5254 0%, #1a1718 100%); }
+      > #spkRWCap { type: circle; cx: 45px; cy: 100px; r: 9px; fill: var(--wine); }
+    }
+    > #spkRTweeter { type: group; transform-origin: 45px 38px; &:state(playing) { animation: buzz 0.235s ease-out infinite; }
+      > #spkRTSur { type: circle; cx: 45px; cy: 38px; r: 13px; fill: #110f10; stroke: var(--cream); stroke-width: 0.8px; }
+      > #spkRTDome { type: circle; cx: 45px; cy: 38px; r: 7px; fill: radial-gradient(circle 7px at 43px 36px, #fbf1de 0%, #8a7f6c 100%); }
+    }
+}
+#spkRTop { type: group; transform: translate(644.54px, 60px) scale(1.2247, 0.7071);
+  > #spkRTopR { type: group; transform: rotate(45deg);
+    > #spkRTopRect { type: rect; x: -45px; y: -45px; width: 90px; height: 90px; fill: #3d3738; stroke: #5a5254; stroke-width: 1px; }
+  }
+}
+
+/* ---------- plinth ---------- */
+#plinthU { type: group; transform: translate(220.2px, 315px) scale(0.866, 1) skewY(26.565deg);
+  > #plinthUFace { type: rect; x: 0; y: 0; width: 330px; height: 40px; fill: linear-gradient(90deg, #5e1722 0%, #6f1c29 100%); }
+  > #plinthUTrim { type: rect; x: 0; y: 6px; width: 330px; height: 1.2px; fill: var(--cream); opacity: 0.35; }
+  > #pwrBezel { type: circle; cx: 300px; cy: 21px; r: 5.5px; fill: #2a0a10; stroke: var(--cream); stroke-width: 1px; }
+  > #pwrGlow { type: circle; cx: 300px; cy: 21px; r: 11px; fill: radial-gradient(circle 11px at 300px 21px, #ff6b7acc 0%, #ff6b7a00 100%); opacity: 0.6; &:state(playing) { animation: glow 0.8s ease-in-out infinite alternate; } }
+  > #pwr { type: circle; cx: 300px; cy: 21px; r: 3.2px; fill: #ff5a6a; }
+}
+#plinthV { type: group; transform: translate(505.98px, 480px) scale(0.866, 1) skewY(-26.565deg);
+  > #plinthVFace { type: rect; x: 0; y: 0; width: 270px; height: 40px; fill: #3f0f18; }
+  > #plinthVTrim { type: rect; x: 0; y: 6px; width: 270px; height: 1.2px; fill: var(--cream); opacity: 0.2; }
+  > #meterPanel { type: rect; x: 150px; y: 4px; width: 100px; height: 32px; rx: 3px; fill: #1a1718; stroke: var(--cream); stroke-width: 0.6px; }
+    > #bar0 { type: rect; x: 158px; y: 8px; width: 8px; height: 24px; rx: 1px; fill: linear-gradient(180deg, #e2505f 0%, #efe0c2 45%, #efe0c2 100%); transform-origin: 162px 32px; transform: scale(1, 0.12); &:state(playing) { animation: vuA 0.93s linear 0s infinite; } &:state(braking) { animation: meterDrop 0.5s ease-out; } &:state(outro) { animation: meterDrop 0.5s ease-out; } }
+    > #bar1 { type: rect; x: 170px; y: 8px; width: 8px; height: 24px; rx: 1px; fill: linear-gradient(180deg, #e2505f 0%, #efe0c2 45%, #efe0c2 100%); transform-origin: 174px 32px; transform: scale(1, 0.12); &:state(playing) { animation: vuB 1.13s linear -0.37s infinite; } &:state(braking) { animation: meterDrop 0.5s ease-out; } &:state(outro) { animation: meterDrop 0.5s ease-out; } }
+    > #bar2 { type: rect; x: 182px; y: 8px; width: 8px; height: 24px; rx: 1px; fill: linear-gradient(180deg, #e2505f 0%, #efe0c2 45%, #efe0c2 100%); transform-origin: 186px 32px; transform: scale(1, 0.12); &:state(playing) { animation: vuC 1.31s linear -0.74s infinite; } &:state(braking) { animation: meterDrop 0.5s ease-out; } &:state(outro) { animation: meterDrop 0.5s ease-out; } }
+    > #bar3 { type: rect; x: 194px; y: 8px; width: 8px; height: 24px; rx: 1px; fill: linear-gradient(180deg, #e2505f 0%, #efe0c2 45%, #efe0c2 100%); transform-origin: 198px 32px; transform: scale(1, 0.12); &:state(playing) { animation: vuA 0.93s linear -1.11s infinite; } &:state(braking) { animation: meterDrop 0.5s ease-out; } &:state(outro) { animation: meterDrop 0.5s ease-out; } }
+    > #bar4 { type: rect; x: 206px; y: 8px; width: 8px; height: 24px; rx: 1px; fill: linear-gradient(180deg, #e2505f 0%, #efe0c2 45%, #efe0c2 100%); transform-origin: 210px 32px; transform: scale(1, 0.12); &:state(playing) { animation: vuB 1.13s linear -1.48s infinite; } &:state(braking) { animation: meterDrop 0.5s ease-out; } &:state(outro) { animation: meterDrop 0.5s ease-out; } }
+    > #bar5 { type: rect; x: 218px; y: 8px; width: 8px; height: 24px; rx: 1px; fill: linear-gradient(180deg, #e2505f 0%, #efe0c2 45%, #efe0c2 100%); transform-origin: 222px 32px; transform: scale(1, 0.12); &:state(playing) { animation: vuC 1.31s linear -1.85s infinite; } &:state(braking) { animation: meterDrop 0.5s ease-out; } &:state(outro) { animation: meterDrop 0.5s ease-out; } }
+    > #bar6 { type: rect; x: 230px; y: 8px; width: 8px; height: 24px; rx: 1px; fill: linear-gradient(180deg, #e2505f 0%, #efe0c2 45%, #efe0c2 100%); transform-origin: 234px 32px; transform: scale(1, 0.12); &:state(playing) { animation: vuA 0.93s linear -2.22s infinite; } &:state(braking) { animation: meterDrop 0.5s ease-out; } &:state(outro) { animation: meterDrop 0.5s ease-out; } }
+}
+#deckTop { type: group; transform: translate(480px, 330px) scale(1.2247, 0.7071);
+  > #deckTopR { type: group; transform: rotate(45deg);
+    > #deckTopRect { type: rect; x: -165px; y: -135px; width: 330px; height: 270px; fill: linear-gradient(135deg, #a02c3c 0%, #7e2030 55%, #6a1a26 100%); stroke: #b9475a; stroke-width: 1.2px; }
+    > #deckInset { type: rect; x: -155px; y: -125px; width: 310px; height: 250px; rx: 6px; fill: none; stroke: var(--cream); stroke-width: 0.8px; opacity: 0.28; }
+  }
+}
+
+/* ---------- platter ---------- */
+#platBase { type: ellipse; cx: 449.69px; cy: 317.5px; rx: 128.6px; ry: 74.2px; fill: #141213; }
+#platSide { type: rect; x: 321.09px; y: 305.5px; width: 257.2px; height: 12px; fill: linear-gradient(90deg, #2a2627 0%, #6b6466 28%, #3a3536 60%, #151314 100%); }
+#platTop { type: ellipse; cx: 449.69px; cy: 305.5px; rx: 128.6px; ry: 74.2px; fill: #2a2729; }
+#platFrame { type: group; transform: translate(449.69px, 305.5px) scale(1.2247, 0.7071);
+  > #platRot { type: group; &:state(intro) { animation: spinUp 1.8s linear 4.2s; } &:state(playing) { animation: spin 1.8s linear infinite; } &:state(braking) { animation: spinDown 1.8s linear; } &:state(spinup) { animation: spinUp 1.8s linear; } &:state(outro) { animation: spinDown 1.8s linear; }
+      > #platMat { type: circle; r: 99px; fill: #211e1f; }
+      > #strobe0 { type: circle; cx: 101.5px; cy: 0px; r: 1.3px; fill: #bfb29a; }
+      > #strobe1 { type: circle; cx: 99.96px; cy: 17.63px; r: 1.3px; fill: #bfb29a; }
+      > #strobe2 { type: circle; cx: 95.38px; cy: 34.72px; r: 1.3px; fill: #bfb29a; }
+      > #strobe3 { type: circle; cx: 87.9px; cy: 50.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe4 { type: circle; cx: 77.75px; cy: 65.24px; r: 1.3px; fill: #bfb29a; }
+      > #strobe5 { type: circle; cx: 65.24px; cy: 77.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe6 { type: circle; cx: 50.75px; cy: 87.9px; r: 1.3px; fill: #bfb29a; }
+      > #strobe7 { type: circle; cx: 34.72px; cy: 95.38px; r: 1.3px; fill: #bfb29a; }
+      > #strobe8 { type: circle; cx: 17.63px; cy: 99.96px; r: 1.3px; fill: #bfb29a; }
+      > #strobe9 { type: circle; cx: 0px; cy: 101.5px; r: 1.3px; fill: #bfb29a; }
+      > #strobe10 { type: circle; cx: -17.63px; cy: 99.96px; r: 1.3px; fill: #bfb29a; }
+      > #strobe11 { type: circle; cx: -34.72px; cy: 95.38px; r: 1.3px; fill: #bfb29a; }
+      > #strobe12 { type: circle; cx: -50.75px; cy: 87.9px; r: 1.3px; fill: #bfb29a; }
+      > #strobe13 { type: circle; cx: -65.24px; cy: 77.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe14 { type: circle; cx: -77.75px; cy: 65.24px; r: 1.3px; fill: #bfb29a; }
+      > #strobe15 { type: circle; cx: -87.9px; cy: 50.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe16 { type: circle; cx: -95.38px; cy: 34.72px; r: 1.3px; fill: #bfb29a; }
+      > #strobe17 { type: circle; cx: -99.96px; cy: 17.63px; r: 1.3px; fill: #bfb29a; }
+      > #strobe18 { type: circle; cx: -101.5px; cy: 0px; r: 1.3px; fill: #bfb29a; }
+      > #strobe19 { type: circle; cx: -99.96px; cy: -17.63px; r: 1.3px; fill: #bfb29a; }
+      > #strobe20 { type: circle; cx: -95.38px; cy: -34.72px; r: 1.3px; fill: #bfb29a; }
+      > #strobe21 { type: circle; cx: -87.9px; cy: -50.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe22 { type: circle; cx: -77.75px; cy: -65.24px; r: 1.3px; fill: #bfb29a; }
+      > #strobe23 { type: circle; cx: -65.24px; cy: -77.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe24 { type: circle; cx: -50.75px; cy: -87.9px; r: 1.3px; fill: #bfb29a; }
+      > #strobe25 { type: circle; cx: -34.72px; cy: -95.38px; r: 1.3px; fill: #bfb29a; }
+      > #strobe26 { type: circle; cx: -17.63px; cy: -99.96px; r: 1.3px; fill: #bfb29a; }
+      > #strobe27 { type: circle; cx: 0px; cy: -101.5px; r: 1.3px; fill: #bfb29a; }
+      > #strobe28 { type: circle; cx: 17.63px; cy: -99.96px; r: 1.3px; fill: #bfb29a; }
+      > #strobe29 { type: circle; cx: 34.72px; cy: -95.38px; r: 1.3px; fill: #bfb29a; }
+      > #strobe30 { type: circle; cx: 50.75px; cy: -87.9px; r: 1.3px; fill: #bfb29a; }
+      > #strobe31 { type: circle; cx: 65.24px; cy: -77.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe32 { type: circle; cx: 77.75px; cy: -65.24px; r: 1.3px; fill: #bfb29a; }
+      > #strobe33 { type: circle; cx: 87.9px; cy: -50.75px; r: 1.3px; fill: #bfb29a; }
+      > #strobe34 { type: circle; cx: 95.38px; cy: -34.72px; r: 1.3px; fill: #bfb29a; }
+      > #strobe35 { type: circle; cx: 99.96px; cy: -17.63px; r: 1.3px; fill: #bfb29a; }
+  }
+}
+
+/* ---------- controls ---------- */
+#knobBase { type: ellipse; cx: 497.32px; cy: 450px; rx: 12.2px; ry: 7.1px; fill: #1d1a1b; }
+#knobSide { type: rect; x: 485.12px; y: 445px; width: 24.4px; height: 5px; fill: #1d1a1b; }
+#knobTop { type: ellipse; cx: 497.32px; cy: 445px; rx: 12.2px; ry: 7.1px; fill: #efe3c9; }
+#knobMark { type: ellipse; cx: 497.32px; cy: 441px; rx: 2px; ry: 1.2px; fill: var(--wine); }
+#postBase { type: ellipse; cx: 575.26px; cy: 395px; rx: 7px; ry: 4px; fill: #1d1a1b; }
+#postStem { type: rect; x: 572.26px; y: 379px; width: 6px; height: 16px; fill: #d8ccb2; }
+#postTop { type: ellipse; cx: 575.26px; cy: 379px; rx: 5px; ry: 2.8px; fill: var(--coal); }
+#pivotPlate { type: ellipse; cx: 661.86px; cy: 345px; rx: 31.8px; ry: 18.4px; fill: #1d1a1b; stroke: #5a1520; stroke-width: 1px; }
+#pivotSide { type: rect; x: 649.86px; y: 325px; width: 24px; height: 20px; fill: linear-gradient(90deg, #8a7f6c 0%, #f1e3c8 40%, #6e6556 100%); }
+#pivotBase { type: ellipse; cx: 661.86px; cy: 345px; rx: 12px; ry: 7px; fill: #6e6556; }
+#pivotTop { type: ellipse; cx: 661.86px; cy: 325px; rx: 12px; ry: 7px; fill: #d8ccb2; }
+
+/* ---------- record shadow while it hovers ---------- */
+#recShadow { type: ellipse; cx: 449.69px; cy: 305.5px; rx: 118px; ry: 68px; fill: #0d0b0c; opacity: 0; filter: blur(8px); &:state(intro) { animation: recShadowIn 6s linear; } &:state(outro) { animation: recShadowOut 5s linear; } }
+
+/* ---------- sleeve (record tucked between back and front) ---------- */
+#sleeve { type: group; &:state(intro) { animation: sleeveIn 6s linear; } &:state(outro) { animation: sleeveOut 5s linear; }
+  > #slvShadow { type: path; d: 'M 47 420 L 228.86 525 L 202.88 540 L 21.02 435 Z'; fill: #3a2a25; opacity: 0.22; filter: blur(6px); }
+  > #slvFace { type: group; transform: translate(47px, 210px) scale(0.866, 1) skewY(26.565deg);
+    > #slvBack { type: rect; x: 0; y: -3px; width: 210px; height: 213px; fill: #4a1119; }
+    > #recIn { type: group; transform: translate(105px, 105px); opacity: 0; &:state(intro) { animation: recEmerge 6s linear, recEmergeVis 6s linear; } &:state(outro) { animation: recTuck 5s linear, recTuckVis 5s linear; }
+  > #riDisc { type: circle; r: 98px; fill: #151213; stroke: #3a3336; stroke-width: 1.2px; }
+  > #riSpin { type: group;
+      > #riG0 { type: circle; r: 42px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG1 { type: circle; r: 46px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG2 { type: circle; r: 50px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG3 { type: circle; r: 54px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG4 { type: circle; r: 58px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG5 { type: circle; r: 62px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG6 { type: circle; r: 66px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG7 { type: circle; r: 70px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG8 { type: circle; r: 74px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG9 { type: circle; r: 78px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG10 { type: circle; r: 82px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG11 { type: circle; r: 86px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG12 { type: circle; r: 90px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riG13 { type: circle; r: 94px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #riGap1 { type: circle; r: 60px; fill: none; stroke: #463e41; stroke-width: 1.4px; }
+      > #riGap2 { type: circle; r: 78px; fill: none; stroke: #463e41; stroke-width: 1.4px; }
+      > #riLabel { type: circle; r: 34px; fill: var(--wine); }
+      > #riLabelRing { type: circle; r: 30px; fill: none; stroke: var(--cream); stroke-width: 0.8px; opacity: 0.7; }
+      > #riDot0 { type: circle; cx: 24px; cy: 0px; r: 1.7px; fill: var(--cream); }
+      > #riDot1 { type: circle; cx: 16.97px; cy: 16.97px; r: 1.7px; fill: var(--cream); }
+      > #riDot2 { type: circle; cx: 0px; cy: 24px; r: 1.7px; fill: var(--cream); }
+      > #riDot3 { type: circle; cx: -16.97px; cy: 16.97px; r: 1.7px; fill: var(--cream); }
+      > #riDot4 { type: circle; cx: -24px; cy: 0px; r: 1.7px; fill: var(--cream); }
+      > #riDot5 { type: circle; cx: -16.97px; cy: -16.97px; r: 1.7px; fill: var(--cream); }
+      > #riDot6 { type: circle; cx: 0px; cy: -24px; r: 1.7px; fill: var(--cream); }
+      > #riDot7 { type: circle; cx: 16.97px; cy: -16.97px; r: 1.7px; fill: var(--cream); }
+      > #riHole { type: circle; r: 3.2px; fill: #d9ccb2; }
+  }
+  > #riSheen { type: group;
+    > #riShA { type: path; d: 'M 10.47 -36.53 L 26.19 -91.32 A 95 95 0 0 1 65.99 -68.34 L 26.4 -27.33 A 38 38 0 0 0 10.47 -36.53 Z'; fill: #fbf1de; opacity: 0.13; pointer-events: none; }
+    > #riShB { type: path; d: 'M -10.47 36.53 L -26.19 91.32 A 95 95 0 0 1 -65.99 68.34 L -26.4 27.33 A 38 38 0 0 0 -10.47 36.53 Z'; fill: #fbf1de; opacity: 0.13; pointer-events: none; }
+    > #riShC { type: path; d: 'M 16.66 -34.15 L 41.65 -85.39 A 95 95 0 0 1 53.12 -78.76 L 21.25 -31.5 A 38 38 0 0 0 16.66 -34.15 Z'; fill: #fbf1de; opacity: 0.12; pointer-events: none; }
+    > #riShD { type: path; d: 'M -16.66 34.15 L -41.65 85.39 A 95 95 0 0 1 -53.12 78.76 L -21.25 31.5 A 38 38 0 0 0 -16.66 34.15 Z'; fill: #fbf1de; opacity: 0.12; pointer-events: none; }
+  }
+    }
+    > #slvFront { type: group;
+      > #slvCard { type: rect; x: 0; y: 0; width: 210px; height: 210px; fill: var(--cream); stroke: #d6c3a1; stroke-width: 1px; }
+      > #slvSun { type: circle; cx: 105px; cy: 118px; r: 62px; fill: var(--wine); }
+      > #slvSunCore { type: circle; cx: 105px; cy: 118px; r: 36px; fill: #b8414f; }
+      > #slvBand1 { type: rect; x: 0; y: 126px; width: 210px; height: 8px; fill: var(--cream); }
+      > #slvBand2 { type: rect; x: 0; y: 144px; width: 210px; height: 6px; fill: var(--cream); }
+      > #slvBand3 { type: rect; x: 0; y: 159px; width: 210px; height: 4px; fill: var(--cream); }
+      > #slvGround { type: rect; x: 0; y: 172px; width: 210px; height: 38px; fill: var(--coal); }
+      > #slvLine { type: rect; x: 18px; y: 188px; width: 70px; height: 3px; fill: var(--cream); opacity: 0.8; }
+      > #slvLine2 { type: rect; x: 18px; y: 196px; width: 44px; height: 3px; fill: var(--wine); }
+      > #slvNotch { type: path; d: 'M 88 0 A 17 17 0 0 0 122 0 Z'; fill: #4a1119; }
+    }
+  }
+}
+
+/* ---------- the record (click to pause / resume) ---------- */
+#recFly { type: group; cursor: pointer; transform: translate(449.69px, 304.5px) scale(1.2247, 0.7071) skewY(0deg); &:state(intro) { animation: recIntro 6s linear, recIntroVis 6s linear; } &:state(outro) { animation: recOutro 5s linear, recOutroVis 5s linear; }
+  > #rfDisc { type: circle; r: 98px; fill: #151213; stroke: #3a3336; stroke-width: 1.2px; }
+  > #rfSpin { type: group; &:state(intro) { animation: spinUp 1.8s linear 4.2s; } &:state(playing) { animation: spin 1.8s linear infinite; } &:state(braking) { animation: spinDown 1.8s linear; } &:state(spinup) { animation: spinUp 1.8s linear; } &:state(outro) { animation: spinDown 1.8s linear; }
+      > #rfG0 { type: circle; r: 42px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG1 { type: circle; r: 46px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG2 { type: circle; r: 50px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG3 { type: circle; r: 54px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG4 { type: circle; r: 58px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG5 { type: circle; r: 62px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG6 { type: circle; r: 66px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG7 { type: circle; r: 70px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG8 { type: circle; r: 74px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG9 { type: circle; r: 78px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG10 { type: circle; r: 82px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG11 { type: circle; r: 86px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG12 { type: circle; r: 90px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfG13 { type: circle; r: 94px; fill: none; stroke: #2e2a2c; stroke-width: 0.8px; }
+      > #rfGap1 { type: circle; r: 60px; fill: none; stroke: #463e41; stroke-width: 1.4px; }
+      > #rfGap2 { type: circle; r: 78px; fill: none; stroke: #463e41; stroke-width: 1.4px; }
+      > #rfLabel { type: circle; r: 34px; fill: var(--wine); }
+      > #rfLabelRing { type: circle; r: 30px; fill: none; stroke: var(--cream); stroke-width: 0.8px; opacity: 0.7; }
+      > #rfDot0 { type: circle; cx: 24px; cy: 0px; r: 1.7px; fill: var(--cream); }
+      > #rfDot1 { type: circle; cx: 16.97px; cy: 16.97px; r: 1.7px; fill: var(--cream); }
+      > #rfDot2 { type: circle; cx: 0px; cy: 24px; r: 1.7px; fill: var(--cream); }
+      > #rfDot3 { type: circle; cx: -16.97px; cy: 16.97px; r: 1.7px; fill: var(--cream); }
+      > #rfDot4 { type: circle; cx: -24px; cy: 0px; r: 1.7px; fill: var(--cream); }
+      > #rfDot5 { type: circle; cx: -16.97px; cy: -16.97px; r: 1.7px; fill: var(--cream); }
+      > #rfDot6 { type: circle; cx: 0px; cy: -24px; r: 1.7px; fill: var(--cream); }
+      > #rfDot7 { type: circle; cx: 16.97px; cy: -16.97px; r: 1.7px; fill: var(--cream); }
+      > #rfHole { type: circle; r: 3.2px; fill: #d9ccb2; }
+  }
+  > #rfSheen { type: group; &:state(playing) { animation: sheenSweep 6s ease-in-out infinite; }
+    > #rfShA { type: path; d: 'M 10.47 -36.53 L 26.19 -91.32 A 95 95 0 0 1 65.99 -68.34 L 26.4 -27.33 A 38 38 0 0 0 10.47 -36.53 Z'; fill: #fbf1de; opacity: 0.13; pointer-events: none; }
+    > #rfShB { type: path; d: 'M -10.47 36.53 L -26.19 91.32 A 95 95 0 0 1 -65.99 68.34 L -26.4 27.33 A 38 38 0 0 0 -10.47 36.53 Z'; fill: #fbf1de; opacity: 0.13; pointer-events: none; }
+    > #rfShC { type: path; d: 'M 16.66 -34.15 L 41.65 -85.39 A 95 95 0 0 1 53.12 -78.76 L 21.25 -31.5 A 38 38 0 0 0 16.66 -34.15 Z'; fill: #fbf1de; opacity: 0.12; pointer-events: none; }
+    > #rfShD { type: path; d: 'M -16.66 34.15 L -41.65 85.39 A 95 95 0 0 1 -53.12 78.76 L -21.25 31.5 A 38 38 0 0 0 -16.66 34.15 Z'; fill: #fbf1de; opacity: 0.12; pointer-events: none; }
+  }
+}
+
+/* ---------- tonearm ---------- */
+#armShadow { type: group; opacity: 0.22; pointer-events: none; &:state(intro) { animation: shLiftIn 1.6s linear 4.4s; } &:state(outro) { animation: shLiftOut 1.6s linear 0.2s; }
+  > #armShFrame { type: group; transform: translate(669.86px, 349px) scale(1.2247, 0.7071);
+    > #armShSwing { type: group; transform: rotate(70deg); &:state(intro) { animation: armIn 0.7s ease-in-out 4.8s; } &:state(outro) { animation: armOut 0.8s ease-in-out 0.6s; }
+      > #ashWeight { type: rect; x: -10px; y: -58px; width: 20px; height: 26px; rx: 4px; fill: #1a0d10; }
+      > #ashStub { type: path; d: 'M 0 -34 L 0 0'; fill: none; stroke: #1a0d10; stroke-width: 5px; stroke-linecap: round; }
+      > #ashTube { type: path; d: 'M 0 0 L 0 122 Q 0 130 -6 136'; fill: none; stroke: #1a0d10; stroke-width: 4px; stroke-linecap: round; stroke-linejoin: round; }
+      > #ashHead { type: path; d: 'M -16 132 L 2 130 L 4 150 L -12 156 Z'; fill: #1a0d10; }
+      > #ashFinger { type: path; d: 'M 3 138 L 12 136'; fill: none; stroke: #1a0d10; stroke-width: 2px; stroke-linecap: round; }
+      > #ashCap { type: circle; r: 9px; fill: #1a0d10; }
+    }
+  }
+}
+#armLift { type: group; &:state(intro) { animation: liftIn 1.6s linear 4.4s; } &:state(outro) { animation: liftOut 1.6s linear 0.2s; }
+  > #armFrame { type: group; transform: translate(661.86px, 325px) scale(1.2247, 0.7071);
+    > #armSwing { type: group; transform: rotate(70deg); &:state(intro) { animation: armIn 0.7s ease-in-out 4.8s; } &:state(outro) { animation: armOut 0.8s ease-in-out 0.6s; }
+      > #armWeight { type: rect; x: -10px; y: -58px; width: 20px; height: 26px; rx: 4px; fill: linear-gradient(90deg, #b9ab8f 0%, #f4e9d2 50%, #a89a7f 100%); }
+      > #armStub { type: path; d: 'M 0 -34 L 0 0'; fill: none; stroke: #d8ccb2; stroke-width: 5px; stroke-linecap: round; }
+      > #armTube { type: path; d: 'M 0 0 L 0 122 Q 0 130 -6 136'; fill: none; stroke: #efe3c9; stroke-width: 4px; stroke-linecap: round; stroke-linejoin: round; }
+      > #armHead { type: path; d: 'M -16 132 L 2 130 L 4 150 L -12 156 Z'; fill: #2a2729; stroke: var(--cream); stroke-width: 0.8px; }
+      > #armFinger { type: path; d: 'M 3 138 L 12 136'; fill: none; stroke: #efe3c9; stroke-width: 2px; stroke-linecap: round; }
+      > #armCap { type: circle; r: 9px; fill: #8b2432; stroke: var(--cream); stroke-width: 1.2px; }
+    }
+  }
+}

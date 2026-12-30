@@ -6,7 +6,7 @@ import type { OwnAgentStatus } from "@/hooks/use-own-agent";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
-const CLIENTS = [
+export const CLIENTS = [
   {
     key: "claude",
     label: "Claude Code",

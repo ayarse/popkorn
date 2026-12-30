@@ -1,0 +1,415 @@
+/* Girl dancing in the snow. */
+:root {
+  width: 600px;
+  height: 600px;
+  --ink: #2a2238;
+  --coat-hi: #ef5f78;
+  --coat-lo: #c23a55;
+  --trim: #f4f7ff;
+  --tights: #4b2e5a;
+  --boot: #8a5a3c;
+  --hat: #2f9e9a;
+  --hat-dark: #237a77;
+  --scarf: #f2b84b;
+  --scarf-dark: #d0922a;
+  --skin: #f5c9a3;
+  --hair: #5a3322;
+}
+
+@keyframes fall-slow {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-40px, 720px); }
+}
+@keyframes fall-fast {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-60px, 720px); }
+}
+@keyframes drift {
+  0% { transform: translate(-10px, 0px); animation-timing-function: ease-in-out; }
+  50% { transform: translate(10px, 0px); animation-timing-function: ease-in-out; }
+  100% { transform: translate(-10px, 0px); }
+}
+@keyframes twinkle {
+  0% { opacity: 0.9; animation-timing-function: ease-in-out; }
+  50% { opacity: 0.25; animation-timing-function: ease-in-out; }
+  100% { opacity: 0.9; }
+}
+@keyframes glow {
+  0% { opacity: 0.85; }
+  47% { opacity: 0.85; }
+  50% { opacity: 0.6; }
+  53% { opacity: 0.9; }
+  100% { opacity: 0.85; }
+}
+@keyframes hop {
+  0% { transform: translate(0px, 0px) scale(1.08, 0.92); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  8% { transform: translate(0px, -5px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
+  25% { transform: translate(0px, -20px) scale(1, 1); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  50% { transform: translate(0px, 0px) scale(1.08, 0.92); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  58% { transform: translate(0px, -5px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.2, 0, 0.4, 1); }
+  75% { transform: translate(0px, -20px) scale(1, 1); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  100% { transform: translate(0px, 0px) scale(1.08, 0.92); }
+}
+@keyframes sway {
+  0% { transform: rotate(-7deg); animation-timing-function: ease-in-out; }
+  50% { transform: rotate(7deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(-7deg); }
+}
+@keyframes kick-r {
+  0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  22% { transform: rotate(-38deg); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  50% { transform: rotate(0deg); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes kick-l {
+  0% { transform: rotate(0deg); }
+  50% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  72% { transform: rotate(38deg); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes arm-left {
+  0% { transform: rotate(105deg); animation-timing-function: ease-in-out; }
+  25% { transform: rotate(155deg); animation-timing-function: ease-in-out; }
+  50% { transform: rotate(105deg); animation-timing-function: ease-in-out; }
+  75% { transform: rotate(155deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(105deg); }
+}
+@keyframes arm-right {
+  0% { transform: rotate(-145deg); animation-timing-function: ease-in-out; }
+  25% { transform: rotate(-95deg); animation-timing-function: ease-in-out; }
+  50% { transform: rotate(-155deg); animation-timing-function: ease-in-out; }
+  75% { transform: rotate(-110deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(-145deg); }
+}
+@keyframes nod {
+  0% { transform: rotate(6deg); animation-timing-function: ease-in-out; }
+  50% { transform: rotate(-6deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(6deg); }
+}
+@keyframes swing-l {
+  0% { transform: rotate(24deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  25% { transform: rotate(4deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  50% { transform: rotate(24deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  75% { transform: rotate(4deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  100% { transform: rotate(24deg); }
+}
+@keyframes swing-r {
+  0% { transform: rotate(-24deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  25% { transform: rotate(-4deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  50% { transform: rotate(-24deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  75% { transform: rotate(-4deg); animation-timing-function: cubic-bezier(0.34, 1.5, 0.64, 1); }
+  100% { transform: rotate(-24deg); }
+}
+@keyframes bob {
+  0% { transform: rotate(-16deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  25% { transform: rotate(14deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  50% { transform: rotate(-16deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  75% { transform: rotate(14deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  100% { transform: rotate(-16deg); }
+}
+@keyframes sing {
+  0% { d: 'M -8 10 Q 0 23 8 10 Q 0 13 -8 10 Z'; }
+  25% { d: 'M -6 11 Q 0 17 6 11 Q 0 13 -6 11 Z'; }
+  50% { d: 'M -8 10 Q 0 23 8 10 Q 0 13 -8 10 Z'; }
+  75% { d: 'M -6 11 Q 0 17 6 11 Q 0 13 -6 11 Z'; }
+  100% { d: 'M -8 10 Q 0 23 8 10 Q 0 13 -8 10 Z'; }
+}
+@keyframes skirt {
+  0% { d: 'M -20 -150 C -26 -128 -30 -110 -34 -96 C -44 -84 -52 -72 -54 -62 Q 2 -50 56 -64 C 52 -76 44 -88 34 -98 C 30 -114 26 -130 20 -150 Q 0 -156 -20 -150 Z'; animation-timing-function: ease-in-out; }
+  50% { d: 'M -20 -150 C -26 -128 -30 -110 -34 -96 C -46 -86 -56 -76 -62 -66 Q -6 -50 48 -60 C 46 -74 40 -88 34 -98 C 30 -114 26 -130 20 -150 Q 0 -156 -20 -150 Z'; animation-timing-function: ease-in-out; }
+  100% { d: 'M -20 -150 C -26 -128 -30 -110 -34 -96 C -44 -84 -52 -72 -54 -62 Q 2 -50 56 -64 C 52 -76 44 -88 34 -98 C 30 -114 26 -130 20 -150 Q 0 -156 -20 -150 Z'; }
+}
+@keyframes hem {
+  0% { d: 'M -54 -62 Q 2 -50 56 -64'; animation-timing-function: ease-in-out; }
+  50% { d: 'M -62 -66 Q -6 -50 48 -60'; animation-timing-function: ease-in-out; }
+  100% { d: 'M -54 -62 Q 2 -50 56 -64'; }
+}
+@keyframes flutter {
+  0% { d: 'M 14 -152 C 30 -152 44 -146 60 -152 L 62 -142 C 46 -136 30 -142 14 -142 Z'; animation-timing-function: ease-in-out; }
+  50% { d: 'M 14 -152 C 30 -146 44 -154 60 -144 L 60 -134 C 46 -144 30 -136 14 -142 Z'; animation-timing-function: ease-in-out; }
+  100% { d: 'M 14 -152 C 30 -152 44 -146 60 -152 L 62 -142 C 46 -136 30 -142 14 -142 Z'; }
+}
+@keyframes fly {
+  0% { transform: translate(0px, -2px) scale(0.3, 0.3); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  22% { transform: translate(0px, -26px) scale(1, 1); opacity: 0.85; animation-timing-function: ease-in; }
+  36% { transform: translate(0px, -30px) scale(0.6, 0.6); opacity: 0; }
+  100% { transform: translate(0px, -30px) scale(0.6, 0.6); opacity: 0; }
+}
+@keyframes puff {
+  0% { transform: scale(0.2, 0.2); opacity: 0.9; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  45% { transform: scale(1.5, 1.5); opacity: 0; }
+  100% { transform: scale(1.5, 1.5); opacity: 0; }
+}
+
+@define snow-kick {
+  transform: rotate(calc((sibling-index() - 3.5) * 24deg));
+  > #flake { type: circle; r: 2.4px; fill: #f4f8ff; animation: fly 1.6s infinite; }
+}
+
+@define pine-far {
+  > #trunk { type: rect; x: -5px; y: -8px; width: 10px; height: 10px; fill: #1e2438; }
+  > #needles { type: path; d: 'M 0 -120 L -22 -80 L -12 -80 L -34 -44 L -20 -44 L -44 -8 L 44 -8 L 20 -44 L 34 -44 L 12 -80 L 22 -80 Z'; fill: #2b4660; }
+  > #caps { type: path; d: 'M 0 -120 L -9 -104 Q -2 -100 3 -104 Q 7 -100 9 -104 Z M -12 -80 L -22 -64 Q -12 -59 -2 -65 Q 10 -59 22 -64 L 12 -80 Z M -20 -44 L -31 -28 Q -16 -23 -4 -29 Q 12 -23 31 -28 L 20 -44 Z'; fill: #b8c7e4; }
+}
+@define pine-near {
+  > #trunk { type: rect; x: -5px; y: -8px; width: 10px; height: 12px; fill: #2a2230; }
+  > #needles { type: path; d: 'M 0 -120 L -22 -80 L -12 -80 L -34 -44 L -20 -44 L -44 -8 L 44 -8 L 20 -44 L 34 -44 L 12 -80 L 22 -80 Z'; fill: linear-gradient(from -40px -120px to 40px -8px, #2f6b6a, #173a44); }
+  > #caps { type: path; d: 'M 0 -120 L -9 -104 Q -2 -100 3 -104 Q 7 -100 9 -104 Z M -12 -80 L -22 -64 Q -12 -59 -2 -65 Q 10 -59 22 -64 L 12 -80 Z M -20 -44 L -31 -28 Q -16 -23 -4 -29 Q 12 -23 31 -28 L 20 -44 Z'; fill: #eef3ff; }
+}
+
+/* ---------- sky ---------- */
+#sky { type: rect; x: 0px; y: 0px; width: 600px; height: 600px; fill: linear-gradient(from 0px 0px to 0px 480px, #151a3a, #34366b 65%, #5b5a8e); }
+
+#stars {
+  > #star {
+    repeat: 34;
+    transform: translate(random(per-element, 10px, 590px), random(per-element, 10px, 290px));
+    > #star-dot {
+      type: circle; r: 1.3px; fill: #fff6dc;
+      animation: twinkle 2.6s infinite;
+      animation-delay: random(per-element, -2.6s, 0s);
+    }
+  }
+}
+
+#moon-glow { type: circle; cx: 470px; cy: 110px; r: 110px; fill: radial-gradient(circle 110px at 470px 110px, rgba(255, 244, 214, 0.35), rgba(255, 244, 214, 0) 100%); }
+#moon { type: circle; cx: 470px; cy: 110px; r: 32px; fill: radial-gradient(circle 40px at 470px 110px from 460px 100px, #fffaf0, #f1e2bd 100%); }
+#crater1 { type: circle; cx: 480px; cy: 100px; r: 6px; fill: rgba(200, 180, 140, 0.35); }
+#crater2 { type: circle; cx: 462px; cy: 122px; r: 4px; fill: rgba(200, 180, 140, 0.35); }
+
+/* ---------- far hill, cabin, trees ---------- */
+#hill-far {
+  type: path;
+  d: 'M 0 400 C 100 350 200 380 300 362 C 400 344 500 372 600 352 L 600 480 L 0 480 Z';
+  fill: linear-gradient(from 0px 350px to 0px 480px, #9aa9d0, #7a86b4);
+}
+
+#cabin {
+  > #chimney { type: rect; x: 522px; y: 318px; width: 8px; height: 18px; fill: #2a2238; }
+  > #walls { type: rect; x: 478px; y: 340px; width: 52px; height: 32px; fill: #3a3150; }
+  > #roof { type: path; d: 'M 470 343 L 504 316 L 538 343 Z'; fill: #2a2238; }
+  > #roof-snow { type: path; d: 'M 468 344 L 504 313 L 540 344 Q 530 339 520 343 Q 510 338 500 342 Q 488 338 478 343 Q 472 340 468 344 Z'; fill: #e3ebfb; }
+  > #window-glow { type: circle; cx: 496px; cy: 355px; r: 18px; fill: radial-gradient(circle 18px at 496px 355px, rgba(255, 210, 120, 0.55), rgba(255, 210, 120, 0) 100%); animation: glow 4.8s infinite; animation-delay: -2s; }
+  > #window { type: rect; x: 490px; y: 349px; width: 12px; height: 11px; rx: 1px; fill: #ffd98a; }
+  > #door { type: rect; x: 510px; y: 352px; width: 11px; height: 20px; fill: #241c30; }
+}
+
+#pines-far {
+  > #p1 { transform: translate(40px, 400px) scale(0.55, 0.55); > #t1 { use: pine-far; } }
+  > #p2 { transform: translate(150px, 376px) scale(0.7, 0.7); > #t2 { use: pine-far; } }
+  > #p3 { transform: translate(190px, 378px) scale(0.5, 0.5); > #t3 { use: pine-far; } }
+  > #p4 { transform: translate(300px, 366px) scale(0.6, 0.6); > #t4 { use: pine-far; } }
+  > #p5 { transform: translate(390px, 356px) scale(0.75, 0.75); > #t5 { use: pine-far; } }
+  > #p6 { transform: translate(430px, 360px) scale(0.5, 0.5); > #t6 { use: pine-far; } }
+  > #p7 { transform: translate(582px, 358px) scale(0.65, 0.65); > #t7 { use: pine-far; } }
+}
+
+/* ---------- snow ground ---------- */
+#ground {
+  type: path;
+  d: 'M 0 468 C 120 450 240 462 330 456 C 430 450 520 464 600 458 L 600 600 L 0 600 Z';
+  fill: linear-gradient(from 0px 450px to 0px 600px, #eef3ff, #b9c6e6);
+}
+
+/* ---------- back snowfall ---------- */
+#snow-back {
+  > #sb {
+    repeat: 110;
+    transform: translate(random(per-element, -20px, 700px), random(per-element, -720px, 0px));
+    > #sb-fall {
+      animation: fall-slow 9s linear infinite;
+      animation-delay: random(per-element, -9s, 0s);
+      > #sb-drift {
+        animation: drift 3s infinite;
+        animation-delay: random(per-element, -3s, 0s);
+        > #sb-dot { type: circle; r: 1.8px; fill: #ffffff; opacity: random(per-element, 0.4, 0.95); }
+      }
+    }
+  }
+}
+
+/* ---------- near pines ---------- */
+#pine-left { transform: translate(28px, 474px) scale(0.95, 0.95); > #t8 { use: pine-near; } }
+#pine-right { transform: translate(548px, 472px) scale(1.3, 1.3); > #t9 { use: pine-near; } }
+
+/* ---------- street lamp ---------- */
+#lamp-glow {
+  type: circle; cx: 110px; cy: 214px; r: 170px;
+  fill: radial-gradient(circle 170px at 110px 214px, rgba(255, 214, 140, 0.4), rgba(255, 214, 140, 0) 100%);
+  animation: glow 4.8s infinite;
+}
+#lamp-cone {
+  type: path;
+  d: 'M 98 222 L 122 222 L 210 492 L 16 492 Z';
+  fill: linear-gradient(from 0px 222px to 0px 492px, rgba(255, 220, 150, 0.22), rgba(255, 220, 150, 0));
+  animation: glow 4.8s infinite;
+}
+#lamp-pool { type: ellipse; cx: 112px; cy: 492px; rx: 90px; ry: 12px; fill: rgba(255, 226, 160, 0.35); filter: blur(4px); animation: glow 4.8s infinite; }
+#lamp-pole { type: rect; x: 106px; y: 214px; width: 8px; height: 262px; fill: #1a1a34; }
+#lamp-base { type: path; d: 'M 98 478 L 102 458 L 118 458 L 122 478 Z'; fill: #1a1a34; }
+#lamp-snowdrift { type: path; d: 'M 88 480 Q 110 468 132 480 Z'; fill: #f2f6ff; }
+#lamp-head { type: path; d: 'M 92 216 L 128 216 L 120 196 L 100 196 Z'; fill: #1a1a34; }
+#lamp-cap { type: path; d: 'M 94 198 Q 110 184 126 198 Q 118 194 110 196 Q 102 193 94 198 Z'; fill: #eef3ff; }
+#lamp-bulb { type: ellipse; cx: 110px; cy: 219px; rx: 13px; ry: 4px; fill: #fff1c4; }
+
+/* ---------- the girl ---------- */
+#girl {
+  transform: translate(300px, 498px);
+
+  > #shadow { type: ellipse; cx: 0px; cy: 0px; rx: 46px; ry: 6px; fill: rgba(70, 86, 140, 0.35); }
+
+  > #kick-l {
+    transform: translate(-20px, 0px);
+    > #puff-l { type: ellipse; rx: 24px; ry: 5px; fill: rgba(255, 255, 255, 0.8); animation: puff 1.6s infinite; }
+    > #fan-l { > #d { repeat: 6; use: snow-kick; } }
+  }
+  > #kick-r {
+    transform: translate(20px, 0px);
+    > #puff-r { type: ellipse; rx: 24px; ry: 5px; fill: rgba(255, 255, 255, 0.8); animation: puff 1.6s infinite; animation-delay: -0.8s; }
+    > #fan-r { time-offset: 0.8s; > #e { repeat: 6; use: snow-kick; } }
+  }
+
+  > #hop {
+    animation: hop 1.6s infinite;
+    > #sway {
+      animation: sway 3.2s infinite;
+
+      /* legs */
+      > #leg-l {
+        transform: translate(-11px, -80px);
+        > #leg-l-kick {
+          animation: kick-l 1.6s infinite;
+          > #tights-l { type: path; d: 'M -6 0 L 6 0 L 5 56 L -5 56 Z'; fill: var(--tights); }
+          > #boot-l { type: path; d: 'M 7 46 L -7 46 L -8 66 C -16 67 -20 72 -20 80 L 8 80 Z'; fill: linear-gradient(from -20px 46px to 10px 80px, #a06c48, #6e4530); }
+          > #fur-l { type: rect; x: -10px; y: 42px; width: 20px; height: 8px; rx: 4px; fill: var(--trim); }
+          > #sole-l { type: rect; x: -21px; y: 77px; width: 30px; height: 4px; rx: 2px; fill: #2a1a1f; }
+        }
+      }
+      > #leg-r {
+        transform: translate(11px, -80px);
+        > #leg-r-kick {
+          animation: kick-r 1.6s infinite;
+          > #tights-r { type: path; d: 'M -6 0 L 6 0 L 5 56 L -5 56 Z'; fill: var(--tights); }
+          > #boot-r { type: path; d: 'M -7 46 L 7 46 L 8 66 C 16 67 20 72 20 80 L -8 80 Z'; fill: linear-gradient(from -8px 46px to 20px 80px, #a06c48, #6e4530); }
+          > #fur-r { type: rect; x: -10px; y: 42px; width: 20px; height: 8px; rx: 4px; fill: var(--trim); }
+          > #sole-r { type: rect; x: -9px; y: 77px; width: 30px; height: 4px; rx: 2px; fill: #2a1a1f; }
+        }
+      }
+
+      /* arms, both raised, behind the coat */
+      > #arm-l {
+        transform: translate(-19px, -140px);
+        > #arm-l-move {
+          animation: arm-left 1.6s infinite;
+          animation-delay: -0.1s;
+          > #sleeve-l { type: path; d: 'M -8 0 C -9 14 -8 26 -6 38 L 6 38 C 7 26 8 14 8 0 Z'; fill: var(--coat-lo); }
+          > #cuff-l { type: rect; x: -8px; y: 33px; width: 16px; height: 7px; rx: 3px; fill: var(--trim); }
+          > #mitt-l { type: circle; cx: 0px; cy: 45px; r: 7.5px; fill: var(--hat); }
+          > #thumb-l { type: circle; cx: 6px; cy: 41px; r: 3px; fill: var(--hat); }
+        }
+      }
+      > #arm-r {
+        transform: translate(19px, -140px);
+        > #arm-r-move {
+          animation: arm-right 3.2s infinite;
+          animation-delay: -0.05s;
+          > #sleeve-r { type: path; d: 'M -8 0 C -9 14 -8 26 -6 38 L 6 38 C 7 26 8 14 8 0 Z'; fill: var(--coat-hi); }
+          > #cuff-r { type: rect; x: -8px; y: 33px; width: 16px; height: 7px; rx: 3px; fill: var(--trim); }
+          > #mitt-r { type: circle; cx: 0px; cy: 45px; r: 7.5px; fill: var(--hat); }
+          > #thumb-r { type: circle; cx: -6px; cy: 41px; r: 3px; fill: var(--hat); }
+        }
+      }
+
+      /* coat with flared skirt */
+      > #coat {
+        type: path;
+        d: 'M -20 -150 C -26 -128 -30 -110 -34 -96 C -44 -84 -52 -72 -54 -62 Q 2 -50 56 -64 C 52 -76 44 -88 34 -98 C 30 -114 26 -130 20 -150 Q 0 -156 -20 -150 Z';
+        fill: linear-gradient(from -30px -150px to 40px -60px, #ef5f78, #c23a55);
+        animation: skirt 3.2s infinite;
+      }
+      > #coat-hem { type: path; d: 'M -54 -62 Q 2 -50 56 -64'; fill: none; stroke: var(--trim); stroke-width: 6; stroke-linecap: round; animation: hem 3.2s infinite; }
+      > #belt { type: rect; x: -33px; y: -101px; width: 66px; height: 6px; rx: 2px; fill: #8e2238; }
+      > #buckle { type: rect; x: -5px; y: -103px; width: 10px; height: 10px; rx: 2px; fill: none; stroke: var(--scarf); stroke-width: 2; }
+      > #btn1 { type: circle; cx: 0px; cy: -132px; r: 2.5px; fill: var(--trim); }
+      > #btn2 { type: circle; cx: 0px; cy: -118px; r: 2.5px; fill: var(--trim); }
+      > #btn3 { type: circle; cx: 0px; cy: -84px; r: 2.5px; fill: var(--trim); }
+
+      /* scarf tail flying out */
+      > #scarf-tail { type: path; d: 'M 14 -152 C 30 -152 44 -146 60 -152 L 62 -142 C 46 -136 30 -142 14 -142 Z'; fill: var(--scarf); animation: flutter 1.2s infinite; }
+
+      /* head */
+      > #head {
+        transform: translate(0px, -178px);
+        > #head-nod {
+          animation: nod 1.6s infinite;
+          animation-delay: -0.12s;
+
+          > #pigtail-l {
+            transform: translate(-25px, 0px);
+            > #pigtail-l-swing {
+              animation: swing-l 1.6s infinite;
+              animation-delay: -0.2s;
+              > #braid-l { type: path; d: 'M -6 0 C -10 12 -8 26 -2 38 C 4 28 7 14 6 0 Z'; fill: var(--hair); }
+              > #tie-l { type: circle; cx: 0px; cy: 4px; r: 4px; fill: var(--scarf); }
+            }
+          }
+          > #pigtail-r {
+            transform: translate(25px, 0px);
+            > #pigtail-r-swing {
+              animation: swing-r 1.6s infinite;
+              animation-delay: -0.2s;
+              > #braid-r { type: path; d: 'M 6 0 C 10 12 8 26 2 38 C -4 28 -7 14 -6 0 Z'; fill: var(--hair); }
+              > #tie-r { type: circle; cx: 0px; cy: 4px; r: 4px; fill: var(--scarf); }
+            }
+          }
+
+          > #neck { type: rect; x: -6px; y: 18px; width: 12px; height: 12px; fill: #e2ae86; }
+          > #face { type: circle; cx: 0px; cy: 0px; r: 26px; fill: radial-gradient(circle 34px at 0px 0px from -8px -10px, #fbdcbf, #eab58c 100%); }
+          > #bangs { type: path; d: 'M -27 -4 C -24 -12 -12 -14 -2 -8 C 6 -14 20 -12 27 -4 L 27 -12 L -27 -12 Z'; fill: var(--hair); }
+
+          > #hat { type: path; d: 'M -28 -8 C -30 -32 -14 -42 0 -42 C 14 -42 30 -32 28 -8 Z'; fill: var(--hat); }
+          > #hat-stripe { type: path; d: 'M -24 -26 Q 0 -32 24 -26'; fill: none; stroke: var(--trim); stroke-width: 3; stroke-linecap: round; }
+          > #hat-band { type: rect; x: -30px; y: -15px; width: 60px; height: 9px; rx: 4.5px; fill: var(--hat-dark); }
+          > #pom {
+            transform: translate(0px, -40px);
+            > #pom-bob {
+              animation: bob 1.6s infinite;
+              animation-delay: -0.08s;
+              > #pom-ball { type: circle; cx: 0px; cy: -7px; r: 8px; fill: radial-gradient(circle 10px at 0px -7px from -3px -10px, #ffffff, #dfe6f5 100%); }
+            }
+          }
+
+          > #eye-l { type: path; d: 'M -15 2 Q -10 -4 -5 2'; fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+          > #eye-r { type: path; d: 'M 5 2 Q 10 -4 15 2'; fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+          > #lash-l { type: path; d: 'M -15 2 L -18 -1'; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+          > #lash-r { type: path; d: 'M 15 2 L 18 -1'; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+          > #cheek-l { type: ellipse; cx: -15px; cy: 10px; rx: 5px; ry: 3px; fill: #f08a8a; opacity: 0.6; }
+          > #cheek-r { type: ellipse; cx: 15px; cy: 10px; rx: 5px; ry: 3px; fill: #f08a8a; opacity: 0.6; }
+          > #mouth { type: path; d: 'M -8 10 Q 0 23 8 10 Q 0 13 -8 10 Z'; fill: #7c2b33; animation: sing 1.6s infinite; }
+        }
+      }
+
+      /* scarf wrap on top of the neck */
+      > #scarf-wrap { type: path; d: 'M -22 -158 Q 0 -148 22 -158 L 23 -146 Q 0 -136 -23 -146 Z'; fill: var(--scarf); }
+      > #scarf-stripe { type: path; d: 'M -22 -151 Q 0 -141 22 -151'; fill: none; stroke: var(--scarf-dark); stroke-width: 2; }
+      > #scarf-end { type: path; d: 'M -8 -146 L 2 -146 L 4 -114 L -9 -116 Z'; fill: var(--scarf-dark); }
+    }
+  }
+}
+
+/* ---------- front snowfall, bigger flakes ---------- */
+#snow-front {
+  > #sf {
+    repeat: 26;
+    transform: translate(random(per-element, -20px, 700px), random(per-element, -720px, 0px));
+    > #sf-fall {
+      animation: fall-fast 5s linear infinite;
+      animation-delay: random(per-element, -5s, 0s);
+      > #sf-drift {
+        animation: drift 2.2s infinite;
+        animation-delay: random(per-element, -2.2s, 0s);
+        > #sf-dot { type: circle; r: 3.6px; fill: #ffffff; opacity: 0.9; filter: blur(0.8px); }
+      }
+    }
+  }
+}

@@ -2,17 +2,13 @@ import startHandler from "@tanstack/react-start/server-entry";
 import { exampleIndex } from "@/examples";
 import { DOCS, findDoc } from "@/lib/docs";
 import { docSource } from "@/lib/docs-render";
+import { GUIDES } from "@/lib/guides";
 
 const SITE = "https://usepopkorn.dev";
 
 const PAGES = [
   "/",
-  "/ai-lottie-generator",
-  "/ai-lottie-editor",
-  "/lottie-mcp",
-  "/svg-to-lottie",
-  "/lottie-to-mp4",
-  "/lottie-ai-alternative",
+  ...GUIDES.map(([path]) => path),
   "/community",
   ...DOCS.map((d) => `/docs/${d.key}`),
   ...exampleIndex.map((e) => `/examples/${e.key}`),
@@ -52,12 +48,7 @@ Popkorn puts a short, readable CSS-shaped intermediate language between your AI 
 ## Key pages
 
 - Workspace: ${SITE}/workspace
-- AI Lottie generator: ${SITE}/ai-lottie-generator
-- AI Lottie editor: ${SITE}/ai-lottie-editor
-- Lottie MCP guide: ${SITE}/lottie-mcp
-- SVG to Lottie converter: ${SITE}/svg-to-lottie
-- Lottie to MP4 and GIF converter: ${SITE}/lottie-to-mp4
-- Popkorn vs Lottie AI: ${SITE}/lottie-ai-alternative
+${GUIDES.map(([path, label]) => `- ${label}: ${SITE}${path}`).join("\n")}
 - Community gallery: ${SITE}/community
 
 ## Documentation
@@ -120,6 +111,12 @@ export default {
         new Response(docSource(findDoc(doc[1]).file), {
           headers: { "content-type": "text/markdown; charset=utf-8" },
         }),
+      );
+    }
+    // A removed page that search engines still list.
+    if (pathname === "/lottie-ai-alternative") {
+      return Promise.resolve(
+        Response.redirect(new URL("/ai-lottie-generator", request.url), 301),
       );
     }
     if (pathname === "/robots.txt") {

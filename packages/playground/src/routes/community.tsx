@@ -15,9 +15,9 @@ import {
 } from "@/lib/scenes";
 import { SITE } from "@/routes/__root";
 
-const TITLE = "Community | Popkorn";
+const TITLE = "Community Animations to Remix and Export to Lottie | Popkorn";
 const DESCRIPTION =
-  "Popkorn scenes published by the community, plus the built-in examples. Every one is a plain CSS file. Open it in the playground and make it yours.";
+  "Animations published by the Popkorn community, plus the built-in examples. Open any scene, read its source, change it, and export Lottie, MP4 or GIF.";
 
 export const Route = createFileRoute("/community")({
   loader: async () => {

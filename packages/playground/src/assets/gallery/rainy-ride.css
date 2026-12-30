@@ -1,0 +1,2435 @@
+/* 
+Author: AI Generated (Gemini Neon)
+Rainy Day Bike Ride — Storybook Animated Short (Creative Polish) 
+*/
+:root {
+  width: 800px;
+  height: 500px;
+
+  /* Atmospheric rainy-afternoon storybook palette */
+  --ink: #1a1e22;
+  --ink-soft: #313a42;
+  --paper: #f6f1e6;
+  --blush: #dc8c82;
+
+  --hill-far: #799282;
+  --hill-mid: #678367;
+  --grass-main: #5d7c58;
+  --grass-front: #4d6a49;
+  --tree-far: #567060;
+  --tree-mid: #4a664a;
+  --tree-mid-hi: #64825f;
+  --tree-mid-sh: #395039;
+  --tree-dark: #3d563f;
+  --trunk: #463c35;
+
+  --puddle-edge: #425360;
+  --puddle-sheen: #e0ecf3;
+
+  --water-bright: #e8f5fd;
+  --water-mid: #86b3cd;
+  --water-dark: #436479;
+
+  --bike-left: #4b6c80;
+  --bike-left-hi: #7396ab;
+  --bike-right: #ad5948;
+  --bike-right-hi: #cc7b68;
+
+  --scarf-left: #bf5a49;
+  --scarf-right: #4c7d78;
+  --umb-ochre-dark: #8c682b;
+  --frog-green: #6d9c54;
+}
+
+/* ==================== KEYFRAMES (6.4s MASTER SEAMLESS LOOP) ==================== */
+
+@keyframes scroll-clouds {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-400px, 0px); }
+}
+
+@keyframes scroll-far {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-400px, 0px); }
+}
+
+@keyframes scroll-mid {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-800px, 0px); }
+}
+
+@keyframes scroll-road {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-800px, 0px); }
+}
+
+/* Fast cinematic foreground depth parallax (800px in 1.6s = 4x per 6.4s) */
+@keyframes scroll-fg-blur {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(-800px, 0px); }
+}
+
+/* Wheels & counter-rotating horizontal pedals (0.8s per turn = 8 turns per 6.4s) */
+@keyframes wheel-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes wheel-spin-rev {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(-360deg); }
+}
+
+/* 8-step IK leg pedaling cycle (hip -26,-84; crank -8,-32 r=13; L1=36 L2=36) */
+@keyframes pedal-leg {
+  0% { d: 'M -26 -84 L 6 -68 L 5 -32 L 13 -32'; }
+  12.5% { d: 'M -26 -84 L 0 -59 L 1 -23 L 9 -23'; }
+  25% { d: 'M -26 -84 L -5 -55 L -8 -19 L 0 -19'; }
+  37.5% { d: 'M -26 -84 L -3 -56 L -17 -23 L -9 -23'; }
+  50% { d: 'M -26 -84 L 1 -60 L -21 -32 L -13 -32'; }
+  62.5% { d: 'M -26 -84 L 6 -68 L -17 -41 L -9 -41'; }
+  75% { d: 'M -26 -84 L 9 -77 L -8 -45 L 0 -45'; }
+  87.5% { d: 'M -26 -84 L 9 -76 L 1 -41 L 9 -41'; }
+  100% { d: 'M -26 -84 L 6 -68 L 5 -32 L 13 -32'; }
+}
+
+/* Wind-blown reed & roadside grass sway (surges during gust beat 28%-48%) */
+@keyframes reed-sway {
+  0% { transform: rotate(-5deg); }
+  26% { transform: rotate(-9deg); }
+  38% { transform: rotate(-22deg); }
+  52% { transform: rotate(-10deg); }
+  78% { transform: rotate(-13deg); }
+  100% { transform: rotate(-5deg); }
+}
+
+/* Cozy chimney smoke curling from distant cottage */
+@keyframes smoke-drift {
+  0% { transform: translate(0px, 0px) scale(0.7); opacity: 0; }
+  20% { transform: translate(-8px, -8px) scale(1); opacity: 0.55; }
+  80% { transform: translate(-34px, -22px) scale(1.45); opacity: 0.25; }
+  100% { transform: translate(-44px, -26px) scale(1.6); opacity: 0; }
+}
+
+/* Warm dynamo headlight subtle road-bump shimmer */
+@keyframes lamp-shimmer {
+  0% { opacity: 0.88; }
+  25% { opacity: 1; }
+  50% { opacity: 0.82; }
+  75% { opacity: 0.96; }
+  100% { opacity: 0.88; }
+}
+
+/* Fluttering knitted scarf cloth deformation (0.8s lively breeze) */
+@keyframes scarf-wave-1 {
+  0% { d: 'M 0 0 C -14 -4 -24 6 -40 2 C -32 10 -18 10 -2 6 Z'; }
+  33% { d: 'M 0 0 C -14 5 -26 -6 -42 -2 C -34 6 -18 12 -2 6 Z'; }
+  66% { d: 'M 0 0 C -16 -6 -28 4 -44 5 C -34 12 -18 8 -2 6 Z'; }
+  100% { d: 'M 0 0 C -14 -4 -24 6 -40 2 C -32 10 -18 10 -2 6 Z'; }
+}
+
+@keyframes scarf-wave-2 {
+  0% { d: 'M 0 2 C -10 4 -20 12 -32 12 C -24 18 -12 16 0 8 Z'; }
+  35% { d: 'M 0 2 C -12 10 -22 4 -34 8 C -26 14 -14 16 0 8 Z'; }
+  70% { d: 'M 0 2 C -10 2 -20 14 -31 15 C -22 19 -12 14 0 8 Z'; }
+  100% { d: 'M 0 2 C -10 4 -20 12 -32 12 C -24 18 -12 16 0 8 Z'; }
+}
+
+/* ---- STORY BEAT ANIMATIONS (6.4s NARRATIVE ARC) ---- */
+
+/* Left cyclist: bouncy happy ride + big gleeful bounce on reaction beat (38%-60%) */
+@keyframes bike-bob-left {
+  0% { transform: translate(0px, 0px) rotate(0deg); }
+  18% { transform: translate(0px, -2.5px) rotate(-0.7deg); }
+  36% { transform: translate(0px, 0.5px) rotate(0.5deg); }
+  46% { transform: translate(0px, -5px) rotate(-2.2deg); animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1); }
+  58% { transform: translate(0px, 1px) rotate(0.8deg); }
+  78% { transform: translate(0px, -2.5px) rotate(-0.7deg); }
+  100% { transform: translate(0px, 0px) rotate(0deg); }
+}
+
+/* Left torso: chuckling -> hearty doubled-over belly laugh reaction at 38%-64% */
+@keyframes laugh-torso-beat {
+  0% { transform: rotate(-1deg); }
+  14% { transform: rotate(-5.5deg); }
+  26% { transform: rotate(-2deg); }
+  38% { transform: rotate(-4deg); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  46% { transform: rotate(-10deg); animation-timing-function: ease-in-out; }
+  53% { transform: rotate(-5.5deg); animation-timing-function: ease-in-out; }
+  60% { transform: rotate(-10.5deg); animation-timing-function: ease-in-out; }
+  74% { transform: rotate(-2.5deg); }
+  88% { transform: rotate(-5.5deg); }
+  100% { transform: rotate(-1deg); }
+}
+
+/* Left bald head: rhythmic laughter -> thrown back in joyful belly laugh! */
+@keyframes laugh-head-beat {
+  0% { transform: translate(0px, 0px) rotate(-7deg); }
+  14% { transform: translate(-2px, -3px) rotate(-16deg); }
+  26% { transform: translate(0px, 0px) rotate(-9deg); }
+  38% { transform: translate(-1px, -2px) rotate(-12deg); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  45% { transform: translate(-3px, -5px) rotate(-22deg); animation-timing-function: ease-in-out; }
+  52% { transform: translate(-1.5px, -2.5px) rotate(-14deg); animation-timing-function: ease-in-out; }
+  59% { transform: translate(-3.5px, -5.5px) rotate(-24deg); animation-timing-function: ease-in-out; }
+  74% { transform: translate(0px, -1px) rotate(-9deg); }
+  88% { transform: translate(-1.5px, -2.5px) rotate(-15deg); }
+  100% { transform: translate(0px, 0px) rotate(-7deg); }
+}
+
+/* Left mouth: morphs widest during big reaction belly laugh (top lip stays anchored cleanly for teeth) */
+@keyframes laugh-mouth-beat {
+  0% { d: 'M -4 3 Q 8 2 17 0 C 18 13 8 18 -1 15 C -6 13 -6 6 -4 3 Z'; }
+  14% { d: 'M -4 2 Q 9 1 19 -1 C 20 15 8 21 -2 17 C -7 14 -6 5 -4 2 Z'; }
+  28% { d: 'M -4 3 Q 8 2 17 0 C 18 12 8 17 -1 14 C -6 12 -6 6 -4 3 Z'; }
+  46% { d: 'M -5 1 Q 9 0 21 -2 C 23 18 9 24 -2 20 C -8 17 -7 4 -5 1 Z'; }
+  54% { d: 'M -4 2 Q 9 1 20 -1 C 21 16 8 22 -2 18 C -7 15 -6 5 -4 2 Z'; }
+  60% { d: 'M -5 1 Q 9 0 21 -2 C 23 19 9 25 -2 20 C -8 17 -7 4 -5 1 Z'; }
+  76% { d: 'M -4 3 Q 8 2 17 0 C 18 12 8 17 -1 14 C -6 12 -6 6 -4 3 Z'; }
+  100% { d: 'M -4 3 Q 8 2 17 0 C 18 13 8 18 -1 15 C -6 13 -6 6 -4 3 Z'; }
+}
+
+/* Graphic cartoon laugh ticks bursting out during laughs */
+@keyframes laugh-ticks-beat {
+  0% { transform: scale(0.65); opacity: 0.2; }
+  14% { transform: scale(1.05); opacity: 0.78; }
+  28% { transform: scale(0.7); opacity: 0.2; }
+  46% { transform: scale(1.38); opacity: 1; }
+  53% { transform: scale(1.05); opacity: 0.75; }
+  60% { transform: scale(1.42); opacity: 1; }
+  76% { transform: scale(0.7); opacity: 0.25; }
+  100% { transform: scale(0.65); opacity: 0.2; }
+}
+
+/* Flying happy laugh tear flicking off during big laugh beat */
+@keyframes tear-flick {
+  0% { transform: translate(0px, 0px) scale(0.9); opacity: 0.9; }
+  38% { transform: translate(0px, 0px) scale(0.9); opacity: 0.9; }
+  48% { transform: translate(-12px, -8px) scale(1.15); opacity: 1; }
+  60% { transform: translate(-24px, 4px) scale(0.75); opacity: 0; }
+  62% { transform: translate(0px, 0px) scale(0.4); opacity: 0; }
+  72% { transform: translate(0px, 0px) scale(0.9); opacity: 0.9; }
+  100% { transform: translate(0px, 0px) scale(0.9); opacity: 0.9; }
+}
+
+@keyframes umb-left-sway {
+  0% { transform: rotate(9deg); }
+  28% { transform: rotate(12deg); }
+  40% { transform: rotate(17deg); }
+  56% { transform: rotate(10deg); }
+  78% { transform: rotate(13deg); }
+  100% { transform: rotate(9deg); }
+}
+
+/* Right cyclist steady cheerful ride */
+@keyframes bike-bob-right {
+  0% { transform: translate(0px, 0px) rotate(0deg); }
+  25% { transform: translate(0px, -2px) rotate(0.6deg); }
+  50% { transform: translate(0px, 0.5px) rotate(-0.6deg); }
+  75% { transform: translate(0px, -2.5px) rotate(0.5deg); }
+  100% { transform: translate(0px, 0px) rotate(0deg); }
+}
+
+@keyframes right-head-nod {
+  0% { transform: rotate(0deg); }
+  30% { transform: rotate(3deg); }
+  45% { transform: rotate(-2deg); }
+  70% { transform: rotate(4deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes curl-bounce {
+  0% { transform: rotate(0deg) scale(1, 1); }
+  30% { transform: rotate(-4deg) scale(1.03, 0.98); }
+  40% { transform: rotate(-9deg) scale(1.06, 0.96); }
+  65% { transform: rotate(3deg) scale(0.98, 1.03); }
+  100% { transform: rotate(0deg) scale(1, 1); }
+}
+
+@keyframes gentle-blink {
+  0% { transform: scale(1, 1); }
+  37% { transform: scale(1, 1); }
+  40% { transform: scale(1.12, 0.12); }
+  43% { transform: scale(1, 1); }
+  85% { transform: scale(1, 1); }
+  88% { transform: scale(1.12, 0.12); }
+  91% { transform: scale(1, 1); }
+  100% { transform: scale(1, 1); }
+}
+
+/* Right inverted umbrella: steady flutter -> DRAMATIC GUST TIP & WATER DUMP at 30%-48%! */
+@keyframes umb-inv-gust-beat {
+  0% { transform: rotate(-1deg); }
+  24% { transform: rotate(-5deg); animation-timing-function: cubic-bezier(0.36, -0.4, 0.7, 0); }
+  34% { transform: rotate(-18deg); animation-timing-function: cubic-bezier(0.34, 1.45, 0.64, 1); }
+  46% { transform: rotate(-12deg); animation-timing-function: ease-in-out; }
+  58% { transform: rotate(-2deg); }
+  78% { transform: rotate(-7deg); }
+  100% { transform: rotate(-1deg); }
+}
+
+@keyframes inv-canopy-flap {
+  0% { d: 'M -80 -154 C -54 -122 -28 -102 0 -98 C 28 -102 56 -120 82 -148 C 58 -134 32 -124 0 -122 C -30 -124 -56 -136 -80 -154 Z'; }
+  30% { d: 'M -86 -163 C -56 -124 -28 -102 0 -98 C 28 -102 54 -122 76 -142 C 54 -131 30 -124 0 -121 C -32 -124 -58 -142 -86 -163 Z'; }
+  60% { d: 'M -76 -150 C -52 -121 -28 -102 0 -98 C 28 -102 57 -119 86 -155 C 60 -136 32 -123 0 -123 C -28 -124 -54 -134 -76 -150 Z'; }
+  100% { d: 'M -80 -154 C -54 -122 -28 -102 0 -98 C 28 -102 56 -120 82 -148 C 58 -134 32 -124 0 -122 C -30 -124 -56 -136 -80 -154 Z'; }
+}
+
+@keyframes pool-slosh {
+  0% { d: 'M -68 -142 Q -28 -128 0 -131 Q 30 -134 68 -137 C 42 -114 18 -100 0 -98 C -20 -100 -44 -116 -68 -142 Z'; }
+  35% { d: 'M -76 -152 Q -28 -123 0 -130 Q 30 -137 60 -130 C 42 -114 18 -100 0 -98 C -20 -100 -48 -120 -76 -152 Z'; }
+  70% { d: 'M -62 -134 Q -28 -133 0 -131 Q 30 -129 74 -144 C 44 -114 18 -100 0 -98 C -20 -100 -40 -112 -62 -134 Z'; }
+  100% { d: 'M -68 -142 Q -28 -128 0 -131 Q 30 -134 68 -137 C 42 -114 18 -100 0 -98 C -20 -100 -44 -116 -68 -142 Z'; }
+}
+
+/* Water spilling over edges of inverted umbrella */
+@keyframes spill-stream-left {
+  0% { d: 'M -78 -152 C -91 -134 -100 -96 -108 -44'; stroke-dashoffset: 0; }
+  50% { d: 'M -84 -160 C -98 -138 -108 -94 -116 -38'; stroke-dashoffset: -15; }
+  100% { d: 'M -78 -152 C -91 -134 -100 -96 -108 -44'; stroke-dashoffset: -30; }
+}
+
+@keyframes spill-stream-right {
+  0% { d: 'M 80 -147 C 89 -126 86 -90 78 -42'; stroke-dashoffset: 0; }
+  50% { d: 'M 77 -143 C 86 -122 81 -88 72 -38'; stroke-dashoffset: -15; }
+  100% { d: 'M 80 -147 C 89 -126 86 -90 78 -42'; stroke-dashoffset: -30; }
+}
+
+@keyframes spill-stream-center {
+  0% { d: 'M -12 -123 C -18 -106 -22 -86 -26 -64'; stroke-dashoffset: 0; }
+  50% { d: 'M -10 -122 C -17 -104 -24 -84 -29 -62'; stroke-dashoffset: -12; }
+  100% { d: 'M -12 -123 C -18 -106 -22 -86 -26 -64'; stroke-dashoffset: -24; }
+}
+
+/* Extra big gush wave pouring off left rim during the wind-gust tip (32%-48%) */
+@keyframes gust-gush {
+  0% { transform: translate(0px, 0px) scale(0.4); opacity: 0; }
+  30% { transform: translate(0px, 0px) scale(0.4); opacity: 0; }
+  37% { transform: translate(-12px, 14px) scale(1.15); opacity: 0.96; }
+  48% { transform: translate(-36px, 78px) scale(1.25); opacity: 0.72; }
+  56% { transform: translate(-48px, 125px) scale(0.8); opacity: 0; }
+  100% { transform: translate(0px, 0px) scale(0.4); opacity: 0; }
+}
+
+@keyframes spill-drop-left {
+  0% { transform: translate(0px, 0px) scale(0.8); opacity: 0; }
+  12% { transform: translate(-6px, 18px) scale(1.05); opacity: 0.96; }
+  82% { transform: translate(-32px, 134px) scale(0.95); opacity: 0.9; }
+  100% { transform: translate(-42px, 170px) scale(0.6); opacity: 0; }
+}
+
+@keyframes spill-drop-right {
+  0% { transform: translate(0px, 0px) scale(0.8); opacity: 0; }
+  12% { transform: translate(3px, 18px) scale(1.05); opacity: 0.96; }
+  82% { transform: translate(-16px, 138px) scale(0.95); opacity: 0.9; }
+  100% { transform: translate(-25px, 174px) scale(0.6); opacity: 0; }
+}
+
+/* Joyful frog hop in the front woven basket during the rain splash beat! */
+@keyframes frog-hop {
+  0% { transform: translate(0px, 0px) scale(1, 1); }
+  33% { transform: translate(0px, 0px) scale(1, 1); animation-timing-function: cubic-bezier(0.36, -0.5, 0.7, 0); }
+  37% { transform: translate(0px, 1px) scale(1.18, 0.82); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  44% { transform: translate(0px, -17px) scale(0.88, 1.16); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  50% { transform: translate(0px, 1px) scale(1.2, 0.8); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  56% { transform: translate(0px, 0px) scale(1, 1); }
+  76% { transform: translate(0px, 0px) scale(1, 1); }
+  80% { transform: translate(0px, -4px) scale(0.95, 1.06); }
+  85% { transform: translate(0px, 0px) scale(1, 1); }
+  100% { transform: translate(0px, 0px) scale(1, 1); }
+}
+
+/* Cheeky mini splash bouncing off top of right character's curls */
+@keyframes hair-drip-splash {
+  0% { transform: translate(0px, 0px) scale(0.2); opacity: 0; }
+  20% { transform: translate(0px, -5px) scale(1); opacity: 0.95; }
+  60% { transform: translate(-5px, -11px) scale(1.2); opacity: 0.45; }
+  100% { transform: translate(-8px, -13px) scale(1.3); opacity: 0; }
+}
+
+/* Raindrops dripping off left working umbrella */
+@keyframes drip-fall {
+  0% { transform: translate(0px, 0px) scale(0.75); opacity: 0; }
+  18% { transform: translate(-4px, 12px) scale(1); opacity: 0.92; }
+  85% { transform: translate(-24px, 102px) scale(0.9); opacity: 0.72; }
+  100% { transform: translate(-30px, 130px) scale(0.5); opacity: 0; }
+}
+
+/* Umbrella top bounce splashes */
+@keyframes umb-splash {
+  0% { transform: translate(0px, 0px) scale(0.25); opacity: 0; }
+  20% { transform: translate(0px, -6px) scale(1); opacity: 0.95; }
+  65% { transform: translate(-6px, -13px) scale(1.25); opacity: 0.45; }
+  100% { transform: translate(-9px, -16px) scale(1.35); opacity: 0; }
+}
+
+/* Heavy diagonal rain streaks (falling top-right to bottom-left) */
+@keyframes rain-fall {
+  0% { transform: translate(0px, 0px); opacity: 0.92; }
+  90% { transform: translate(-245px, 615px); opacity: 0.92; }
+  100% { transform: translate(-270px, 680px); opacity: 0; }
+}
+
+@keyframes rain-fall-slow {
+  0% { transform: translate(0px, 0px); opacity: 0.52; }
+  90% { transform: translate(-215px, 560px); opacity: 0.52; }
+  100% { transform: translate(-240px, 625px); opacity: 0; }
+}
+
+/* Tire water spray plumes */
+@keyframes tire-spray {
+  0% { transform: translate(0px, 0px) scale(0.55); opacity: 0; }
+  20% { transform: translate(-11px, -11px) scale(1.1); opacity: 0.96; }
+  75% { transform: translate(-36px, -19px) scale(1.38); opacity: 0.64; }
+  100% { transform: translate(-48px, -4px) scale(0.85); opacity: 0; }
+}
+
+/* Puddle splash crowns & concentric ripples */
+@keyframes ripple-ring {
+  0% { transform: scale(0.25, 0.25); opacity: 0.92; }
+  75% { transform: scale(1.45, 1.45); opacity: 0.32; }
+  100% { transform: scale(1.72, 1.72); opacity: 0; }
+}
+
+@keyframes crown-pop {
+  0% { transform: translate(0px, 2px) scale(0.3, 0.2); opacity: 0; }
+  25% { transform: translate(0px, -5px) scale(1.1, 1.2); opacity: 0.96; }
+  60% { transform: translate(0px, -7px) scale(1.34, 0.95); opacity: 0.42; }
+  100% { transform: translate(0px, 0px) scale(1.4, 0.4); opacity: 0; }
+}
+
+/* Dramatic wind gust ribbons sweeping right on the gust beat (24%-50%) */
+@keyframes wind-gust-big {
+  0% { trim-start: 0%; trim-end: 0%; opacity: 0; }
+  22% { trim-start: 0%; trim-end: 0%; opacity: 0; }
+  30% { trim-start: 0%; trim-end: 50%; opacity: 0.78; }
+  44% { trim-start: 56%; trim-end: 100%; opacity: 0.62; }
+  52% { trim-start: 100%; trim-end: 100%; opacity: 0; }
+  100% { trim-start: 100%; trim-end: 100%; opacity: 0; }
+}
+
+@keyframes wind-gust-mild {
+  0% { trim-start: 0%; trim-end: 0%; opacity: 0; }
+  14% { trim-start: 0%; trim-end: 45%; opacity: 0.55; }
+  32% { trim-start: 55%; trim-end: 100%; opacity: 0.4; }
+  40% { trim-start: 100%; trim-end: 100%; opacity: 0; }
+  100% { trim-start: 100%; trim-end: 100%; opacity: 0; }
+}
+
+/* ==================== REUSABLE SYMBOLS ==================== */
+
+@define wheel-unit {
+  type: group;
+  > #wheel-spin-wrap {
+    animation: wheel-spin 0.8s linear infinite;
+    > #tire {
+      type: circle;
+      cx: 0px;
+      cy: 0px;
+      r: 33px;
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 4.8;
+    }
+    > #tire-sheen {
+      type: path;
+      d: 'M -23 -23 A 33 33 0 0 1 8 -32';
+      fill: none;
+      stroke: #4e5861;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+    }
+    > #rim {
+      type: circle;
+      cx: 0px;
+      cy: 0px;
+      r: 28px;
+      fill: none;
+      stroke: #667079;
+      stroke-width: 1.8;
+    }
+    > #spokes {
+      type: path;
+      d: 'M -28 0 L 28 0 M 0 -28 L 0 28 M -20 -20 L 20 20 M -20 20 L 20 -20';
+      fill: none;
+      stroke: #475058;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+    }
+    > #hub {
+      type: circle;
+      cx: 0px;
+      cy: 0px;
+      r: 4.2px;
+      fill: var(--paper);
+      stroke: var(--ink);
+      stroke-width: 2;
+    }
+  }
+}
+
+@define crank-unit {
+  type: group;
+  > #crank-rot {
+    animation: wheel-spin 0.8s linear infinite;
+    > #crank-bar {
+      type: path;
+      d: 'M -13 0 L 13 0';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 3;
+      stroke-linecap: round;
+    }
+    > #ped-a-pos {
+      transform: translate(13px, 0px);
+      > #ped-a-flat {
+        animation: wheel-spin-rev 0.8s linear infinite;
+        > #ped-a-pad {
+          type: path;
+          d: 'M -4 0 L 5 0';
+          fill: none;
+          stroke: var(--ink);
+          stroke-width: 3.6;
+          stroke-linecap: round;
+        }
+      }
+    }
+    > #ped-b-pos {
+      transform: translate(-13px, 0px);
+      > #ped-b-flat {
+        animation: wheel-spin-rev 0.8s linear infinite;
+        > #ped-b-pad {
+          type: path;
+          d: 'M -4 0 L 5 0';
+          fill: none;
+          stroke: #3e454d;
+          stroke-width: 3.2;
+          stroke-linecap: round;
+        }
+      }
+    }
+  }
+}
+
+/* Vintage glowing bicycle dynamo headlight + warm beam + road glint */
+@define bike-headlight {
+  type: group;
+  > #lamp-beam {
+    type: path;
+    d: 'M 4 0 L 148 56 L 112 86 L 2 6 Z';
+    fill: linear-gradient(from 0px 0px to 132px 68px, rgba(255, 236, 166, 0.44) 0%, rgba(255, 234, 158, 0.16) 54%, rgba(255, 234, 158, 0) 100%);
+    mix-blend-mode: screen;
+    animation: lamp-shimmer 0.8s ease-in-out infinite;
+  }
+  > #lamp-road-glint {
+    type: ellipse;
+    cx: 96px;
+    cy: 76px;
+    rx: 34px;
+    ry: 7px;
+    fill: radial-gradient(circle 34px at 96px 76px, rgba(255, 238, 172, 0.55) 0%, rgba(255, 238, 172, 0) 100%);
+    mix-blend-mode: screen;
+    animation: lamp-shimmer 0.8s ease-in-out infinite;
+  }
+  > #lamp-shell {
+    type: path;
+    d: 'M -5 -4 C -1 -5 4 -4 5 0 C 4 4 -1 5 -5 4 Z';
+    fill: #4e565e;
+    stroke: var(--ink);
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+  }
+  > #lamp-lens {
+    type: ellipse;
+    cx: 5px;
+    cy: 0px;
+    rx: 2.2px;
+    ry: 3.6px;
+    fill: #fff4c2;
+    stroke: var(--ink);
+    stroke-width: 1.2;
+  }
+}
+
+@define tire-splash-cluster {
+  type: group;
+  > #sp-a {
+    type: path;
+    d: 'M 0 0 Q -11 -14 -22 -8 M -4 -6 Q -14 -20 -20 -23 M -8 2 Q -22 -6 -30 1';
+    fill: none;
+    stroke: var(--water-bright);
+    stroke-width: 2.9;
+    stroke-linecap: round;
+    animation: tire-spray 0.4s ease-out infinite;
+  }
+  > #sp-b {
+    type: path;
+    d: 'M -4 -2 Q -17 -16 -26 -13 M -2 -8 Q -11 -21 -16 -26';
+    fill: none;
+    stroke: var(--water-mid);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    animation: tire-spray 0.4s ease-out infinite -0.2s;
+  }
+  > #sp-dot-1 {
+    type: circle;
+    cx: -17px;
+    cy: -13px;
+    r: 2.6px;
+    fill: var(--water-bright);
+    stroke: var(--water-dark);
+    stroke-width: 0.8;
+    animation: tire-spray 0.4s ease-out infinite -0.1s;
+  }
+  > #sp-dot-2 {
+    type: circle;
+    cx: -26px;
+    cy: -8px;
+    r: 2.2px;
+    fill: var(--water-bright);
+    stroke: var(--water-dark);
+    stroke-width: 0.7;
+    animation: tire-spray 0.4s ease-out infinite -0.3s;
+  }
+}
+
+@define puddle-splash {
+  type: group;
+  > #rip {
+    type: ellipse;
+    cx: 0px;
+    cy: 0px;
+    rx: 18px;
+    ry: 5.2px;
+    fill: none;
+    stroke: var(--water-bright);
+    stroke-width: 2;
+    animation: ripple-ring 0.8s ease-out infinite;
+  }
+  > #crown {
+    type: path;
+    d: 'M -8 0 L -12 -9 M 0 -1 L 0 -12 M 8 0 L 12 -9';
+    fill: none;
+    stroke: var(--water-bright);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    animation: crown-pop 0.8s ease-out infinite;
+  }
+}
+
+/* Dramatic storm-break cloud bank tile (400px seamless) */
+@define cloud-tile {
+  type: group;
+  > #c-back {
+    type: path;
+    d: 'M 0 60 C 36 22 86 20 124 44 C 158 14 218 16 250 48 C 284 24 336 26 366 52 C 380 46 392 52 400 60 L 400 132 L 0 132 Z';
+    fill: #728496;
+  }
+  > #c-mid {
+    type: path;
+    d: 'M 0 94 C 40 60 94 58 134 78 C 172 52 232 54 268 78 C 304 56 354 60 382 82 C 390 80 396 86 400 94 L 400 146 L 0 146 Z';
+    fill: #8c9dab;
+  }
+  /* Billowing storm-bellied clouds */
+  > #c-puff-1-sh {
+    type: path;
+    d: 'M 22 72 C 38 83 146 85 166 72 C 156 64 134 62 94 64 C 58 64 34 66 22 72 Z';
+    fill: #6c7d8e;
+    opacity: 0.72;
+  }
+  > #c-puff-1 {
+    type: path;
+    d: 'M 26 62 C 36 38 72 34 90 48 C 108 30 146 36 154 56 C 170 56 178 70 162 76 C 142 82 114 76 92 78 C 64 80 34 80 22 72 C 14 67 18 62 26 62 Z';
+    fill: linear-gradient(180deg, #b8c5cf 0%, #99a9b7 70%, #7d8e9e 100%);
+    stroke: #617180;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  > #c-puff-2-sh {
+    type: path;
+    d: 'M 222 64 C 244 75 334 77 358 66 C 346 58 318 56 286 58 C 254 58 232 60 222 64 Z';
+    fill: #6c7d8e;
+    opacity: 0.7;
+  }
+  > #c-puff-2 {
+    type: path;
+    d: 'M 226 52 C 242 30 278 28 296 44 C 318 32 350 42 354 58 C 368 60 370 70 354 74 C 332 78 302 72 280 74 C 256 76 232 74 220 66 C 212 61 216 54 226 52 Z';
+    fill: linear-gradient(180deg, #b8c5cf 0%, #99a9b7 70%, #7d8e9e 100%);
+    stroke: #617180;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+}
+
+/* Seamless 400px distant rolling blue-green countryside hills & treeline */
+@define far-hills-tile {
+  type: group;
+  > #far-hill-fill {
+    type: path;
+    d: 'M 0 246 C 64 216 134 214 200 238 C 266 262 336 220 400 246 L 400 318 L 0 318 Z';
+    fill: var(--hill-far);
+  }
+  > #far-hill-line {
+    type: path;
+    d: 'M 0 246 C 64 216 134 214 200 238 C 266 262 336 220 400 246';
+    fill: none;
+    stroke: #5a7062;
+    stroke-width: 1.5;
+  }
+  > #far-trees {
+    type: path;
+    d: 'M 18 242 C 22 222 38 218 46 230 C 52 216 72 216 78 232 C 86 224 100 228 102 242 Z M 155 234 C 162 212 182 210 192 224 C 202 212 220 218 224 236 Z M 292 244 C 298 222 316 216 328 228 C 338 214 360 216 366 234 C 376 228 388 234 390 248 Z';
+    fill: var(--tree-far);
+    stroke: #465d50;
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+  }
+}
+
+/* Seamless 800px midground meadow, shaded storybook trees, cozy warm-window cottage & fence */
+@define mid-landscape-tile {
+  type: group;
+  > #mid-hill-fill {
+    type: path;
+    d: 'M 0 278 C 120 254 240 282 390 266 C 530 252 670 284 800 278 L 800 356 L 0 356 Z';
+    fill: var(--hill-mid);
+  }
+  > #mid-hill-line {
+    type: path;
+    d: 'M 0 278 C 120 254 240 282 390 266 C 530 252 670 284 800 278';
+    fill: none;
+    stroke: #405440;
+    stroke-width: 2;
+  }
+  /* Cozy storybook cottage with warm glowing amber window & curling chimney smoke! */
+  > #cottage-chimney {
+    type: rect;
+    x: 626px;
+    y: 236px;
+    width: 7px;
+    height: 15px;
+    fill: #7d6b63;
+    stroke: #3f3632;
+    stroke-width: 1.5;
+  }
+  > #smoke-1 {
+    transform: translate(629px, 234px);
+    > #sm1 {
+      type: circle;
+      cx: 0px;
+      cy: 0px;
+      r: 5px;
+      fill: #dce4e8;
+      animation: smoke-drift 1.6s ease-out infinite;
+    }
+  }
+  > #smoke-2 {
+    transform: translate(629px, 234px);
+    > #sm2 {
+      type: circle;
+      cx: 0px;
+      cy: 0px;
+      r: 4.5px;
+      fill: #dce4e8;
+      animation: smoke-drift 1.6s ease-out infinite -0.8s;
+    }
+  }
+  > #cottage-body {
+    type: path;
+    d: 'M 596 276 L 596 250 L 618 236 L 640 250 L 640 276 Z';
+    fill: #c8bfb0;
+    stroke: #3f3834;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+  }
+  > #cottage-roof {
+    type: path;
+    d: 'M 590 252 L 618 232 L 646 252';
+    fill: none;
+    stroke: #7a4c42;
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  > #cottage-roof-ink {
+    type: path;
+    d: 'M 590 252 L 618 232 L 646 252';
+    fill: none;
+    stroke: #3b2621;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  > #cottage-window-glow {
+    type: circle;
+    cx: 618px;
+    cy: 260px;
+    r: 14px;
+    fill: radial-gradient(circle 14px at 618px 260px, rgba(255, 224, 130, 0.65) 0%, rgba(255, 224, 130, 0) 100%);
+    mix-blend-mode: screen;
+  }
+  > #cottage-window {
+    type: rect;
+    x: 613px;
+    y: 255px;
+    width: 10px;
+    height: 10px;
+    rx: 1.5px;
+    fill: #ffe28a;
+    stroke: #463a2e;
+    stroke-width: 1.4;
+  }
+  /* Tree 1 (bushy storybook oak) */
+  > #tree-1-trunk {
+    type: path;
+    d: 'M 86 278 L 83 224 M 85 246 L 72 234 M 84 242 L 96 232';
+    fill: none;
+    stroke: var(--trunk);
+    stroke-width: 5.5;
+    stroke-linecap: round;
+  }
+  > #tree-1-canopy {
+    type: path;
+    d: 'M 50 232 C 40 210 58 188 78 190 C 88 174 116 176 124 195 C 142 197 146 222 130 234 C 114 242 66 242 50 232 Z';
+    fill: var(--tree-mid);
+    stroke: var(--ink-soft);
+    stroke-width: 2.2;
+    stroke-linejoin: round;
+  }
+  > #tree-1-hi {
+    type: path;
+    d: 'M 58 214 C 58 198 76 192 86 196 C 94 184 110 186 114 198';
+    fill: none;
+    stroke: var(--tree-mid-hi);
+    stroke-width: 6;
+    stroke-linecap: round;
+    opacity: 0.72;
+  }
+  > #tree-1-sh {
+    type: path;
+    d: 'M 66 232 C 92 238 122 234 132 220 C 122 226 98 228 74 226 Z';
+    fill: var(--tree-mid-sh);
+    opacity: 0.74;
+  }
+  /* Tree 2 (tall slender poplar pair) */
+  > #tree-2-trunk {
+    type: path;
+    d: 'M 262 276 L 262 232 M 292 278 L 293 242';
+    fill: none;
+    stroke: var(--trunk);
+    stroke-width: 4;
+    stroke-linecap: round;
+  }
+  > #tree-2-canopy {
+    type: path;
+    d: 'M 244 236 C 238 202 252 174 264 174 C 276 174 286 202 280 236 Z M 276 246 C 272 218 284 196 294 196 C 304 196 312 220 306 246 Z';
+    fill: var(--tree-dark);
+    stroke: var(--ink-soft);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+  > #tree-2-hi {
+    type: path;
+    d: 'M 254 222 C 252 200 258 184 262 182 M 286 234 C 284 218 289 206 292 204';
+    fill: none;
+    stroke: #5b7858;
+    stroke-width: 3;
+    stroke-linecap: round;
+    opacity: 0.65;
+  }
+  /* Tree 3 (wide storybook maple) */
+  > #tree-3-trunk {
+    type: path;
+    d: 'M 484 276 L 486 220 M 485 240 L 470 226 M 486 236 L 502 224';
+    fill: none;
+    stroke: var(--trunk);
+    stroke-width: 5.8;
+    stroke-linecap: round;
+  }
+  > #tree-3-canopy {
+    type: path;
+    d: 'M 442 224 C 430 202 448 178 470 182 C 482 164 514 166 524 184 C 546 186 550 212 534 226 C 516 236 458 236 442 224 Z';
+    fill: var(--tree-mid);
+    stroke: var(--ink-soft);
+    stroke-width: 2.2;
+    stroke-linejoin: round;
+  }
+  > #tree-3-hi {
+    type: path;
+    d: 'M 452 206 C 454 190 470 186 480 188 C 490 174 510 176 516 188';
+    fill: none;
+    stroke: var(--tree-mid-hi);
+    stroke-width: 6;
+    stroke-linecap: round;
+    opacity: 0.68;
+  }
+  > #tree-3-sh {
+    type: path;
+    d: 'M 458 226 C 488 232 522 228 534 214 C 520 220 492 222 466 220 Z';
+    fill: var(--tree-mid-sh);
+    opacity: 0.72;
+  }
+  /* Tree 4 (right-side clump) */
+  > #tree-4-trunk {
+    type: path;
+    d: 'M 712 280 L 710 238';
+    fill: none;
+    stroke: var(--trunk);
+    stroke-width: 4.5;
+    stroke-linecap: round;
+  }
+  > #tree-4-canopy {
+    type: path;
+    d: 'M 680 242 C 672 222 688 202 706 204 C 718 190 744 194 748 212 C 762 216 762 236 746 244 Z';
+    fill: var(--tree-dark);
+    stroke: var(--ink-soft);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+  /* Bushes, rustic wooden fence & quaint country signpost */
+  > #bushes {
+    type: path;
+    d: 'M 150 294 C 154 278 174 274 184 284 C 194 274 214 280 216 294 Z M 556 294 C 562 278 584 276 592 286 C 602 278 620 282 622 296 Z';
+    fill: #516f4d;
+    stroke: var(--ink-soft);
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+  }
+  > #fence {
+    type: path;
+    d: 'M 332 308 L 332 286 M 368 308 L 368 286 M 404 308 L 404 286 M 440 308 L 440 286 M 326 293 L 446 293 M 326 302 L 446 302';
+    fill: none;
+    stroke: #564c43;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+  }
+  /* Grass verge strip above the road */
+  > #grass-verge-fill {
+    type: path;
+    d: 'M 0 306 C 180 300 380 310 580 304 C 690 300 760 308 800 306 L 800 348 L 0 348 Z';
+    fill: var(--grass-main);
+  }
+  > #grass-verge-line {
+    type: path;
+    d: 'M 0 306 C 180 300 380 310 580 304 C 690 300 760 308 800 306';
+    fill: none;
+    stroke: #384a36;
+    stroke-width: 1.8;
+  }
+  > #verge-tufts {
+    type: path;
+    d: 'M 42 338 L 35 324 M 44 338 L 43 324 M 46 338 L 50 328 M 196 340 L 188 326 M 199 340 L 202 328 M 384 338 L 376 325 M 387 338 L 390 326 M 548 340 L 540 326 M 552 340 L 556 329 M 724 339 L 716 326 M 728 339 L 731 327';
+    fill: none;
+    stroke: #344731;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  > #verge-flowers {
+    type: path;
+    d: 'M 122 330 L 122 330 M 129 326 L 129 326 M 456 329 L 456 329 M 464 333 L 464 333 M 644 327 L 644 327';
+    fill: none;
+    stroke: #e0cf90;
+    stroke-width: 4;
+    stroke-linecap: round;
+  }
+}
+
+/* Seamless 800px road surface details, large reflective puddles & swaying foreground weeds */
+@define road-detail-tile {
+  type: group;
+  > #road-sheen-1 {
+    type: path;
+    d: 'M 0 386 Q 200 380 400 386 Q 600 392 800 386';
+    fill: none;
+    stroke: #9ca7b0;
+    stroke-width: 8;
+    opacity: 0.24;
+  }
+  > #road-sheen-2 {
+    type: path;
+    d: 'M 0 426 Q 200 421 400 426 Q 600 431 800 426';
+    fill: none;
+    stroke: #565f66;
+    stroke-width: 7;
+    opacity: 0.24;
+  }
+  /* Large puddle 1 (reflecting warm misty horizon sky!) */
+  > #puddle-1 {
+    type: path;
+    d: 'M 42 392 C 74 374 174 372 226 384 C 264 394 270 418 228 430 C 176 442 78 438 40 420 C 20 410 24 400 42 392 Z';
+    fill: linear-gradient(180deg, #b8ccd8 0%, #8ea9bc 100%);
+    stroke: var(--puddle-edge);
+    stroke-width: 2;
+    opacity: 0.92;
+  }
+  > #puddle-1-hi {
+    type: path;
+    d: 'M 72 392 Q 136 385 198 394 M 88 415 Q 154 420 212 411';
+    fill: none;
+    stroke: var(--puddle-sheen);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    opacity: 0.82;
+  }
+  /* Large puddle 2 */
+  > #puddle-2 {
+    type: path;
+    d: 'M 294 364 C 348 352 452 352 504 366 C 538 376 530 398 482 405 C 428 412 338 408 292 394 C 272 386 274 370 294 364 Z';
+    fill: linear-gradient(180deg, #b8ccd8 0%, #8ea9bc 100%);
+    stroke: var(--puddle-edge);
+    stroke-width: 2;
+    opacity: 0.9;
+  }
+  > #puddle-2-hi {
+    type: path;
+    d: 'M 326 370 Q 400 364 474 374 M 352 388 Q 418 393 470 385';
+    fill: none;
+    stroke: var(--puddle-sheen);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    opacity: 0.76;
+  }
+  /* Large puddle 3 */
+  > #puddle-3 {
+    type: path;
+    d: 'M 518 406 C 574 390 692 390 752 406 C 786 416 778 440 730 448 C 670 456 562 454 514 438 C 488 428 492 414 518 406 Z';
+    fill: linear-gradient(180deg, #b8ccd8 0%, #8ea9bc 100%);
+    stroke: var(--puddle-edge);
+    stroke-width: 2;
+    opacity: 0.92;
+  }
+  > #puddle-3-hi {
+    type: path;
+    d: 'M 552 412 Q 632 405 714 416 M 572 432 Q 644 438 710 428';
+    fill: none;
+    stroke: var(--puddle-sheen);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    opacity: 0.8;
+  }
+  /* Puddle 4 */
+  > #puddle-4 {
+    type: path;
+    d: 'M 252 426 C 284 416 356 416 388 428 C 408 436 392 449 354 451 C 312 453 262 448 246 439 C 236 434 240 429 252 426 Z';
+    fill: linear-gradient(180deg, #b2c7d4 0%, #8ba7ba 100%);
+    stroke: var(--puddle-edge);
+    stroke-width: 1.8;
+    opacity: 0.88;
+  }
+  /* Animated puddle ripples & splash crowns */
+  > #ps-1 { use: puddle-splash; transform: translate(142px, 404px); time-offset: -0.1s; }
+  > #ps-2 { use: puddle-splash; transform: translate(404px, 382px); time-offset: -0.45s; }
+  > #ps-3 { use: puddle-splash; transform: translate(638px, 424px); time-offset: -0.28s; }
+  > #ps-4 { use: puddle-splash; transform: translate(316px, 438px); time-offset: -0.62s; }
+  > #ps-5 { use: puddle-splash; transform: translate(722px, 418px); time-offset: -0.52s; }
+  > #ps-6 { use: puddle-splash; transform: translate(88px, 414px); time-offset: -0.72s; }
+
+  > #road-pebbles {
+    type: path;
+    d: 'M 24 364 L 38 364 M 274 360 L 292 360 M 546 372 L 566 372 M 764 368 L 782 368 M 456 430 L 474 430';
+    fill: none;
+    stroke: #505860;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    opacity: 0.65;
+  }
+  /* Swaying roadside grass tufts & wildflowers */
+  > #fg-clump-1 {
+    transform: translate(68px, 474px);
+    > #fc1-anim {
+      animation: reed-sway 6.4s ease-in-out infinite;
+      > #fc1-blades {
+        type: path;
+        d: 'M 0 0 L -8 -22 M 2 0 L 2 -25 M 5 0 L 12 -19';
+        fill: none;
+        stroke: #2c3e2a;
+        stroke-width: 2.6;
+        stroke-linecap: round;
+      }
+    }
+  }
+  > #fg-clump-2 {
+    transform: translate(244px, 478px);
+    > #fc2-anim {
+      animation: reed-sway 6.4s ease-in-out infinite -0.2s;
+      > #fc2-blades {
+        type: path;
+        d: 'M 0 0 L -9 -21 M 3 0 L 4 -26 M 6 0 L 14 -18';
+        fill: none;
+        stroke: #2c3e2a;
+        stroke-width: 2.6;
+        stroke-linecap: round;
+      }
+    }
+  }
+  > #fg-clump-3 {
+    transform: translate(450px, 476px);
+    > #fc3-anim {
+      animation: reed-sway 6.4s ease-in-out infinite -0.1s;
+      > #fc3-blades {
+        type: path;
+        d: 'M 0 0 L -8 -22 M 3 0 L 3 -25 M 6 0 L 14 -19';
+        fill: none;
+        stroke: #2c3e2a;
+        stroke-width: 2.6;
+        stroke-linecap: round;
+      }
+      > #fc3-flower {
+        type: circle;
+        cx: 3px;
+        cy: -26px;
+        r: 2.8px;
+        fill: #e2d18e;
+        stroke: #465232;
+        stroke-width: 1;
+      }
+    }
+  }
+  > #fg-clump-4 {
+    transform: translate(680px, 478px);
+    > #fc4-anim {
+      animation: reed-sway 6.4s ease-in-out infinite -0.35s;
+      > #fc4-blades {
+        type: path;
+        d: 'M 0 0 L -9 -22 M 3 0 L 4 -26 M 7 0 L 15 -20';
+        fill: none;
+        stroke: #2c3e2a;
+        stroke-width: 2.6;
+        stroke-linecap: round;
+      }
+    }
+  }
+}
+
+/* Softly blurred cinematic foreground grass silhouettes sweeping across the bottom edge */
+@define fg-silhouette-tile {
+  type: group;
+  > #fgs-1 {
+    type: path;
+    d: 'M 20 508 Q 4 472 -8 456 M 32 508 Q 22 470 16 452 M 44 508 Q 42 478 48 464 M 310 508 Q 294 468 280 452 M 324 508 Q 316 474 312 458 M 620 508 Q 604 472 590 455 M 636 508 Q 628 470 622 450 M 650 508 Q 652 478 660 465';
+    fill: none;
+    stroke: #253624;
+    stroke-width: 7;
+    stroke-linecap: round;
+  }
+}
+
+/* ==================== LAYER 1: DRAMATIC STORM-BREAK OVERCAST SKY ==================== */
+#sky {
+  type: rect;
+  x: 0px;
+  y: 0px;
+  width: 800px;
+  height: 295px;
+  fill: linear-gradient(180deg, #627485 0%, #8fa0ae 44%, #c6d0d5 76%, #e3e2d7 100%);
+}
+
+#cloud-layer {
+  animation: scroll-clouds 6.4s linear infinite;
+  > #clouds-1 { use: cloud-tile; transform: translate(0px, 0px); }
+  > #clouds-2 { use: cloud-tile; transform: translate(400px, 0px); }
+  > #clouds-3 { use: cloud-tile; transform: translate(800px, 0px); }
+}
+
+/* Luminous warm-mist horizon glow behind distant hills (gives crisp figure-ground pop!) */
+#sky-haze {
+  type: rect;
+  x: 0px;
+  y: 120px;
+  width: 800px;
+  height: 155px;
+  fill: linear-gradient(180deg, rgba(140, 157, 171, 0.55) 0%, rgba(214, 221, 222, 0.32) 55%, rgba(235, 232, 218, 0.45) 100%);
+}
+
+/* Far atmospheric rain layer behind distant trees */
+#rain-far {
+  > #rfar-item {
+    repeat: 42;
+    translate: calc(sibling-index() * 25px - 30px) random(per-element, -120px, 30px);
+    > #rfar-drop {
+      type: path;
+      d: 'M 0 0 L -10 26';
+      fill: none;
+      stroke: #dce8f0;
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      opacity: 0.34;
+      animation: rain-fall-slow 0.8s linear infinite;
+      animation-delay: random(per-element, -0.8s, 0s);
+    }
+  }
+}
+
+/* ==================== LAYER 2: DISTANT HILLS & TREES ==================== */
+#far-landscape {
+  animation: scroll-far 6.4s linear infinite;
+  > #far-1 { use: far-hills-tile; transform: translate(0px, 0px); }
+  > #far-2 { use: far-hills-tile; transform: translate(400px, 0px); }
+  > #far-3 { use: far-hills-tile; transform: translate(800px, 0px); }
+}
+
+/* ==================== LAYER 3: MIDGROUND MEADOW, TREES & COZY COTTAGE ==================== */
+#mid-landscape {
+  animation: scroll-mid 6.4s linear infinite;
+  > #mid-1 { use: mid-landscape-tile; transform: translate(0px, 0px); }
+  > #mid-2 { use: mid-landscape-tile; transform: translate(800px, 0px); }
+}
+
+/* ==================== LAYER 4: WET RURAL ROAD & PUDDLES ==================== */
+#road-base {
+  type: rect;
+  x: 0px;
+  y: 340px;
+  width: 800px;
+  height: 124px;
+  fill: linear-gradient(180deg, #7f8890 0%, #6d767e 58%, #606970 100%);
+}
+
+#road-top-edge {
+  type: path;
+  d: 'M 0 340 Q 200 338 400 341 Q 600 343 800 340';
+  fill: none;
+  stroke: #363e44;
+  stroke-width: 2.2;
+}
+
+#fg-grass-strip {
+  type: path;
+  d: 'M 0 456 Q 200 451 400 456 Q 600 460 800 455 L 800 500 L 0 500 Z';
+  fill: var(--grass-front);
+  stroke: #2c3e2a;
+  stroke-width: 2.4;
+}
+
+#road-scroll-layer {
+  animation: scroll-road 3.2s linear infinite;
+  > #road-1 { use: road-detail-tile; transform: translate(0px, 0px); }
+  > #road-2 { use: road-detail-tile; transform: translate(800px, 0px); }
+}
+
+/* ==================== LAYER 5: MID-BACK HEAVY DIAGONAL RAIN ==================== */
+#rain-back {
+  > #rb-item {
+    repeat: 62;
+    translate: calc(sibling-index() * 18px - 30px) random(per-element, -150px, 20px);
+    > #rb-drop {
+      type: path;
+      d: 'M 0 0 L -13 35';
+      fill: none;
+      stroke: #dce9f2;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      opacity: 0.56;
+      animation: rain-fall 0.64s linear infinite;
+      animation-delay: random(per-element, -0.64s, 0s);
+    }
+  }
+}
+
+/* ==================== LAYER 6: LEFT CHARACTER (BALD, BELLY-LAUGHING, SCARF, BLACK UMBRELLA) ==================== */
+#cyclist-left {
+  transform: translate(270px, 412px);
+
+  /* Ground contact shadow */
+  > #left-shadow {
+    type: ellipse;
+    cx: 2px;
+    cy: 2px;
+    rx: 78px;
+    ry: 10px;
+    fill: #273036;
+    opacity: 0.36;
+  }
+
+  /* Tire splashes */
+  > #left-splash-rear {
+    use: tire-splash-cluster;
+    transform: translate(-64px, -2px);
+  }
+  > #left-splash-front {
+    use: tire-splash-cluster;
+    transform: translate(42px, -2px);
+    time-offset: -0.18s;
+  }
+
+  > #left-bob {
+    animation: bike-bob-left 6.4s ease-in-out infinite;
+
+    /* Far pedaling leg */
+    > #left-leg-far {
+      type: path;
+      d: 'M -26 -84 L 1 -60 L -21 -32 L -13 -32';
+      fill: none;
+      stroke: #32383e;
+      stroke-width: 4.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      animation: pedal-leg 0.8s linear infinite -0.4s;
+    }
+
+    /* Wheels */
+    > #left-wheel-rear { use: wheel-unit; transform: translate(-52px, -35px); }
+    > #left-wheel-front { use: wheel-unit; transform: translate(54px, -35px); }
+
+    /* Mudguards, rear rack & chain */
+    > #left-fenders {
+      type: path;
+      d: 'M -86 -42 C -82 -68 -52 -76 -26 -62 M 26 -64 C 46 -76 78 -68 86 -46';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 3.2;
+      stroke-linecap: round;
+    }
+    > #left-rack {
+      type: path;
+      d: 'M -82 -74 L -34 -74 M -76 -74 L -52 -35';
+      fill: none;
+      stroke: #2c3238;
+      stroke-width: 2.3;
+      stroke-linecap: round;
+    }
+    > #left-chain {
+      type: path;
+      d: 'M -52 -38 L -8 -40 M -52 -32 L -8 -24';
+      fill: none;
+      stroke: #3a4148;
+      stroke-width: 1.5;
+      stroke-dasharray: 3 2;
+    }
+
+    /* Bike frame */
+    > #left-frame-outline {
+      type: path;
+      d: 'M -52 -35 L -8 -32 L 32 -76 L -22 -72 Z M -26 -80 L -8 -32 M 54 -35 L 34 -88 L 24 -90';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 7.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    > #left-frame-color {
+      type: path;
+      d: 'M -52 -35 L -8 -32 L 32 -76 L -22 -72 Z M -26 -80 L -8 -32 M 54 -35 L 34 -88 L 24 -90';
+      fill: none;
+      stroke: var(--bike-left);
+      stroke-width: 3.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    > #left-frame-hi {
+      type: path;
+      d: 'M -20 -73 L 30 -77 M -6 -34 L 30 -75';
+      fill: none;
+      stroke: var(--bike-left-hi);
+      stroke-width: 1.3;
+      stroke-linecap: round;
+      opacity: 0.72;
+    }
+    /* Warm vintage headlight casting golden beam on the wet road */
+    > #left-headlight {
+      use: bike-headlight;
+      transform: translate(43px, -74px);
+    }
+    > #left-bell {
+      type: circle;
+      cx: 34px;
+      cy: -94px;
+      r: 3px;
+      fill: #d4be78;
+      stroke: var(--ink);
+      stroke-width: 1.5;
+    }
+    > #left-handlebars {
+      type: path;
+      d: 'M 34 -88 C 36 -94 28 -96 18 -92';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 4;
+      stroke-linecap: round;
+    }
+    > #left-saddle {
+      type: path;
+      d: 'M -39 -82 C -32 -86 -18 -85 -13 -81 C -18 -77 -34 -77 -39 -82 Z';
+      fill: var(--ink);
+      stroke: var(--ink);
+      stroke-width: 1.5;
+    }
+    > #left-chainring {
+      type: circle;
+      cx: -8px;
+      cy: -32px;
+      r: 8px;
+      fill: #3e454c;
+      stroke: var(--ink);
+      stroke-width: 2;
+    }
+    > #left-crank-wrap { use: crank-unit; transform: translate(-8px, -32px); }
+
+    /* Near pedaling leg */
+    > #left-leg-near {
+      type: path;
+      d: 'M -26 -84 L 6 -68 L 5 -32 L 13 -32';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 4.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      animation: pedal-leg 0.8s linear infinite;
+    }
+
+    /* Upper body pivoted at hip (-26, -84) */
+    > #left-upper-anchor {
+      transform: translate(-26px, -84px);
+      > #left-torso-anim {
+        animation: laugh-torso-beat 6.4s infinite;
+
+        /* Fluttering cozy terracotta scarf streaming behind neck */
+        > #left-scarf-anchor {
+          transform: translate(11px, -50px);
+          > #ls-tail-back {
+            type: path;
+            d: 'M 0 2 C -10 4 -20 12 -32 12 C -24 18 -12 16 0 8 Z';
+            fill: #984436;
+            stroke: var(--ink);
+            stroke-width: 2;
+            stroke-linejoin: round;
+            animation: scarf-wave-2 0.8s ease-in-out infinite -0.15s;
+          }
+          > #ls-tail-front {
+            type: path;
+            d: 'M 0 0 C -14 -4 -24 6 -40 2 C -32 10 -18 10 -2 6 Z';
+            fill: var(--scarf-left);
+            stroke: var(--ink);
+            stroke-width: 2.1;
+            stroke-linejoin: round;
+            animation: scarf-wave-1 0.8s ease-in-out infinite;
+          }
+        }
+
+        /* Far arm steering handlebars */
+        > #left-arm-steer {
+          type: path;
+          d: 'M 14 -50 Q 34 -34 48 -8';
+          fill: none;
+          stroke: #32383e;
+          stroke-width: 4;
+          stroke-linecap: round;
+        }
+
+        /* Stick torso */
+        > #left-spine {
+          type: path;
+          d: 'M 0 0 Q 6 -28 14 -54';
+          fill: none;
+          stroke: var(--ink);
+          stroke-width: 4.8;
+          stroke-linecap: round;
+        }
+
+        /* Scarf neck wrap knot */
+        > #left-scarf-knot {
+          type: path;
+          d: 'M 7 -54 C 12 -57 19 -56 21 -51 C 19 -46 11 -46 7 -49 Z';
+          fill: var(--scarf-left);
+          stroke: var(--ink);
+          stroke-width: 2.1;
+          stroke-linejoin: round;
+        }
+
+        /* Bald round head pivoted at neck (14, -54) */
+        > #left-head-anchor {
+          transform: translate(14px, -54px);
+          > #left-head-anim {
+            animation: laugh-head-beat 6.4s infinite;
+            > #left-head-circle {
+              type: path;
+              d: 'M 2 -48 C 17 -48 26 -37 26 -24 C 26 -10 16 -1 2 -1 C -13 -1 -23 -10 -23 -24 C -23 -37 -12 -48 2 -48 Z';
+              fill: var(--paper);
+              stroke: var(--ink);
+              stroke-width: 3.4;
+              stroke-linejoin: round;
+            }
+            > #left-head-shade {
+              type: path;
+              d: 'M -17 -34 C -10 -44 12 -46 21 -35 C 12 -41 -6 -41 -17 -34 Z';
+              fill: #dad4c8;
+              opacity: 0.72;
+            }
+            > #bald-shine {
+              type: path;
+              d: 'M -12 -34 C -8 -41 -1 -43 5 -42';
+              fill: none;
+              stroke: #ffffff;
+              stroke-width: 2.6;
+              stroke-linecap: round;
+              opacity: 0.92;
+            }
+            > #left-cheek {
+              type: ellipse;
+              cx: -4px;
+              cy: -17px;
+              rx: 6.2px;
+              ry: 3.8px;
+              fill: var(--blush);
+              opacity: 0.65;
+            }
+            > #left-eyes {
+              type: path;
+              d: 'M -3 -29 Q 3 -36 9 -29 M 12 -30 Q 17 -37 22 -30';
+              fill: none;
+              stroke: var(--ink);
+              stroke-width: 2.9;
+              stroke-linecap: round;
+            }
+            /* Joyful laugh tear that flicks off on the big laugh beat! */
+            > #laugh-tear-pos {
+              transform: translate(-6px, -25px);
+              > #laugh-tear {
+                type: path;
+                d: 'M 0 -2 C -4 0 -4 3 -1 3 C 2 3 2 0 0 -2 Z';
+                fill: #a8d8f2;
+                stroke: #436479;
+                stroke-width: 0.9;
+                animation: tear-flick 6.4s ease-out infinite;
+              }
+            }
+            /* Exaggerated wide-open laughing mouth */
+            > #left-mouth-wrap {
+              transform: translate(2px, -22px);
+              > #left-mouth-open {
+                type: path;
+                d: 'M -4 3 Q 8 2 17 0 C 18 13 8 18 -1 15 C -6 13 -6 6 -4 3 Z';
+                fill: #301c20;
+                stroke: var(--ink);
+                stroke-width: 2.5;
+                stroke-linejoin: round;
+                animation: laugh-mouth-beat 6.4s infinite;
+              }
+              > #left-teeth {
+                type: path;
+                d: 'M -2 3 Q 7 2 15 1 L 14 4 Q 6 5 -1 6 Z';
+                fill: #fcf8f0;
+              }
+              > #left-tongue {
+                type: ellipse;
+                cx: 6px;
+                cy: 12.5px;
+                rx: 5.4px;
+                ry: 3.4px;
+                fill: #d46d6d;
+              }
+            }
+            /* Energetic graphic laugh motion ticks outside mouth */
+            > #laugh-ticks-pos {
+              transform: translate(28px, -16px);
+              > #laugh-ticks-anim {
+                animation: laugh-ticks-beat 6.4s ease-in-out infinite;
+                > #lt-lines {
+                  type: path;
+                  d: 'M 0 -5 L 7 -9 M 2 1 L 10 0 M 0 7 L 7 11';
+                  fill: none;
+                  stroke: var(--ink);
+                  stroke-width: 2.1;
+                  stroke-linecap: round;
+                }
+              }
+            }
+          }
+        }
+
+        /* Large black umbrella held overhead in near hand at (33, -44) */
+        > #left-umb-anchor {
+          transform: translate(33px, -44px);
+          > #left-umb-anim {
+            animation: umb-left-sway 6.4s ease-in-out infinite;
+            animation-delay: -6.32s;
+
+            > #umb-l-shaft {
+              type: path;
+              d: 'M 0 -148 L 0 12 C 0 21 -12 21 -12 13';
+              fill: none;
+              stroke: var(--ink);
+              stroke-width: 3.6;
+              stroke-linecap: round;
+            }
+            > #umb-l-under {
+              type: path;
+              d: 'M -92 -86 Q -46 -106 0 -92 Q 46 -106 92 -86';
+              fill: #131619;
+              stroke: var(--ink);
+              stroke-width: 2;
+            }
+            > #umb-l-canopy {
+              type: path;
+              d: 'M -94 -86 C -86 -132 -43 -144 0 -144 C 43 -144 86 -132 94 -86 C 76 -97 57 -97 43 -86 C 27 -97 11 -97 0 -86 C -11 -97 -27 -97 -43 -86 C -57 -97 -76 -97 -94 -86 Z';
+              fill: linear-gradient(from -50px -142px to 50px -82px, #414953 0%, #23272c 52%, #131619 100%);
+              stroke: #0f1215;
+              stroke-width: 3.2;
+              stroke-linejoin: round;
+            }
+            > #umb-l-sheen {
+              type: path;
+              d: 'M -62 -118 C -46 -134 -24 -139 -10 -139';
+              fill: none;
+              stroke: #6e7b88;
+              stroke-width: 3.6;
+              stroke-linecap: round;
+              opacity: 0.68;
+            }
+            > #umb-l-ribs {
+              type: path;
+              d: 'M 0 -144 C -20 -130 -36 -108 -43 -86 M 0 -144 C 20 -130 36 -108 43 -86 M 0 -144 L 0 -86';
+              fill: none;
+              stroke: #4c555f;
+              stroke-width: 1.7;
+              stroke-linecap: round;
+            }
+            /* Rain bounces off top of large black dome */
+            > #umb-l-bounce-1 {
+              transform: translate(-28px, -139px);
+              > #ub1-lines {
+                type: path;
+                d: 'M -5 0 L -8 -7 M 0 -1 L 0 -9 M 5 0 L 8 -7';
+                fill: none;
+                stroke: var(--water-bright);
+                stroke-width: 1.9;
+                stroke-linecap: round;
+                animation: umb-splash 0.64s ease-out infinite;
+              }
+            }
+            > #umb-l-bounce-2 {
+              transform: translate(34px, -134px);
+              > #ub2-lines {
+                type: path;
+                d: 'M -5 0 L -8 -7 M 0 -1 L 0 -9 M 5 0 L 8 -7';
+                fill: none;
+                stroke: var(--water-bright);
+                stroke-width: 1.9;
+                stroke-linecap: round;
+                animation: umb-splash 0.64s ease-out infinite -0.32s;
+              }
+            }
+            > #umb-l-bounce-3 {
+              transform: translate(4px, -144px);
+              > #ub3-lines {
+                type: path;
+                d: 'M -4 0 L -7 -6 M 0 -1 L 0 -8 M 4 0 L 7 -6';
+                fill: none;
+                stroke: var(--water-bright);
+                stroke-width: 1.7;
+                stroke-linecap: round;
+                animation: umb-splash 0.64s ease-out infinite -0.16s;
+              }
+            }
+            /* Drips falling off left & right umbrella tips */
+            > #umb-l-drip-1 {
+              transform: translate(-92px, -84px);
+              > #d1 {
+                type: path;
+                d: 'M 0 0 C -2.2 4.5 -2.2 8 0 8 C 2.2 8 2.2 4.5 0 0 Z';
+                fill: var(--water-bright);
+                stroke: var(--water-dark);
+                stroke-width: 0.9;
+                animation: drip-fall 0.8s ease-in infinite;
+              }
+            }
+            > #umb-l-drip-2 {
+              transform: translate(92px, -84px);
+              > #d2 {
+                type: path;
+                d: 'M 0 0 C -2.2 4.5 -2.2 8 0 8 C 2.2 8 2.2 4.5 0 0 Z';
+                fill: var(--water-bright);
+                stroke: var(--water-dark);
+                stroke-width: 0.9;
+                animation: drip-fall 0.8s ease-in infinite -0.4s;
+              }
+            }
+          }
+        }
+
+        /* Near arm gripping the umbrella handle */
+        > #left-arm-umb {
+          type: path;
+          d: 'M 14 -50 Q 22 -36 33 -44';
+          fill: none;
+          stroke: var(--ink);
+          stroke-width: 4.4;
+          stroke-linecap: round;
+        }
+        > #left-hand-umb {
+          type: circle;
+          cx: 33px;
+          cy: -44px;
+          r: 3.5px;
+          fill: var(--ink);
+        }
+      }
+    }
+  }
+}
+
+/* ==================== LAYER 7: RIGHT CHARACTER (CURLY HAIR, GENTLE SMILE, BASKET FROG, INVERTED UMBRELLA) ==================== */
+#cyclist-right {
+  transform: translate(524px, 430px);
+
+  /* Ground contact shadow */
+  > #right-shadow {
+    type: ellipse;
+    cx: 2px;
+    cy: 2px;
+    rx: 80px;
+    ry: 10px;
+    fill: #273036;
+    opacity: 0.38;
+  }
+
+  /* Tire splashes */
+  > #right-splash-rear {
+    use: tire-splash-cluster;
+    transform: translate(-64px, -2px);
+    time-offset: -0.09s;
+  }
+  > #right-splash-front {
+    use: tire-splash-cluster;
+    transform: translate(42px, -2px);
+    time-offset: -0.29s;
+  }
+
+  > #right-bob {
+    animation: bike-bob-right 1.6s ease-in-out infinite -0.35s;
+
+    /* Far pedaling leg */
+    > #right-leg-far {
+      type: path;
+      d: 'M -26 -84 L 1 -60 L -21 -32 L -13 -32';
+      fill: none;
+      stroke: #32383e;
+      stroke-width: 4.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      animation: pedal-leg 0.8s linear infinite -0.65s;
+    }
+
+    /* Wheels */
+    > #right-wheel-rear { use: wheel-unit; transform: translate(-52px, -35px); time-offset: -0.25s; }
+    > #right-wheel-front { use: wheel-unit; transform: translate(54px, -35px); time-offset: -0.25s; }
+
+    /* Fenders & chain */
+    > #right-fenders {
+      type: path;
+      d: 'M -86 -42 C -82 -68 -52 -76 -26 -62 M 26 -64 C 46 -76 78 -68 86 -46';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 3.2;
+      stroke-linecap: round;
+    }
+    > #right-chain {
+      type: path;
+      d: 'M -52 -38 L -8 -40 M -52 -32 L -8 -24';
+      fill: none;
+      stroke: #3a4148;
+      stroke-width: 1.5;
+      stroke-dasharray: 3 2;
+    }
+
+    /* Bicycle frame */
+    > #right-frame-outline {
+      type: path;
+      d: 'M -52 -35 L -8 -32 L 32 -68 M -26 -80 L -8 -32 M -52 -35 L -22 -72 M 54 -35 L 34 -88 L 24 -90';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 7.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    > #right-frame-color {
+      type: path;
+      d: 'M -52 -35 L -8 -32 L 32 -68 M -26 -80 L -8 -32 M -52 -35 L -22 -72 M 54 -35 L 34 -88 L 24 -90';
+      fill: none;
+      stroke: var(--bike-right);
+      stroke-width: 3.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    > #right-frame-hi {
+      type: path;
+      d: 'M -8 -34 L 30 -68 M -50 -37 L -23 -72';
+      fill: none;
+      stroke: var(--bike-right-hi);
+      stroke-width: 1.3;
+      stroke-linecap: round;
+      opacity: 0.72;
+    }
+
+    /* Happy little green frog loving the rain in the front woven basket! */
+    > #basket-frog-anchor {
+      transform: translate(53px, -85px);
+      > #basket-frog-hop {
+        animation: frog-hop 6.4s infinite;
+        > #frog-body {
+          type: path;
+          d: 'M -10 2 C -11 -7 -5 -12 0 -12 C 6 -12 11 -7 10 2 Z';
+          fill: var(--frog-green);
+          stroke: var(--ink);
+          stroke-width: 2;
+          stroke-linejoin: round;
+        }
+        > #frog-belly {
+          type: ellipse;
+          cx: 1px;
+          cy: -1px;
+          rx: 5.5px;
+          ry: 3.5px;
+          fill: #dce6be;
+        }
+        > #frog-eye-l {
+          type: circle;
+          cx: -4.5px;
+          cy: -12px;
+          r: 4px;
+          fill: var(--frog-green);
+          stroke: var(--ink);
+          stroke-width: 1.8;
+        }
+        > #frog-eye-r {
+          type: circle;
+          cx: 4.5px;
+          cy: -12px;
+          r: 4px;
+          fill: var(--frog-green);
+          stroke: var(--ink);
+          stroke-width: 1.8;
+        }
+        > #frog-eye-w1 { type: circle; cx: -4.2px; cy: -12px; r: 2.3px; fill: var(--paper); }
+        > #frog-eye-w2 { type: circle; cx: 4.8px; cy: -12px; r: 2.3px; fill: var(--paper); }
+        > #frog-pupils {
+          type: path;
+          d: 'M -4.2 -12 L -3.5 -12 M 4.8 -12 L 5.5 -12';
+          fill: none;
+          stroke: var(--ink);
+          stroke-width: 2.2;
+          stroke-linecap: round;
+        }
+        > #frog-smile {
+          type: path;
+          d: 'M -5 -5 Q 1 -1 7 -5';
+          fill: none;
+          stroke: var(--ink);
+          stroke-width: 1.7;
+          stroke-linecap: round;
+        }
+        > #frog-cheek {
+          type: ellipse;
+          cx: -5.5px;
+          cy: -6px;
+          rx: 2px;
+          ry: 1.3px;
+          fill: var(--blush);
+          opacity: 0.65;
+        }
+      }
+    }
+
+    /* Woven front basket (in front of frog's lower belly) */
+    > #right-basket {
+      type: path;
+      d: 'M 40 -86 L 66 -86 L 61 -65 L 42 -65 Z';
+      fill: linear-gradient(180deg, #c5ad89 0%, #a58b66 100%);
+      stroke: var(--ink);
+      stroke-width: 2.3;
+      stroke-linejoin: round;
+    }
+    > #right-basket-weave {
+      type: path;
+      d: 'M 41 -79 L 64 -79 M 42 -72 L 62 -72 M 48 -86 L 48 -65 M 57 -86 L 56 -65';
+      fill: none;
+      stroke: #6e5940;
+      stroke-width: 1.3;
+    }
+    /* Warm vintage dynamo headlight mounted in front of basket */
+    > #right-headlight {
+      use: bike-headlight;
+      transform: translate(65px, -74px);
+      time-offset: -0.3s;
+    }
+    > #right-bell {
+      type: circle;
+      cx: 34px;
+      cy: -94px;
+      r: 3px;
+      fill: #d4be78;
+      stroke: var(--ink);
+      stroke-width: 1.5;
+    }
+    > #right-handlebars {
+      type: path;
+      d: 'M 34 -88 C 36 -94 26 -96 16 -92';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 4;
+      stroke-linecap: round;
+    }
+    > #right-saddle {
+      type: path;
+      d: 'M -39 -82 C -32 -86 -18 -85 -13 -81 C -18 -77 -34 -77 -39 -82 Z';
+      fill: var(--ink);
+      stroke: var(--ink);
+      stroke-width: 1.5;
+    }
+    > #right-chainring {
+      type: circle;
+      cx: -8px;
+      cy: -32px;
+      r: 8px;
+      fill: #3e454c;
+      stroke: var(--ink);
+      stroke-width: 2;
+    }
+    > #right-crank-wrap { use: crank-unit; transform: translate(-8px, -32px); time-offset: -0.25s; }
+
+    /* Near pedaling leg */
+    > #right-leg-near {
+      type: path;
+      d: 'M -26 -84 L 6 -68 L 5 -32 L 13 -32';
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 4.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      animation: pedal-leg 0.8s linear infinite -0.25s;
+    }
+
+    /* Upper body pivoted at hip (-26, -84) */
+    > #right-upper-anchor {
+      transform: translate(-26px, -84px);
+
+      /* Fluttering cozy sage-teal scarf streaming in the breeze */
+      > #right-scarf-anchor {
+        transform: translate(11px, -48px);
+        > #rs-tail-back {
+          type: path;
+          d: 'M 0 2 C -10 4 -20 12 -32 12 C -24 18 -12 16 0 8 Z';
+          fill: #3b635f;
+          stroke: var(--ink);
+          stroke-width: 2;
+          stroke-linejoin: round;
+          animation: scarf-wave-2 0.8s ease-in-out infinite -0.45s;
+        }
+        > #rs-tail-front {
+          type: path;
+          d: 'M 0 0 C -14 -4 -24 6 -40 2 C -32 10 -18 10 -2 6 Z';
+          fill: var(--scarf-right);
+          stroke: var(--ink);
+          stroke-width: 2.1;
+          stroke-linejoin: round;
+          animation: scarf-wave-1 0.8s ease-in-out infinite -0.3s;
+        }
+      }
+
+      /* Far arm steering handlebars */
+      > #right-arm-steer {
+        type: path;
+        d: 'M 14 -50 Q 34 -34 46 -8';
+        fill: none;
+        stroke: #32383e;
+        stroke-width: 4;
+        stroke-linecap: round;
+      }
+
+      /* Stick torso */
+      > #right-spine {
+        type: path;
+        d: 'M 0 0 Q 7 -26 14 -52';
+        fill: none;
+        stroke: var(--ink);
+        stroke-width: 4.6;
+        stroke-linecap: round;
+      }
+
+      /* Scarf neck wrap knot */
+      > #right-scarf-knot {
+        type: path;
+        d: 'M 7 -52 C 12 -55 19 -54 21 -49 C 19 -44 11 -44 7 -47 Z';
+        fill: var(--scarf-right);
+        stroke: var(--ink);
+        stroke-width: 2.1;
+        stroke-linejoin: round;
+      }
+
+      /* Curly-haired head pivoted at neck (14, -52) */
+      > #right-head-anchor {
+        transform: translate(14px, -52px);
+        > #right-head-anim {
+          animation: right-head-nod 3.2s ease-in-out infinite;
+
+          > #curls-back-wrap {
+            transform: translate(-2px, -24px);
+            > #curls-back {
+              type: path;
+              d: 'M -23 20 C -36 17 -40 3 -29 -6 C -40 -16 -32 -34 -16 -33 C -14 -46 4 -48 15 -37 C 27 -43 38 -31 29 -18 C 20 -26 2 -30 -12 -18 C -20 -10 -18 7 -23 20 Z';
+              fill: #352d28;
+              stroke: var(--ink);
+              stroke-width: 2.6;
+              stroke-linejoin: round;
+              animation: curl-bounce 6.4s ease-in-out infinite;
+            }
+          }
+
+          > #right-head-circle {
+            type: path;
+            d: 'M 2 -45 C 15 -45 24 -35 24 -22 C 24 -9 14 0 2 0 C -11 0 -21 -9 -21 -22 C -21 -35 -11 -45 2 -45 Z';
+            fill: var(--paper);
+            stroke: var(--ink);
+            stroke-width: 3.3;
+            stroke-linejoin: round;
+          }
+
+          > #curls-front-wrap {
+            transform: translate(0px, -37px);
+            > #curls-front {
+              type: path;
+              d: 'M -25 17 C -33 8 -29 -4 -19 -5 C -27 -16 -14 -28 -3 -20 C 2 -29 17 -28 21 -16 C 30 -18 33 -6 24 0 C 17 -6 8 -6 4 -1 C -2 -8 -12 -6 -16 3 C -21 5 -21 13 -25 17 Z';
+              fill: #3e352f;
+              stroke: var(--ink);
+              stroke-width: 2.4;
+              stroke-linejoin: round;
+              animation: curl-bounce 6.4s ease-in-out infinite -0.15s;
+            }
+            > #curl-swirls {
+              type: path;
+              d: 'M -19 -7 C -15 -14 -6 -12 -8 -5 M 0 -18 C 6 -22 13 -17 10 -10 M 15 -11 C 20 -13 24 -7 19 -3 M -23 5 C -26 0 -23 -4 -18 -2';
+              fill: none;
+              stroke: #7a6c63;
+              stroke-width: 1.7;
+              stroke-linecap: round;
+            }
+            /* Cheeky mini raindrop splash bouncing right off top of curls! */
+            > #hair-splash-pos {
+              transform: translate(4px, -24px);
+              > #hair-splash {
+                type: path;
+                d: 'M -4 0 L -7 -6 M 0 -1 L 0 -8 M 4 0 L 7 -6';
+                fill: none;
+                stroke: var(--water-bright);
+                stroke-width: 1.8;
+                stroke-linecap: round;
+                animation: hair-drip-splash 0.8s ease-out infinite -0.22s;
+              }
+            }
+          }
+
+          > #right-cheek {
+            type: ellipse;
+            cx: 4px;
+            cy: -14px;
+            rx: 5.2px;
+            ry: 3.2px;
+            fill: var(--blush);
+            opacity: 0.54;
+          }
+
+          > #right-brows {
+            type: path;
+            d: 'M 3 -28 Q 6 -30 9 -28 M 14 -28 Q 17 -30 20 -28';
+            fill: none;
+            stroke: var(--ink-soft);
+            stroke-width: 1.5;
+            stroke-linecap: round;
+          }
+
+          > #right-eyes-wrap {
+            transform: translate(11px, -22px);
+            > #right-eyes-blink {
+              animation: gentle-blink 6.4s ease-in-out infinite;
+              > #re-1 { type: circle; cx: -5px; cy: 0px; r: 2.4px; fill: var(--ink); }
+              > #re-2 { type: circle; cx: 6px; cy: 0px; r: 2.4px; fill: var(--ink); }
+            }
+          }
+
+          > #right-smile {
+            type: path;
+            d: 'M 3 -13 Q 11 -6 19 -13';
+            fill: none;
+            stroke: var(--ink);
+            stroke-width: 2.6;
+            stroke-linecap: round;
+          }
+        }
+      }
+
+      /* Inverted umbrella flipped inside out by the wind (dramatic gust tip + water dump!) */
+      > #right-umb-anchor {
+        transform: translate(43px, -42px);
+        > #right-umb-anim {
+          animation: umb-inv-gust-beat 6.4s infinite;
+
+          > #umb-r-shaft {
+            type: path;
+            d: 'M 0 -134 L 0 12 C 0 21 -12 21 -12 13';
+            fill: none;
+            stroke: var(--ink);
+            stroke-width: 3.4;
+            stroke-linecap: round;
+          }
+
+          > #umb-r-struts {
+            type: path;
+            d: 'M 0 -80 L -50 -120 M 0 -80 L 52 -116 M 0 -80 L -21 -108 M 0 -80 L 23 -106';
+            fill: none;
+            stroke: #343b42;
+            stroke-width: 2;
+            stroke-linecap: round;
+          }
+
+          > #umb-r-back {
+            type: path;
+            d: 'M -80 -154 C -48 -142 -22 -138 0 -138 C 22 -138 50 -140 82 -148 C 56 -120 28 -102 0 -98 C -28 -102 -54 -122 -80 -154 Z';
+            fill: var(--umb-ochre-dark);
+            stroke: var(--ink);
+            stroke-width: 2.6;
+            stroke-linejoin: round;
+          }
+
+          /* Pooled rainwater brimming & sloshing inside the inverted bowl */
+          > #umb-r-pool {
+            type: path;
+            d: 'M -68 -142 Q -28 -128 0 -131 Q 30 -134 68 -137 C 42 -114 18 -100 0 -98 C -20 -100 -44 -116 -68 -142 Z';
+            fill: linear-gradient(180deg, #e4f3fd 0%, #86b4cd 100%);
+            stroke: #436479;
+            stroke-width: 2;
+            opacity: 0.96;
+            animation: pool-slosh 1.6s ease-in-out infinite;
+          }
+
+          > #umb-r-tip {
+            type: path;
+            d: 'M 0 -98 L 0 -140';
+            fill: none;
+            stroke: var(--ink);
+            stroke-width: 3.2;
+            stroke-linecap: round;
+          }
+          > #umb-r-finial {
+            type: circle;
+            cx: 0px;
+            cy: -141px;
+            r: 2.8px;
+            fill: var(--ink);
+          }
+
+          > #umb-r-front {
+            type: path;
+            d: 'M -80 -154 C -54 -122 -28 -102 0 -98 C 28 -102 56 -120 82 -148 C 58 -134 32 -124 0 -122 C -30 -124 -56 -136 -80 -154 Z';
+            fill: linear-gradient(from -64px -150px to 64px -98px, #d6b060 0%, #ba9248 58%, #8e6a2d 100%);
+            stroke: var(--ink);
+            stroke-width: 2.9;
+            stroke-linejoin: round;
+            animation: inv-canopy-flap 1.6s ease-in-out infinite;
+          }
+
+          > #umb-r-ribs {
+            type: path;
+            d: 'M 0 -98 C -20 -114 -36 -130 -49 -143 M 0 -98 C 20 -114 38 -128 51 -139 M 0 -98 L 0 -122 M -80 -154 L -86 -160 M 82 -148 L 88 -155';
+            fill: none;
+            stroke: var(--ink-soft);
+            stroke-width: 1.9;
+            stroke-linecap: round;
+          }
+
+          /* Continuous pouring streams over BOTH edges + center dip */
+          > #spill-left-outline {
+            type: path;
+            d: 'M -78 -152 C -91 -134 -100 -96 -108 -44';
+            fill: none;
+            stroke: var(--water-dark);
+            stroke-width: 8.5;
+            stroke-linecap: round;
+            stroke-dasharray: 24 6;
+            opacity: 0.56;
+            animation: spill-stream-left 0.8s linear infinite;
+          }
+          > #spill-left-thick {
+            type: path;
+            d: 'M -78 -152 C -91 -134 -100 -96 -108 -44';
+            fill: none;
+            stroke: var(--water-mid);
+            stroke-width: 6.4;
+            stroke-linecap: round;
+            stroke-dasharray: 24 6;
+            opacity: 0.94;
+            animation: spill-stream-left 0.8s linear infinite;
+          }
+          > #spill-left-hi {
+            type: path;
+            d: 'M -78 -152 C -91 -134 -100 -96 -108 -44';
+            fill: none;
+            stroke: var(--water-bright);
+            stroke-width: 2.8;
+            stroke-linecap: round;
+            stroke-dasharray: 18 12;
+            animation: spill-stream-left 0.8s linear infinite;
+          }
+
+          /* Dynamic multi-droplet splash burst pouring off left rim during the wind-gust tip (32%-50%) */
+          > #gust-wave-anchor {
+            transform: translate(-84px, -152px);
+            > #gust-wave-wrap {
+              animation: gust-gush 6.4s ease-in infinite;
+              > #gw-arc {
+                type: path;
+                d: 'M 4 0 C -8 6 -16 20 -20 36 M -4 8 C -14 16 -22 26 -24 40';
+                fill: none;
+                stroke: var(--water-bright);
+                stroke-width: 3.4;
+                stroke-linecap: round;
+              }
+              > #gw-d1 {
+                type: path;
+                d: 'M -12 18 C -15 24 -15 29 -12 29 C -9 29 -9 24 -12 18 Z';
+                fill: var(--water-bright);
+                stroke: var(--water-dark);
+                stroke-width: 1.2;
+              }
+              > #gw-d2 {
+                type: path;
+                d: 'M -24 28 C -27 33 -27 37 -24 37 C -21 37 -21 33 -24 28 Z';
+                fill: var(--water-mid);
+                stroke: var(--water-dark);
+                stroke-width: 1.1;
+              }
+              > #gw-d3 {
+                type: path;
+                d: 'M -6 34 C -8.5 39 -8.5 43 -6 43 C -3.5 43 -3.5 39 -6 34 Z';
+                fill: var(--water-bright);
+                stroke: var(--water-dark);
+                stroke-width: 1.1;
+              }
+            }
+          }
+
+          > #spill-right-outline {
+            type: path;
+            d: 'M 80 -147 C 89 -126 86 -90 78 -42';
+            fill: none;
+            stroke: var(--water-dark);
+            stroke-width: 8;
+            stroke-linecap: round;
+            stroke-dasharray: 22 8;
+            opacity: 0.54;
+            animation: spill-stream-right 0.8s linear infinite -0.2s;
+          }
+          > #spill-right-thick {
+            type: path;
+            d: 'M 80 -147 C 89 -126 86 -90 78 -42';
+            fill: none;
+            stroke: var(--water-mid);
+            stroke-width: 5.8;
+            stroke-linecap: round;
+            stroke-dasharray: 22 8;
+            opacity: 0.92;
+            animation: spill-stream-right 0.8s linear infinite -0.2s;
+          }
+          > #spill-right-hi {
+            type: path;
+            d: 'M 80 -147 C 89 -126 86 -90 78 -42';
+            fill: none;
+            stroke: var(--water-bright);
+            stroke-width: 2.6;
+            stroke-linecap: round;
+            stroke-dasharray: 16 14;
+            animation: spill-stream-right 0.8s linear infinite -0.2s;
+          }
+
+          > #spill-center-thick {
+            type: path;
+            d: 'M -12 -123 C -18 -106 -22 -86 -26 -64';
+            fill: none;
+            stroke: var(--water-mid);
+            stroke-width: 3.4;
+            stroke-linecap: round;
+            stroke-dasharray: 14 10;
+            opacity: 0.84;
+            animation: spill-stream-center 0.8s linear infinite -0.35s;
+          }
+          > #spill-center-hi {
+            type: path;
+            d: 'M -12 -123 C -18 -106 -22 -86 -26 -64';
+            fill: none;
+            stroke: var(--water-bright);
+            stroke-width: 1.5;
+            stroke-linecap: round;
+            stroke-dasharray: 10 14;
+            animation: spill-stream-center 0.8s linear infinite -0.35s;
+          }
+
+          /* Cascading droplets */
+          > #spill-drops-l {
+            transform: translate(-82px, -148px);
+            > #sdl-1 {
+              type: path;
+              d: 'M 0 0 C -3.4 5.5 -3.4 11.5 0 11.5 C 3.4 11.5 3.4 5.5 0 0 Z';
+              fill: var(--water-bright);
+              stroke: var(--water-dark);
+              stroke-width: 1.1;
+              animation: spill-drop-left 0.8s ease-in infinite;
+            }
+            > #sdl-2 {
+              type: path;
+              d: 'M -11 10 C -14 15 -14 19.5 -11 19.5 C -8 19.5 -8 15 -11 10 Z';
+              fill: var(--water-bright);
+              stroke: var(--water-dark);
+              stroke-width: 1.1;
+              animation: spill-drop-left 0.8s ease-in infinite -0.27s;
+            }
+            > #sdl-3 {
+              type: path;
+              d: 'M -4 18 C -6.8 23 -6.8 26.5 -4 26.5 C -1.2 26.5 -1.2 23 -4 18 Z';
+              fill: var(--water-mid);
+              stroke: var(--water-dark);
+              stroke-width: 1;
+              animation: spill-drop-left 0.8s ease-in infinite -0.54s;
+            }
+          }
+          > #spill-drops-r {
+            transform: translate(80px, -144px);
+            > #sdr-1 {
+              type: path;
+              d: 'M 0 0 C -3.4 5.5 -3.4 11.5 0 11.5 C 3.4 11.5 3.4 5.5 0 0 Z';
+              fill: var(--water-bright);
+              stroke: var(--water-dark);
+              stroke-width: 1.1;
+              animation: spill-drop-right 0.8s ease-in infinite -0.15s;
+            }
+            > #sdr-2 {
+              type: path;
+              d: 'M 6 12 C 3 17 3 21.5 6 21.5 C 9 21.5 9 17 6 12 Z';
+              fill: var(--water-bright);
+              stroke: var(--water-dark);
+              stroke-width: 1.1;
+              animation: spill-drop-right 0.8s ease-in infinite -0.45s;
+            }
+            > #sdr-3 {
+              type: path;
+              d: 'M -2 20 C -4.8 24.5 -4.8 28.5 -2 28.5 C 0.8 28.5 0.8 24.5 -2 20 Z';
+              fill: var(--water-mid);
+              stroke: var(--water-dark);
+              stroke-width: 1;
+              animation: spill-drop-right 0.8s ease-in infinite -0.68s;
+            }
+          }
+        }
+      }
+
+      /* Near arm holding the inverted umbrella */
+      > #right-arm-umb {
+        type: path;
+        d: 'M 14 -50 Q 28 -36 43 -42';
+        fill: none;
+        stroke: var(--ink);
+        stroke-width: 4.4;
+        stroke-linecap: round;
+      }
+      > #right-hand-umb {
+        type: circle;
+        cx: 43px;
+        cy: -42px;
+        r: 3.5px;
+        fill: var(--ink);
+      }
+    }
+  }
+}
+
+/* ==================== LAYER 8: DRAMATIC WIND GUSTS, HEAVY RAIN & DEPTH FOREGROUND ==================== */
+#wind-gust-big-1 {
+  type: path;
+  d: 'M 756 154 C 680 148 632 174 574 170 C 542 168 528 144 548 134 C 562 128 572 142 560 152';
+  fill: none;
+  stroke: #eef6fb;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  animation: wind-gust-big 6.4s ease-in-out infinite;
+}
+
+#wind-gust-big-2 {
+  type: path;
+  d: 'M 728 206 C 656 198 594 224 510 220 C 468 218 424 198 378 206';
+  fill: none;
+  stroke: #e4f0f7;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  animation: wind-gust-big 6.4s ease-in-out infinite -0.18s;
+}
+
+#wind-gust-mild-1 {
+  type: path;
+  d: 'M 650 120 C 590 116 544 134 480 130';
+  fill: none;
+  stroke: #e2edf4;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  animation: wind-gust-mild 6.4s ease-in-out infinite -3.2s;
+}
+
+#rain-front {
+  > #rf-item {
+    repeat: 74;
+    translate: calc(sibling-index() * 14.5px - 20px) random(per-element, -160px, 20px);
+    > #rf-drop {
+      type: path;
+      d: 'M 0 0 L -16 46';
+      fill: none;
+      stroke: #eaf5fc;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      opacity: 0.78;
+      animation: rain-fall 0.64s linear infinite;
+      animation-delay: random(per-element, -0.64s, 0s);
+    }
+  }
+}
+
+#rain-ink {
+  > #ri-item {
+    repeat: 38;
+    translate: calc(sibling-index() * 28px - 20px) random(per-element, -150px, 15px);
+    > #ri-drop {
+      type: path;
+      d: 'M 0 0 L -14 39';
+      fill: none;
+      stroke: #465967;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+      opacity: 0.36;
+      animation: rain-fall 0.64s linear infinite;
+      animation-delay: random(per-element, -0.64s, 0s);
+    }
+  }
+}
+
+/* Softly blurred cinematic foreground grass silhouettes for depth of field */
+#fg-blur-layer {
+  filter: blur(2.2px);
+  opacity: 0.78;
+  animation: scroll-fg-blur 1.6s linear infinite;
+  > #fgb-1 { use: fg-silhouette-tile; transform: translate(0px, 0px); }
+  > #fgb-2 { use: fg-silhouette-tile; transform: translate(800px, 0px); }
+}
+
+/* Subtle rainy-day storybook vignette */
+#vignette-top {
+  type: rect;
+  x: 0px;
+  y: 0px;
+  width: 800px;
+  height: 54px;
+  fill: linear-gradient(180deg, rgba(44, 56, 68, 0.28) 0%, rgba(44, 56, 68, 0) 100%);
+}
+
+#vignette-bottom {
+  type: rect;
+  x: 0px;
+  y: 454px;
+  width: 800px;
+  height: 46px;
+  fill: linear-gradient(180deg, rgba(28, 40, 26, 0) 0%, rgba(28, 40, 26, 0.34) 100%);
+}

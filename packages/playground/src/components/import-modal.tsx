@@ -1,3 +1,4 @@
+import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -7,21 +8,40 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { loadChunk } from "@/lib/stale";
 import { cn } from "@/lib/utils";
 
+/** `onFile` and `onText` resolve to whether the import worked; `error` says why it didn't. */
 export function ImportModal({
   onFile,
   onText,
   onClose,
+  error,
 }: {
-  onFile: (file: File) => void;
-  onText: (text: string) => void;
+  onFile: (file: File) => Promise<boolean>;
+  onText: (text: string) => Promise<boolean>;
   onClose: () => void;
+  error: string | null;
 }) {
   const [dragOver, setDragOver] = useState(false);
   const [text, setText] = useState("");
+  // The scene can have an error of its own, so only a failed import shows one here.
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   const fileRef = useRef<HTMLInputElement>(null);
+  const busy = state === "busy";
+
+  async function run(importing: Promise<boolean>) {
+    setState("busy");
+    const ok = await importing.catch(() => false);
+    if (!ok) setState("failed");
+  }
+
+  const openSample = () =>
+    loadChunk(
+      import("../../../../examples/lottie/Free Magic eye Animation.json?raw"),
+    ).then((m) => onText(m.default));
 
   return (
     <Dialog
@@ -30,49 +50,50 @@ export function ImportModal({
         if (!o) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        className="max-w-lg"
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+            setDragOver(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file && !busy) void run(onFile(file));
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>Import</DialogTitle>
+          <DialogTitle>Import a Lottie or SVG</DialogTitle>
           <DialogDescription>
-            Drop a bodymovin <code className="font-mono">.json</code> or an{" "}
-            <code className="font-mono">.svg</code> file, or paste Lottie JSON
-            or SVG markup. It will be converted to Popkorn. Need a file?{" "}
-            <a
-              href="https://github.com/ayarse/popkorn/tree/main/examples/lottie"
-              target="_blank"
-              rel="noreferrer"
-              className="text-primary underline underline-offset-2"
-            >
-              Grab an example Lottie
-            </a>
-            .
+            Opens in the workspace, ready to edit. Nothing is uploaded.
           </DialogDescription>
         </DialogHeader>
 
-        {/* Dropzone */}
         <button
           type="button"
+          disabled={busy}
           onClick={() => fileRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            const file = e.dataTransfer.files?.[0];
-            if (file) onFile(file);
-          }}
           className={cn(
-            "w-full cursor-pointer rounded-lg border-2 border-dashed p-8 text-center text-sm transition-colors",
+            "flex w-full cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed px-6 py-10 text-center text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
             dragOver
-              ? "border-primary bg-primary/5 text-primary"
-              : "border-border text-muted-foreground hover:border-border/80 hover:text-foreground",
+              ? "border-foreground bg-muted/50"
+              : "border-foreground/25 hover:border-foreground/50 hover:bg-muted/30",
           )}
         >
-          Drop a <code className="font-mono">.json</code> or{" "}
-          <code className="font-mono">.svg</code> file here, or click to browse
+          <Upload className="mb-2 size-5 text-muted-foreground" />
+          <span className="font-medium text-foreground">
+            {busy
+              ? "Opening your file"
+              : dragOver
+                ? "Drop to open"
+                : "Drop a file here, or click to choose"}
+          </span>
+          <span className="text-muted-foreground">Lottie .json or .svg</span>
         </button>
         <input
           ref={fileRef}
@@ -81,29 +102,49 @@ export function ImportModal({
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) onFile(file);
+            if (file) void run(onFile(file));
             e.target.value = "";
           }}
         />
 
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <div className="h-px flex-1 bg-border" />
-          or paste source
-          <div className="h-px flex-1 bg-border" />
-        </div>
+        {state === "failed" && (
+          <p role="alert" className="break-words text-sm text-destructive">
+            {error ?? "That file couldn't be opened."}
+          </p>
+        )}
 
-        <Textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder='{ "v": "5.7.0", "layers": [ ... ] }  or  <svg ...>'
-          aria-label="Lottie JSON or SVG markup"
-          spellCheck={false}
-          className="h-36"
-        />
-
-        <div className="flex justify-end">
-          <Button onClick={() => onText(text)}>Import</Button>
-        </div>
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(onText(text));
+          }}
+        >
+          <Label htmlFor="import-source">Or paste the code</Label>
+          <Textarea
+            id="import-source"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder='{ "v": "5.7.0", "layers": [ ... ] }  or  <svg ...>'
+            spellCheck={false}
+            className="h-24"
+          />
+          <div className="flex items-center justify-between gap-4 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(openSample())}
+              className="-ml-3 text-muted-foreground"
+            >
+              Try a sample Lottie
+            </Button>
+            <Button type="submit" size="sm" disabled={busy || !text.trim()}>
+              Import
+            </Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

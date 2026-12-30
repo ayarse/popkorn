@@ -1,4 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  ChatGptSteps,
+  ClaudeAppSteps,
+} from "@/components/landing/connect-steps";
 import { buttonVariants } from "@/components/ui/button";
 import { MCP_FAQ } from "@/routes/-faq";
 import { Landing, landingHead } from "@/routes/-landing";
@@ -48,6 +52,19 @@ function LottieMcp() {
           Keep the workspace tab open while your agent works. Every edit updates
           the live canvas immediately, and files leave through the Export menu.
         </p>
+
+        <h2
+          id="apps"
+          className="scroll-mt-4 pt-4 text-lg font-semibold text-foreground"
+        >
+          Use it in the Claude app
+        </h2>
+        <ClaudeAppSteps />
+
+        <h2 className="pt-4 text-lg font-semibold text-foreground">
+          Use it in ChatGPT
+        </h2>
+        <ChatGptSteps />
 
         <h2 className="pt-4 text-lg font-semibold text-foreground">
           What tools your agent gets

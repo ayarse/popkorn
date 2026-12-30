@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { buttonVariants } from "@/components/ui/button";
+import { GUIDES } from "@/lib/guides";
 import { SITE } from "@/routes/__root";
 
 export type Faq = { q: string; a: string }[];
@@ -86,7 +87,7 @@ export function LottieDropZone() {
   return (
     <>
       <label
-        className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-border p-10 text-sm text-muted-foreground hover:bg-muted/30"
+        className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-foreground/25 p-10 text-center text-sm text-muted-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:border-foreground/50 hover:text-foreground"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -153,39 +154,23 @@ export function Landing({
               GIF when you ship, or embed the Popkorn player directly if you
               want hover states and state machines.
             </p>
-            <p className="mt-3 text-sm">
+            <nav className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              {GUIDES.map(([to, label]) => (
+                <Link key={to} to={to} className="underline [&.active]:hidden">
+                  {label}
+                </Link>
+              ))}
               <Link
                 to="/docs/{-$section}"
                 params={{ section: "introduction" }}
                 className="underline"
               >
-                Introduction
+                Docs
               </Link>
-              {" · "}
-              <Link
-                to="/docs/{-$section}"
-                params={{ section: "exporting-to-lottie" }}
-                className="underline"
-              >
-                Exporting to Lottie
-              </Link>
-              {" · "}
-              <Link to="/lottie-mcp" className="underline">
-                Lottie MCP
-              </Link>
-              {" · "}
-              <Link to="/lottie-to-mp4" className="underline">
-                Lottie to MP4 and GIF
-              </Link>
-              {" · "}
-              <Link to="/lottie-ai-alternative" className="underline">
-                Popkorn vs Lottie AI
-              </Link>
-              {" · "}
               <Link to="/community" className="underline">
                 Community
               </Link>
-            </p>
+            </nav>
           </section>
         </div>
       </main>
