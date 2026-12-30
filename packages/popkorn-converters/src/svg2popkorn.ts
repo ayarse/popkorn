@@ -785,6 +785,8 @@ export class Converter {
   private vbW = 0;
   private vbH = 0;
   private useStack = new Set<string>();
+  // Each <mask>'s content and the source nodes drawing it; null while it is walked or when it draws nothing.
+  private masks = new Map<SvgNode, { kids: Rule[]; sources: Rule[] } | null>();
   // Elements walked inside <use> copies, across the whole file.
   private copied = 0;
 
@@ -877,6 +879,17 @@ export class Converter {
     out.push("");
     for (const kf of this.keyframeBlocks) {
       out.push(kf);
+      out.push("");
+    }
+    for (const [def, mask] of this.masks) {
+      if (!mask || mask.sources.length < 2) continue;
+      const id = this.uniqueId(`${def.attrs.get("id")}-content`, "mask");
+      for (const s of mask.sources) {
+        s.use = id;
+        s.children = [];
+      }
+      const symbol = { id, type: "group", decls: [], children: mask.kids };
+      out.push(`@define ${serializeRule(symbol, 0, true).slice(1)}`);
       out.push("");
     }
     for (const r of top) out.push(serializeRule(r, 0, true));
@@ -1851,20 +1864,27 @@ export class Converter {
     rule.decls.push(`mask: #${source.id} ${alpha ? "alpha" : "luminance"}`);
   }
 
-  /** A <mask>'s content as a source node; null when empty or already open (a cycle). */
+  /** A <mask>'s content as a source node, walked once per file; null when empty or already open (a cycle). */
   private maskSource(def: SvgNode): Rule | null {
-    const key = `mask ${def.attrs.get("id")}`;
-    if (this.useStack.has(key)) return null;
-    this.useStack.add(key);
-    const kids: Rule[] = [];
-    for (const c of def.children) {
-      const r = this.walk(c, [def], {}, IDENTITY);
-      if (r) kids.push(...r);
+    if (!this.masks.has(def)) {
+      this.masks.set(def, null);
+      // Its content does not depend on who uses it, so it starts outside any <use>.
+      const outer = this.useStack;
+      this.useStack = new Set();
+      const kids: Rule[] = [];
+      for (const c of def.children) {
+        const r = this.walk(c, [def], {}, IDENTITY);
+        if (r) kids.push(...r);
+      }
+      this.useStack = outer;
+      if (kids.length) this.masks.set(def, { kids, sources: [] });
     }
-    this.useStack.delete(key);
-    if (kids.length === 0) return null;
+    const mask = this.masks.get(def);
+    if (!mask) return null;
     const id = this.uniqueId(def.attrs.get("id"), "mask");
-    return { id, type: "group", decls: [], children: kids };
+    const source = { id, type: "group", decls: [], children: mask.kids };
+    mask.sources.push(source);
+    return source;
   }
 
   private applyFilter(el: SvgNode, style: Style, rule: Rule) {

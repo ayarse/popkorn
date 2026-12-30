@@ -482,6 +482,31 @@ test("a mask is drawn in the masked node's own coordinates", () => {
   }
 });
 
+test("a mask shared by many elements is written once and reaches all of them", () => {
+  const dots = Array.from(
+    { length: 60 },
+    (_, i) => `<circle cx="${i}" cy="5" r="3" fill="#fff"/>`,
+  ).join("");
+  const rects = Array.from(
+    { length: 100 },
+    (_, i) => `<rect x="${i}" width="5" height="5" mask="url(#m)"/>`,
+  ).join("");
+  const { css, warnings } = conv(
+    `<svg viewBox="0 0 100 100"><mask id="n"><rect width="50" height="50" fill="#fff"/></mask>
+     <mask id="m"><g mask="url(#n)">${dots}</g></mask>${rects}</svg>`,
+  );
+  expect(warnings).toEqual([]);
+  expect(css.match(/type: circle/g)).toHaveLength(60);
+  const nodes = buildSceneGraph(parse(css)).children;
+  expect(nodes).toHaveLength(100);
+  for (const node of nodes) {
+    const [group] = node.mask!.source.children;
+    expect(group.children.filter((c) => c.type === "circle")).toHaveLength(60);
+    // The mask's own mask is this copy's.
+    expect(group.mask?.source.parent).toBe(group);
+  }
+});
+
 test("masks that reference each other end", () => {
   const { css } = conv(
     `<svg viewBox="0 0 9 9"><mask id="m"><rect mask="url(#n)" width="9" height="9"/></mask><mask id="n"><rect mask="url(#m)" width="9" height="9"/></mask><rect mask="url(#m)" width="9" height="9"/></svg>`,
