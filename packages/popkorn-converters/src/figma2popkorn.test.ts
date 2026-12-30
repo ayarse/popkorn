@@ -283,6 +283,50 @@ test("the stage has room for strokes, except where a frame clips them", () => {
   expect(stage({ ...frame, clipsContent: true })).toEqual([30, 30, 0, 0]);
 });
 
+test("a moving layer exported without its rotated frame still moves along that frame's axes", () => {
+  const move = (value: number, t: number) => ({
+    t,
+    value: { type: "FLOAT" as const, value },
+  });
+  const layer = {
+    id: "2",
+    name: "r",
+    type: "RECTANGLE",
+    width: 20,
+    height: 20,
+    relativeTransform: at(5, 0),
+    tracks: [
+      { property: "TRANSLATION_X", keyframes: [move(0, 0), move(100, 1)] },
+    ],
+    timelineDuration: 1,
+  };
+  // The frame is turned 90deg, with its origin at (300, 40) on the page.
+  const absoluteTransform = [
+    [0, -1, 300],
+    [1, 0, 45],
+  ];
+  const alone = (node: Partial<FigmaCaptureNode>) =>
+    convertFigma({
+      document: {},
+      nodes: [{ ...layer, absoluteTransform, ...node }],
+    }).css;
+  const css = alone({});
+  const [frame] = buildSceneGraph(parse(css)).children;
+  expect(frame.transform.rotate).toBeCloseTo(90);
+  expect(frame.children[0].transform.rotate).toBe(0);
+  expect(css).toContain("0% { transform: translateX(5px); }");
+  expect(css).toContain("100% { transform: translateX(105px); }");
+  // Its box still fills the stage: x 0..20, y 0..20.
+  expect([frame.transform.translateX, frame.transform.translateY]).toEqual([
+    20, -5,
+  ]);
+  // Still, or in an upright frame, it needs no wrapper.
+  expect(alone({ tracks: [] })).not.toContain("type: group");
+  expect(alone({ absoluteTransform: at(300, 40) })).not.toContain(
+    "type: group",
+  );
+});
+
 test("a Plugin API gradientTransform places the gradient", () => {
   const gradientStops = [
     { position: 0, color: { r: 1, g: 0, b: 0 } },

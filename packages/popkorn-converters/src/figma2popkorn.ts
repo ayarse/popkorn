@@ -266,30 +266,49 @@ function extent(
   return [...box, ...kids.flatMap((c) => extent(c, multiply(m, matrixOf(c))))];
 }
 
+/** A root at `m` on the stage. Motion runs along its frame's axes, so a moving one keeps a turned or scaled frame as a group. */
+function placeRoot(n: FigmaCaptureNode, m: number[][]): FigmaCaptureNode {
+  const own =
+    n.tracks?.length && n.relativeTransform && invert(n.relativeTransform);
+  const frame = own ? multiply(m, own) : null;
+  if (
+    !frame ||
+    Math.hypot(frame[0][0] - 1, frame[0][1], frame[1][0], frame[1][1] - 1) <
+      1e-6
+  )
+    return { ...n, relativeTransform: m };
+  return {
+    id: `${n.id}-frame`,
+    name: `${n.name}-frame`,
+    type: "GROUP",
+    relativeTransform: frame,
+    children: [n],
+  };
+}
+
 /** Roots placed on a stage that just holds what they draw. */
 function fitStage(nodes: FigmaCaptureNode[]) {
   const placed = nodes
     .filter((n) => n.visible !== false)
-    .map((n) => ({
-      ...n,
-      relativeTransform: n.absoluteTransform ?? matrixOf(n),
-    }));
-  const corners = placed.flatMap((n) => extent(n, n.relativeTransform));
+    .map((node) => ({ node, m: node.absoluteTransform ?? matrixOf(node) }));
+  const corners = placed.flatMap(({ node, m }) => extent(node, m));
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
   const minX = Math.min(...xs);
   const minY = Math.min(...ys);
   return {
-    nodes: placed.map((n) => ({
-      ...n,
-      relativeTransform: multiply(
-        [
-          [1, 0, -minX],
-          [0, 1, -minY],
-        ],
-        n.relativeTransform,
+    nodes: placed.map(({ node, m }) =>
+      placeRoot(
+        node,
+        multiply(
+          [
+            [1, 0, -minX],
+            [0, 1, -minY],
+          ],
+          m,
+        ),
       ),
-    })),
+    ),
     width: Math.ceil(Math.max(...xs) - minX - 1e-6),
     height: Math.ceil(Math.max(...ys) - minY - 1e-6),
   };
