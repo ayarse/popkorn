@@ -47,8 +47,8 @@ export class InputTracker {
     canvas.addEventListener("mousemove", this.handleMouseMove);
     canvas.addEventListener("mouseleave", this.handleMouseLeave);
     canvas.addEventListener("mousedown", this.handleMouseDown);
-    // On window: a press can be released off the canvas.
-    window.addEventListener("mouseup", this.handleMouseUp);
+    // On window: a press can be released off the canvas. Capturing, so a page that stops mouseup can't hide it.
+    window.addEventListener("mouseup", this.handleMouseUp, true);
     window.addEventListener("scroll", this.handleScroll);
   }
 
@@ -57,7 +57,7 @@ export class InputTracker {
       this.canvas.removeEventListener("mousemove", this.handleMouseMove);
       this.canvas.removeEventListener("mouseleave", this.handleMouseLeave);
       this.canvas.removeEventListener("mousedown", this.handleMouseDown);
-      window.removeEventListener("mouseup", this.handleMouseUp);
+      window.removeEventListener("mouseup", this.handleMouseUp, true);
       window.removeEventListener("scroll", this.handleScroll);
     }
     this.canvas = null;

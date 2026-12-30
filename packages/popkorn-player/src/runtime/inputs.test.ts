@@ -95,3 +95,28 @@ test("leaving the canvas hits nothing but keeps the position; a press ends where
     g.window = prevWindow;
   }
 });
+
+test("a release still counts when the page stops mouseup from bubbling", () => {
+  const g = globalThis as { window?: unknown };
+  const prevWindow = g.window;
+  const page = new EventTarget();
+  g.window = page;
+  try {
+    // Swallows the event before any later bubble listener sees it.
+    page.addEventListener("mouseup", (e) => e.stopImmediatePropagation());
+    const canvas = new EventTarget();
+    const t = new InputTracker();
+    t.attach(canvas as unknown as HTMLCanvasElement);
+    const { cursor } = t.getState();
+    canvas.dispatchEvent(new Event("mousedown"));
+    page.dispatchEvent(new Event("mouseup"));
+    expect(cursor.isDown).toBe(false);
+    // Detached, it no longer listens.
+    t.detach();
+    cursor.isDown = true;
+    page.dispatchEvent(new Event("mouseup"));
+    expect(cursor.isDown).toBe(true);
+  } finally {
+    g.window = prevWindow;
+  }
+});
