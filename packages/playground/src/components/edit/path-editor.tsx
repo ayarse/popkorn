@@ -188,6 +188,7 @@ export function PathEditor({
           player,
           onEdit: c.onEdit,
           coalesceKey: key,
+          wrote: ["d"],
         },
       );
 

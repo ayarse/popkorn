@@ -199,7 +199,7 @@ function App({
   // NOTE: only the selected rule is re-keyed; a drag that writes a wrapper group stays a static edit.
   // NOTE: a multi-selection edit stays static; keying it means running autoKeyEdit per changed rule.
   // NOTE: an edit in a picked state or on a @define stays static; keying it needs autoKeyEdit to key state blocks.
-  const editSource: OnEdit = (next, coalesceKey) => {
+  const editSource: OnEdit = (next, coalesceKey, wrote) => {
     const sel =
       selected.length > 1 || view.kind !== "default" || selection?.symbol
         ? undefined
@@ -209,20 +209,20 @@ function App({
         ? autoKeyEdit(scene.source, next, sel, {
             timeMs: timelineRef.current?.getTime() ?? 0,
             lengthMs: timelineRef.current?.getLength(),
+            wrote,
           })
         : null;
-    if (!r) {
-      scene.replaceSource(next, coalesceKey);
-      return false;
-    }
-    if (!r.ok) {
+    if (r && !r.ok) {
       toast.error("Couldn't add a keyframe", { description: r.error });
       return true;
     }
+    const source = r?.source ?? next;
+    // Nothing is rebuilt, so there is no playhead to restore.
+    if (source === scene.source) return true;
     // The timeline clock keeps the key time across the rebuild.
-    timelineRef.current?.hold();
-    scene.replaceSource(r.source, coalesceKey);
-    return true;
+    if (r) timelineRef.current?.hold();
+    scene.replaceSource(source, coalesceKey);
+    return !!r;
   };
   const setMode = (next: Mode) => {
     if (next !== mode) track("mode_switch", { mode: next });
@@ -388,9 +388,9 @@ function App({
                 setSelection(s);
               }}
               onSelectMany={setSelected}
-              onEdit={(next, key) => {
+              onEdit={(next, key, wrote) => {
                 trackOnce("edit", { source: "canvas" });
-                return editSource(next, key);
+                return editSource(next, key, wrote);
               }}
               keyTime={editing && autoKey ? keyTime : null}
               onion={onion}
@@ -425,9 +425,9 @@ function App({
             <InspectorPanel
               tabs={<PanelTabs value={panelTab} onChange={setPanelTab} />}
               source={scene.source}
-              onEdit={(next, key) => {
+              onEdit={(next, key, wrote) => {
                 trackOnce("edit", { source: "inspector" });
-                return editSource(next, key);
+                return editSource(next, key, wrote);
               }}
               keyTime={autoKey ? keyTime : null}
               player={player}

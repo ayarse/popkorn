@@ -34,7 +34,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { parseColor, sceneColors } from "@/components/edit/color";
 import { PaintRow, type Palette } from "@/components/edit/color-field";
-import { commitEdit } from "@/components/edit/commit";
+import { commitEdit, type OnEdit } from "@/components/edit/commit";
 import { EasingField } from "@/components/edit/easing-field";
 import {
   claimedProps,
@@ -163,7 +163,7 @@ export function InspectorPanel({
 }: {
   tabs: ReactNode;
   source: string;
-  onEdit: (next: string, coalesceKey?: string) => void;
+  onEdit: OnEdit;
   /** Playhead time (ms) whose keyed values show, with auto-key on. */
   keyTime?: number | null;
   player: PopkornPlayer | null;
@@ -249,7 +249,7 @@ function SetInspector({
   lockedState,
 }: {
   source: string;
-  onEdit: (next: string, coalesceKey?: string) => void;
+  onEdit: OnEdit;
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
   selected: Selection[];
@@ -405,7 +405,7 @@ function RuleInspector({
   machines,
 }: {
   source: string;
-  onEdit: (next: string, coalesceKey?: string) => void;
+  onEdit: OnEdit;
   keyTime: number | null;
   player: PopkornPlayer | null;
   sceneRoot: SceneNode | null;
@@ -522,13 +522,19 @@ function RuleInspector({
     [player, sceneRoot, nodeBase],
   );
 
-  const apply = (r: SourceEditResult, what: string, coalesceKey?: string) =>
+  const apply = (
+    r: SourceEditResult,
+    what: string,
+    coalesceKey?: string,
+    wrote?: string[],
+  ) =>
     commitEdit(r, {
       current: sourceRef.current,
       what,
       player,
       onEdit,
       coalesceKey,
+      wrote,
     });
 
   /** One validated write to `sel`; a stage edit with no `:root` rule creates it. */
@@ -547,6 +553,7 @@ function RuleInspector({
       setDeclarations(src, sel, entries),
       what,
       coalesceKey && `${target}:${what}:${coalesceKey}`,
+      sel === base ? Object.keys(entries) : undefined,
     );
   };
 

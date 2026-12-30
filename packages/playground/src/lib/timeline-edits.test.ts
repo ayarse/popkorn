@@ -161,6 +161,29 @@ test("retime: an instance is retimed on its own rule, a symbol part in its symbo
   ).toContain("animation: spin 4s;");
 });
 
+test("retime: an easing or count held in a variable is not taken for a time", () => {
+  const src = (animation: string) =>
+    `:root { --e0: cubic-bezier(0.1, 0, 0.2, 1); --n: 3; --d: 300ms; }\n${KF}#a { type: rect; animation: ${animation}; }`;
+  const drag = (animation: string) =>
+    retimeAnimation(src(animation), "#a", "spin", {
+      delay: 500,
+      from: { delay: 0, duration: 2000 },
+    });
+  expect(ok(drag("spin 2s var(--e0) 1"))).toContain(
+    "spin 2s 500ms var(--e0) 1;",
+  );
+  expect(ok(drag("spin 2s var(--e0) var(--n) 300ms"))).toContain(
+    "spin 2s var(--e0) var(--n) 500ms;",
+  );
+  expect(ok(drag("spin var(--e0) 2s"))).toContain("spin var(--e0) 2s 500ms;");
+  expect(drag("spin 2s var(--d)").ok).toBe(false);
+  // On an instance the easing stays out of the delay list.
+  const inst = `:root { --e0: ease-in; }\n${KF}@define s { type: rect; animation: spin 2s var(--e0), fade 1s; }\n#i { use: s; }`;
+  expect(ok(retimeAnimation(inst, "#i", "fade", { delay: 500 }))).toContain(
+    "animation-delay: 0ms, 500ms;",
+  );
+});
+
 test("a first key on an element with its own clock is refused, not misplaced", () => {
   const r = addAnimation(
     "#g { time-offset: 1s; > #a { type: rect; opacity: 1; } }",
@@ -197,6 +220,19 @@ test("auto-key: a second path edit starts from the first one's shape", () => {
       (x) => x.property === "d",
     )?.value,
   ).toBe("'M0 0 L30 0 A5 6 0 1 0 9 9 Z'");
+});
+
+test("auto-key: writing the static value again still moves the key", () => {
+  const src = `#p { type: path; d: 'M0 0L10 0'; animation: p-d 3s linear; }
+@keyframes p-d { 0% { d: 'M0 0L10 0'; } 33.33%, 100% { d: 'M0 0L11 0'; } }`;
+  const r = autoKeyEdit(src, src, "#p", { timeMs: 1000, wrote: ["d"] });
+  if (!r?.ok) throw new Error("not keyed");
+  expect(readKeyframe(r.source, "p-d", "d", 0.3333)?.value).toBe("'M0 0L10 0'");
+  // Nothing animates it, so nothing changes.
+  const still = "#p { type: path; d: 'M0 0L10 0'; }";
+  expect(
+    autoKeyEdit(still, still, "#p", { timeMs: 1000, wrote: ["d"] }),
+  ).toBeNull();
 });
 
 // --- moveKeyframe ------------------------------------------------------------

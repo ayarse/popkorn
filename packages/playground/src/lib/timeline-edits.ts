@@ -104,10 +104,22 @@ function itemTokens(item: string): { text: string; start: number }[] {
 
 const PLAIN_TIME = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:ms|s)$/;
 
+/** Whether `var(…)` can hold a time: not when its variable is written as an easing or a count. */
+// NOTE: reads the name's first definition; resolving per rule is the upgrade for names defined twice.
+function isTimeVar(text: string, source: string): boolean {
+  const name = /^var\(\s*(--[\w-]+)/.exec(text)?.[1];
+  if (!name) return false;
+  const value = new RegExp(`(?<![\\w-])${escapeRe(name)}\\s*:([^;}]*)`)
+    .exec(source)?.[1]
+    .trim();
+  return !value || PLAIN_TIME.test(value) || /^(?:calc|var)\(/.test(value);
+}
+
 /** The duration and delay tokens of one `animation:` item, in that order. */
-const itemTimes = (item: string) =>
+const itemTimes = (item: string, source: string) =>
   itemTokens(item).filter(
-    (t) => PLAIN_TIME.test(t.text) || /^(?:calc|var)\(/.test(t.text),
+    ({ text }) =>
+      PLAIN_TIME.test(text) || /^calc\(/.test(text) || isTimeVar(text, source),
   );
 
 /** `text` rewritten to `ms`, or shifted by `ms - from` when it is a formula; null when neither can be written. */
@@ -205,7 +217,7 @@ function retimeOne(
   if (loc.at?.kind === "shorthand" && isOwn(loc.at.decl)) {
     const item = items[loc.index];
     const at = loc.at.decl.valueSpan.start + item.start;
-    const times = itemTimes(item.text);
+    const times = itemTimes(item.text, source);
     const nth = key === "duration" ? 0 : 1;
     const t = times[nth];
     if (t) {
@@ -241,8 +253,9 @@ function retimeOne(
   const had = Array.from({ length: loc.slots }, (_, i) =>
     loc.at?.kind === "longhand"
       ? items[i % items.length].text.trim()
-      : ((loc.at && itemTimes(items[i].text)[key === "duration" ? 0 : 1])
-          ?.text ?? "0ms"),
+      : ((
+          loc.at && itemTimes(items[i].text, source)[key === "duration" ? 0 : 1]
+        )?.text ?? "0ms"),
   );
   const text = retimed(had[loc.index], ms, from);
   if (text === null) return fail(bound);
@@ -1608,14 +1621,19 @@ export function autoKeyEdit(
   prev: string,
   next: string,
   selector: string,
-  opts: { timeMs: number; lengthMs?: number },
+  // `wrote`: the properties the edit set, so one put back to its static value still moves its key.
+  opts: { timeMs: number; lengthMs?: number; wrote?: string[] },
 ): TimelineEditResult | null {
   const before = getDeclarations(prev, selector);
   const after = before && getDeclarations(next, selector);
   if (!before || !after) return null;
   const was = new Map(before.map((d) => [d.property, d.value]));
   const now = new Map(after.map((d) => [d.property, d.value]));
-  const changed = [...now].filter(([p, v]) => was.get(p) !== v);
+  const changed = [...now].filter(
+    ([p, v]) =>
+      was.get(p) !== v ||
+      (opts.wrote?.includes(p) && findAnimationFor(prev, selector, p)),
+  );
   if (!changed.length || [...was.keys()].some((p) => !now.has(p))) return null;
   let src = prev;
   for (const [property, value] of changed) {
