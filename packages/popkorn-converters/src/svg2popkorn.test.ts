@@ -996,3 +996,13 @@ test("line-wrapped base64 and a quote in an image reference still open", () => {
   expect(css).toContain("url('data:image/png;base64,iVBO+gva')");
   expect(css).toContain("url('it%27s.png')");
 });
+
+test("an <animate> of transform stays still, as in browsers", () => {
+  const { css, warnings } = conv(
+    `<svg viewBox="0 0 9 9"><rect width="5" height="5"><animate attributeName="transform" values="rotate(0);rotate(90)" dur="1s"/></rect></svg>`,
+  );
+  expect(css).not.toContain("animation");
+  expect(warnings).toEqual([
+    "SMIL <animate> cannot animate transform — skipped (use <animateTransform>)",
+  ]);
+});

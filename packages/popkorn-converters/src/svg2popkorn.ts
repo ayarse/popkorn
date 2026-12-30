@@ -1531,6 +1531,12 @@ export class Converter {
       origin = center ?? undefined;
     } else {
       channel = a.attrs.get("attributeName") || "";
+      if (channel === "transform") {
+        warn(
+          "SMIL <animate> cannot animate transform — skipped (use <animateTransform>)",
+        );
+        return null;
+      }
       for (const v of rawValues)
         decls.push(this.mapAnimDecls({ [channel]: v })[0] ?? null);
     }
