@@ -1859,6 +1859,24 @@ test("an instance's :hover adds to its symbol's and wins where both set a value"
   expect([children[0].fill, children[0].opacity]).toEqual(["#0f0", 0.5]);
 });
 
+test("in a state block the last fill or stroke wins, gradient or solid", () => {
+  const { children } = buildSceneGraph(
+    parse(`@define s { type: rect; fill: #000; stroke: #000; &:hover { fill: linear-gradient(#f00, #00f); stroke: linear-gradient(#f00, #00f); } }
+#a { use: s; &:hover { fill: #0f0; stroke: none; } }
+#b { type: rect; &:hover { fill: #0f0; fill: linear-gradient(#f00, #00f); } }`),
+  );
+  const [a, b] = children;
+  applyStateStyles(a, a.hoverStyles!);
+  expect([a.fill, a.fillGradient, a.stroke, a.strokeGradient]).toEqual([
+    "#0f0",
+    null,
+    null,
+    null,
+  ]);
+  applyStateStyles(b, b.hoverStyles!);
+  expect([b.fill, b.fillGradient?.stops.length]).toEqual([null, 2]);
+});
+
 // --- node-scoped custom properties ---------------------------------------------
 
 const warningsOf = (src: string): string[] => {

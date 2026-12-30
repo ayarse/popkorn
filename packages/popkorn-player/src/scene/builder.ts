@@ -699,10 +699,9 @@ class SceneBuilder {
       const value = resolveStaticVars(decl.value, this.variablesMap);
 
       switch (property) {
-        // Channels are exclusive; applyStateStyles clears the other.
         case "fill":
         case "stroke":
-          applyPaint(styles, property, value, false);
+          applyPaint(styles, property, value, true);
           break;
 
         case "stroke-width":
@@ -913,7 +912,7 @@ class SceneBuilder {
 
       case "fill":
       case "stroke":
-        applyPaint(node, property, value, true);
+        applyPaint(node, property, value, false);
         break;
 
       case "clip-path":

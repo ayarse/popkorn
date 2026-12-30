@@ -93,7 +93,7 @@ export const GRADIENT_FN = new Set([
   "repeating-conic-gradient",
 ]);
 
-// fill/stroke → its solid or gradient channel; `exclusive` also nulls the other one.
+// fill/stroke → its solid or gradient channel; the other one goes null, or undeclared in a state block (`inState`).
 export function applyPaint(
   target: Pick<
     StateStyles,
@@ -101,18 +101,18 @@ export function applyPaint(
   >,
   prop: "fill" | "stroke",
   value: Value,
-  exclusive: boolean,
+  inState: boolean,
 ): void {
   const paint = parsePaint(value);
+  const gradient = prop === "fill" ? "fillGradient" : "strokeGradient";
+  const other = inState ? undefined : null;
   if (paint?.type === "gradient") {
     // Invalid gradient falls back to no fill.
-    target[prop === "fill" ? "fillGradient" : "strokeGradient"] =
-      paint.gradient;
-    if (exclusive) target[prop] = null;
+    target[gradient] = paint.gradient;
+    target[prop] = other;
   } else if (paint) {
     target[prop] = paint.color;
-    if (exclusive)
-      target[prop === "fill" ? "fillGradient" : "strokeGradient"] = null;
+    target[gradient] = other;
   }
 }
 
