@@ -1,5 +1,15 @@
 # @popkorn/player
 
+## 0.5.2
+
+### Patch Changes
+
+- f18c52e: Hover ends when the mouse leaves the player, and a tap no longer counts as a long press. A symbol copy's `:hover` or `:state()` block now adds to the symbol's own instead of replacing it. Scene length counts `time-offset`, `time-scale` and `time-remap`, and `box-shadow` blurs as sharply as in CSS. Numbers like `.5s` and `+2px` parse after a keyword. SVG import places masks correctly and clips by a `<use>` of a shape; Figma import places gradients, grouped layers and the stage correctly. Lottie import keeps similarly named images apart and accepts quotes in their names; Lottie export includes corner radii that start to change partway through.
+- c1e8e3f: A `stroke-width` of 0 no longer draws a thin line on React Native, and text whose font name contains a symbol, such as `"Salt & Co"`, keeps its size and weight.
+- ecd1e25: Scenes take less work per frame: nodes that never change are no longer reset, and the canvas gets a transform or opacity only when something is drawn with it. A `stroke-width` of 0 no longer draws a thin line on canvas, and an unknown color name paints black instead of the parent's color.
+- Updated dependencies [f18c52e]
+  - @popkorn/parser@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes
