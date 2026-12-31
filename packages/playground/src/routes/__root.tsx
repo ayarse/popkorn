@@ -84,33 +84,37 @@ export const Route = createRootRoute({
       { rel: "stylesheet", href: appCss },
       { rel: "icon", type: "image/svg+xml", href: favicon },
     ],
-    // NOTE: dev builds ship no analytics at all, so localhost never counts.
-    scripts: [
-      { type: "application/ld+json", children: JSON_LD },
-      ...(import.meta.env.DEV
-        ? []
-        : [
-            {
-              src: "https://www.googletagmanager.com/gtag/js?id=G-WMECFVPC03",
-              async: true,
-            },
-            {
-              children:
-                "window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-WMECFVPC03');",
-            },
-            {
-              // Proxied through the worker (see server/entry.ts) so adblockers
-              // don't see a third-party analytics domain.
-              src: "/pk/s.js",
-              defer: true,
-              "data-website-id": "29f483fa-c21e-43ae-9478-0e4ef8d23d72",
-              "data-host-url": "/pk",
-            },
-          ]),
-    ],
+    scripts: [{ type: "application/ld+json", children: JSON_LD }],
   }),
   shellComponent: RootDocument,
 });
+
+const GTAG_INIT =
+  "window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-WMECFVPC03');";
+
+/** Plain tags: the router re-runs its own head scripts on every page change, and each run is another tracker. */
+function Analytics() {
+  // NOTE: dev builds ship no analytics at all, so localhost never counts.
+  if (import.meta.env.DEV) return null;
+  return (
+    <>
+      <script
+        async
+        src="https://www.googletagmanager.com/gtag/js?id=G-WMECFVPC03"
+      />
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a constant */}
+      <script dangerouslySetInnerHTML={{ __html: GTAG_INIT }} />
+      {/* Proxied through the worker (server/entry.ts), past adblockers. */}
+      <script
+        defer
+        src="/pk/s.js"
+        data-website-id="29f483fa-c21e-43ae-9478-0e4ef8d23d72"
+        data-host-url="/pk"
+        data-exclude-hash="true"
+      />
+    </>
+  );
+}
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
@@ -118,6 +122,7 @@ function RootDocument({ children }: { children: ReactNode }) {
       <html lang="en" className="dark">
         <head>
           <HeadContent />
+          <Analytics />
         </head>
         <body>
           {children}
