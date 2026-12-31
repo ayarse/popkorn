@@ -14,7 +14,7 @@ export type TabFrameDeps = {
 };
 
 export type TabFrameResult =
-  | { kind: "client"; name: string | null }
+  | { kind: "client"; name: string | null; isNew: boolean }
   | {
       kind: "reply";
       id: number;
@@ -40,7 +40,11 @@ export async function handleTabFrame(
     return null;
   }
   if (msg && typeof msg === "object" && msg.type === "client") {
-    return { kind: "client", name: msg.name ?? null };
+    return {
+      kind: "client",
+      name: msg.name ?? null,
+      isNew: msg.isNew === true,
+    };
   }
   if (typeof msg?.id !== "number" || typeof msg?.name !== "string") return null;
 

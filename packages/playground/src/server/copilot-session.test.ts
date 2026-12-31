@@ -119,3 +119,55 @@ test("a call goes to the reconnected tab and survives the old one closing", asyn
   session.webSocketMessage(fresh, JSON.stringify({ id, result: "outline" }));
   expect(JSON.stringify(await (await reply).json())).toContain("outline");
 });
+
+test("an agent connection is new to the first tab only, not to one that reconnects", async () => {
+  const g = globalThis as { WebSocketPair?: unknown; Response: unknown };
+  const { WebSocketPair: prevPair, Response: prevResponse } = g;
+  const tabs: ReturnType<typeof tab>[] = [];
+  g.WebSocketPair = class {
+    0 = {};
+    1 = tab();
+  };
+  // Only workerd can answer an upgrade with a 101.
+  g.Response = class extends Response {
+    constructor(body?: BodyInit | null, init?: ResponseInit) {
+      super(body, init?.status === 101 ? { status: 200 } : init);
+    }
+  };
+  try {
+    const session = new CopilotSession({
+      acceptWebSocket: (ws) => tabs.unshift(ws as ReturnType<typeof tab>),
+      getWebSockets: () => tabs,
+    });
+    const openTab = () =>
+      session.fetch(
+        new Request("https://x/mcp/s/tab", {
+          headers: { Upgrade: "websocket" },
+        }),
+      );
+    const connectAgent = () =>
+      session.fetch(
+        new Request("https://x/mcp/s", {
+          method: "POST",
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { clientInfo: { name: "claude" } },
+          }),
+        }),
+      );
+    const heard = () =>
+      tabs.map((t) => t.sent.map((d) => JSON.parse(d).isNew)).reverse();
+    // The agent is usually there before the tab opens.
+    await connectAgent();
+    await openTab();
+    await openTab();
+    expect(heard()).toEqual([[true], [false]]);
+    await connectAgent();
+    await openTab();
+    expect(heard()).toEqual([[true], [false, true], [false]]);
+  } finally {
+    Object.assign(g, { WebSocketPair: prevPair, Response: prevResponse });
+  }
+});

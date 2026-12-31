@@ -16,10 +16,14 @@ describe("handleTabFrame", () => {
 
   test("client frame returns a client result", async () => {
     const result = await handleTabFrame(
-      JSON.stringify({ type: "client", name: "Claude Code" }),
+      JSON.stringify({ type: "client", name: "Claude Code", isNew: true }),
       deps(),
     );
-    expect(result).toEqual({ kind: "client", name: "Claude Code" });
+    expect(result).toEqual({
+      kind: "client",
+      name: "Claude Code",
+      isNew: true,
+    });
   });
 
   test("client frame with no name reports null name", async () => {
@@ -27,7 +31,7 @@ describe("handleTabFrame", () => {
       JSON.stringify({ type: "client" }),
       deps(),
     );
-    expect(result).toEqual({ kind: "client", name: null });
+    expect(result).toEqual({ kind: "client", name: null, isNew: false });
   });
 
   test("valid tool frame executes and returns a reply with matching id and isError", async () => {

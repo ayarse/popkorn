@@ -110,6 +110,8 @@ export class CopilotSession {
   // The connected agent's clientInfo.name, forwarded to the tab for display.
   // In-memory: lost on hibernation, resent on the next initialize.
   private clientName: string | null = null;
+  // Whether a tab has heard of this agent, so a reconnecting tab isn't told it is new.
+  private clientSent = false;
 
   constructor(private ctx: DurableCtx) {}
 
@@ -141,7 +143,8 @@ export class CopilotSession {
     const m = msg as { method?: string; params?: any };
     if (m.method === "initialize") {
       this.clientName = m.params?.clientInfo?.name ?? null;
-      this.sendToTab({ type: "client", name: this.clientName });
+      this.clientSent = false;
+      this.sendClient(this.tab());
     }
 
     const res = await handleMcpMessage(msg, {
@@ -164,9 +167,7 @@ export class CopilotSession {
     for (const ws of this.ctx.getWebSockets()) ws.close(1000, "replaced");
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
-    if (this.clientName) {
-      pair[1].send(JSON.stringify({ type: "client", name: this.clientName }));
-    }
+    if (this.clientName) this.sendClient(pair[1]);
     return new Response(null, {
       status: 101,
       webSocket: pair[0],
@@ -178,9 +179,17 @@ export class CopilotSession {
     return this.ctx.getWebSockets().find((ws) => ws.readyState === OPEN);
   }
 
-  private sendToTab(frame: object): void {
+  private sendClient(ws: SessionSocket | undefined): void {
+    if (!ws) return;
     try {
-      this.tab()?.send(JSON.stringify(frame));
+      ws.send(
+        JSON.stringify({
+          type: "client",
+          name: this.clientName,
+          isNew: !this.clientSent,
+        }),
+      );
+      this.clientSent = true;
     } catch {
       // Closing socket; the tab's reconnect handles it.
     }

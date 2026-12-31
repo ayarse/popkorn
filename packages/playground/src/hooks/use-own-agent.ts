@@ -181,7 +181,8 @@ export function useOwnAgent(
       if (frame === null) return;
       if (frame.kind === "client") {
         // Analytics: client and tool names only — no scene source or args.
-        track("mcp_client", { client: frame.name ?? "unknown" });
+        if (frame.isNew)
+          track("mcp_client", { client: frame.name ?? "unknown" });
         setClientName(frame.name);
         setStatus("connected");
         return;
